@@ -6912,25 +6912,54 @@ function avatarColor(phone) {
 // <w3-chats-read-door:js:start>
 // The chat screens read the Seller Chats Read door (POST /webhook/seller-chats-read, actions chatList, chatPoll, thread, older) with the
 // person's own login instead of reading conversations, client_status, customers and call_recordings with the public key.
-// w3ChatsRead returns the door's answer (an object with ok true) or null when the door cannot answer (no login, 404/502/503/429, a refused
-// call such as not_available, a network problem): the caller then uses its older direct reads, so the chats keep working.
+// w3ChatsRead answers one of three things:
+//   - the door's answer (an object with ok true);
+//   - null: the door cannot be used, so the caller runs its older direct reads (no login on this device, HTTP 404/502/503/429, the door
+//     saying not_available, a network problem). After a 429 or a 503 the door is left alone for 30 seconds;
+//   - { ok: false, code }: the door REFUSED: an answer that is an object with ok false and an error word (for example not_logged_in,
+//     no_seller, read_failed). That never falls back: the screen keeps what it shows, and for not_logged_in the person is asked to sign
+//     in again. Any other answer that is not { ok: true } is a CONTRACT MISMATCH (not an object, an object without ok false and an error
+//     word, not JSON, or an unexpected HTTP status without a refusal): it is not a refusal, so the caller falls back (null).
 const SELLER_CHATS_READ_URL = 'https://sparklly.site/webhook/seller-chats-read';
 let w3ChatsPausedUntil = 0;
+let w3ChatsNoticeAt = 0;
 async function w3ChatsRead(action, extra) {
   if (Date.now() < w3ChatsPausedUntil) return null;
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return null;
+  let r;
   try {
-    const r = await fetch(SELLER_CHATS_READ_URL, {
+    r = await fetch(SELLER_CHATS_READ_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {}))
     });
-    if (!r.ok) { if (r.status === 429 || r.status === 503) w3ChatsPausedUntil = Date.now() + 30000; return null; }
-    const j = await r.json();
-    return j && j.ok === true ? j : null;
   } catch (e) { return null; }
+  if (r.status === 429 || r.status === 503) w3ChatsPausedUntil = Date.now() + 30000;
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) return null;
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true) return j;
+  if (!j || typeof j !== 'object' || Array.isArray(j) || j.ok !== false) return null;   // contract mismatch: fall back
+  const code = j.error || j.code;
+  if (typeof code !== 'string' || !code) return null;   // contract mismatch: fall back
+  if (code === 'not_available') return null;
+  return { ok: false, code: code };
+}
+// A refusal: keep what is on screen. For a login problem, a small note asks the person to sign in again (at most once a minute).
+function w3ChatsRefused(door) {
+  try { debugLog('chats read door refused: ' + (door && door.code)); } catch (e) {}
+  if (!door || door.code !== 'not_logged_in' || Date.now() - w3ChatsNoticeAt < 60000) return;
+  w3ChatsNoticeAt = Date.now();
+  try {
+    const el = document.createElement('div');
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:9000;max-width:92vw;background:var(--panel);border:1px solid var(--border);border-radius:20px;padding:8px 14px;font-size:13.5px;box-shadow:0 4px 16px rgba(0,0,0,.18);';
+    el.textContent = 'Please sign out and sign in again.';
+    document.body.appendChild(el);
+    setTimeout(function() { try { el.remove(); } catch (e) {} }, 8000);
+  } catch (e) {}
 }
 // The call items of the open chat, from the door's call rows (id, duration_seconds, ended_at): the same cards fetchCallRecordingCards makes.
 function w3CallCardsFromRows(found) {
@@ -6945,7 +6974,9 @@ async function loadConversations() {
   // Seller Chats Read door first. changed === false: the list is as it was, nothing is rebuilt (it is still drawn, so "3m ago" keeps moving).
   // Any other case where the door cannot answer: the four direct reads below run exactly as before (W3-FALLBACK-REMOVE).
   const door = await w3ChatsRead('chatList', w3ChatListCursor ? { since: w3ChatListCursor } : {});
-  const keepList = !!(door && door.changed === false);
+  const refused = !!(door && door.ok === false);   // a refusal never falls back: the list stays as it is
+  if (refused) w3ChatsRefused(door);
+  const keepList = !!(door && (door.changed === false || refused));
   if (!keepList) {
   const useDoor = !!(door && Array.isArray(door.conversations) && Array.isArray(door.clientStatus) && Array.isArray(door.customers));
   w3ChatListCursor = useDoor && typeof door.cursor === 'string' ? door.cursor : null;
@@ -7890,9 +7921,60 @@ window.cancelReplyMode = function() {
   if (bar) bar.classList.remove('show');
 };
 
+// <w4-marks-door:js:start>
+// The star and pin marks on chat messages go through the Seller Chats door (POST /webhook/seller-chats, actions toggleStar and togglePin) with the
+// person's own login instead of reading and writing the message row with the public key. The door finds the seller from the login and flips ONE
+// mark of ONE message of that seller: it answers the new state. The seller is never sent.
+// w4MarkToggle answers one of three things:
+//   { fallback: true }                     the door could not take it and did nothing (no login on this device, a refused connection or a network
+//                                          problem, 503/404/502, the door's "not_available", or a table or id the door would refuse): the older direct path runs.
+//   { ok: true, body }                     the door did it.
+//   { ok: false, code, message, relogin }  the door refused, or a 429 ("try again in a moment"). NEVER falls back: a write is never repeated by itself.
+// After a 503 the door is left alone for 30 seconds (the older direct path is used meanwhile).
+const W4_MARK_TABLES = ['conversations', 'seller_web_chat_log'];
+const W4_MARK_PAUSE_MS = 30000;
+const W4_MARK_TEXT = {
+  relogin: 'Please sign out and sign in again, then try once more.',
+  slowDown: 'Please try again in a moment.',
+  failed: 'We could not save the change. Nothing was changed.'
+};
+let w4MarkPausedUntil = 0;
+async function w4MarkToggle(action, table, id) {
+  if (W4_MARK_TABLES.indexOf(table) < 0 || !/^[A-Za-z0-9-]{1,64}$/.test(String(id))) return { fallback: true };
+  if (Date.now() < w4MarkPausedUntil) return { fallback: true };
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { fallback: true };
+  let r;
+  try {
+    r = await fetch(SELLER_CHATS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: action, table: table, id: id }) });
+  } catch (e) { return { fallback: true }; }
+  if (r.status === 503) { w4MarkPausedUntil = Date.now() + W4_MARK_PAUSE_MS; return { fallback: true }; }
+  if (r.status === 429) return { ok: false, code: 'rate_limited', message: W4_MARK_TEXT.slowDown };
+  if (r.status === 404 || r.status === 502) return { fallback: true };
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true) return { ok: true, body: j };
+  const code = j && (j.error || j.code);
+  if (code === 'not_available') return { fallback: true };
+  if (code === 'not_logged_in') return { ok: false, code: code, message: W4_MARK_TEXT.relogin, relogin: true };
+  return { ok: false, code: code || 'failed', message: (j && typeof j.message === 'string' && j.message) ? j.message : W4_MARK_TEXT.failed };
+}
+// After a refusal the person is told (a message that is simply gone, no_message, only reloads the chat). The chat is reloaded either way.
+function w4MarkRefused(r) { if (r.code !== 'no_message') alert(r.message); }
+// <w4-marks-door:js:end>
+
 window.toggleStarMessage = async function(id, table) {
   closeMessageActionMenu();
   try {
+    // Door first (Seller Chats: toggleStar); the older read and PATCH when the door cannot take it. A refusal is shown and never retried directly.
+    const w4r = await w4MarkToggle('toggleStar', table, id);
+    if (!w4r.fallback) {
+      if (!w4r.ok) w4MarkRefused(w4r);
+      if (ahmadChatOpen) renderAhmadChatPanel(true);
+      else if (activePhone) loadThread(activePhone, true);
+      return;
+    }
     const rows = await sb(table + '?id=eq.' + id + '&select=starred');
     const current = rows && rows[0] ? rows[0].starred : false;
     await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
@@ -7908,6 +7990,14 @@ window.toggleStarMessage = async function(id, table) {
 window.togglePinMessage = async function(id, table) {
   closeMessageActionMenu();
   try {
+    // Door first (Seller Chats: togglePin); the older read and PATCH when the door cannot take it. A refusal is shown and never retried directly.
+    const w4r = await w4MarkToggle('togglePin', table, id);
+    if (!w4r.fallback) {
+      if (!w4r.ok) w4MarkRefused(w4r);
+      if (ahmadChatOpen) renderAhmadChatPanel(true);
+      else if (activePhone) loadThread(activePhone, true);
+      return;
+    }
     const rows = await sb(table + '?id=eq.' + id + '&select=pinned');
     const current = rows && rows[0] ? rows[0].pinned : false;
     await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
@@ -8524,6 +8614,7 @@ window.loadOlderThreadMessages = async function(phone) {
   try {
     // Seller Chats Read door first (action older: the 100 rows before this time and their call items); older direct reads as the fallback.
     const doorOlder = await w3ChatsRead('older', { phone: String(phone), before: String(oldest) });
+    if (doorOlder && doorOlder.ok === false) { w3ChatsRefused(doorOlder); throw new Error('Chat read refused: ' + doorOlder.code); }   // a refusal never falls back
     const useDoorOlder = !!(doorOlder && Array.isArray(doorOlder.rows));
     const older = useDoorOlder ? doorOlder.rows.slice() : await sb(
       'conversations?phone_number=eq.' + phone + '&seller_id=eq.' + SELLER_CHAT_ID +
@@ -8818,6 +8909,7 @@ async function fastPollOpenChat() {
     // older direct reads run as before (W3-FALLBACK-REMOVE).
     const door = await w3ChatsRead('chatPoll', { phone: String(phone) });
     if (phone !== activePhone) return;
+    if (door && door.ok === false) { w3ChatsRefused(door); return; }   // a refusal never falls back: nothing is refreshed
     let newest;
     if (door && typeof door.cursor === 'string') newest = door.cursor;
     else {
@@ -8892,6 +8984,7 @@ async function loadThread(phone, silent) {
   // Seller Chats Read door first (action thread: the newest 200 rows, the typing time and the call items). When the door cannot answer,
   // the three older direct reads below run as before (W3-FALLBACK-REMOVE).
   const doorThread = await w3ChatsRead('thread', { phone: String(phone) });
+  if (doorThread && doorThread.ok === false) { w3ChatsRefused(doorThread); throw new Error('Chat read refused: ' + doorThread.code); }   // a refusal never falls back
   const useDoorThread = !!(doorThread && Array.isArray(doorThread.rows));
   let rows = useDoorThread ? doorThread.rows.slice() : await sb(
     // Same fix as the Ahmad chat: fetch the NEWEST 200 (descending), not
@@ -16059,13 +16152,59 @@ async function engineLoadModels() {
 }
 function enginePurposeName(id) { return (ENGINE_PURPOSES[id] || [id])[0]; }
 
+// <w3-engine-read-door:js:start>
+// The Engine screen reads the Seller Engine Reads door (POST /webhook/seller-engine-reads, action read, backend PRs 320 and 342 NOTES.md) with the
+// person's own login instead of reading seller_engine, ai_model_prices and ai_usage with the public key. The door finds the seller from the login
+// (no seller id is sent) and never returns the engine key. w3EngineRead answers one of three things:
+//   - the door's answer (an object with ok true and rows);
+//   - null: the door cannot be used, so the caller runs its older direct read (no login on this device, HTTP 429/503/404/502, the door saying
+//     not_available, a network problem). After a 429 or a 503 the door is left alone for 30 seconds;
+//   - { ok: false, code }: the door REFUSED (not_logged_in, bad_column, read_failed, ...). That never falls back.
+const SELLER_ENGINE_READS_URL = 'https://sparklly.site/webhook/seller-engine-reads';
+const W3_ENGINE_RELOGIN = 'Please sign out and sign in again, then try once more.';
+let w3EnginePausedUntil = 0;
+async function w3EngineRead(read) {
+  if (Date.now() < w3EnginePausedUntil) return null;
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return null;
+  let r;
+  try {
+    r = await fetch(SELLER_ENGINE_READS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ token: token, action: 'read' }, read))
+    });
+  } catch (e) { return null; }
+  if (r.status === 429 || r.status === 503) w3EnginePausedUntil = Date.now() + 30000;
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) return null;
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true && Array.isArray(j.rows)) return j;
+  const code = (j && (j.error || j.code)) || 'bad_answer';
+  if (code === 'not_available') return null;
+  return { ok: false, code: String(code) };
+}
+// A refusal ends the read like a failed read: the screen's own error shows (the sign-in words for a login problem).
+function w3EngineRefusal(door) {
+  return new Error(door && door.code === 'not_logged_in' ? W3_ENGINE_RELOGIN : 'the engine data could not be read (' + (door && door.code) + ')');
+}
+// <w3-engine-read-door:js:end>
+
 async function loadEngine() {
   const box = document.getElementById('engine-content');
   box.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:30px 4px;color:var(--text-muted);font-size:13.5px;"><div class="spinner"></div>Loading your engine...</div>';
   try {
+    // Seller Engine Reads door first (the seller comes from the login); the older direct reads when it cannot answer; a refusal never falls back.
+    const [doorEng, doorPrices] = await Promise.all([
+      w3EngineRead({ table: 'seller_engine', select: ['chat_model', 'customer_model', 'call_model'], limit: 1 }),
+      w3EngineRead({ table: 'ai_model_prices' })
+    ]);
+    if (doorEng && doorEng.ok === false) throw w3EngineRefusal(doorEng);
+    if (doorPrices && doorPrices.ok === false) throw w3EngineRefusal(doorPrices);
     const [eng, prices] = await Promise.all([
-      sb('seller_engine?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=chat_model,customer_model,call_model&limit=1'),
-      sb('ai_model_prices?select=*')
+      doorEng ? doorEng.rows : sb('seller_engine?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=chat_model,customer_model,call_model&limit=1'),   // W3-FALLBACK-REMOVE
+      doorPrices ? doorPrices.rows : sb('ai_model_prices?select=*')   // W3-FALLBACK-REMOVE
     ]);
     if (eng && eng[0]) {
       if (eng[0].chat_model) engineState.models.chat = eng[0].chat_model;
@@ -16086,7 +16225,10 @@ async function loadEngine() {
 async function engineLoadUsage() {
   const days = engineState.period === 'today' ? 1 : parseInt(engineState.period, 10) || 7;
   const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (days - 1));
-  engineState.rows = await sb('ai_usage?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + encodeURIComponent(start.toISOString()) + '&select=created_at,model,purpose,channel,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens&order=created_at.desc&limit=5000') || [];
+  const doorU = await w3EngineRead({ table: 'ai_usage', select: ['created_at', 'model', 'purpose', 'channel', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'],
+    filters: [{ column: 'created_at', op: 'gte', value: start.toISOString() }], order: [{ column: 'created_at', dir: 'desc' }], limit: 5000 });   // Seller Engine Reads door first
+  if (doorU && doorU.ok === false) throw w3EngineRefusal(doorU);
+  engineState.rows = doorU ? doorU.rows : await sb('ai_usage?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + encodeURIComponent(start.toISOString()) + '&select=created_at,model,purpose,channel,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens&order=created_at.desc&limit=5000') || [];
 }
 
 
