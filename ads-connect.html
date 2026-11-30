@@ -132,7 +132,7 @@
     }
     var code = b.code || b.error || '';
     if (code === 'login' || code === 'not_logged_in') return show('signin', TEXT.signInTitle, TEXT.signInMsg);
-    if (code === 'not_available' || code === 'not_ready') return show('off', TEXT.offTitle, TEXT.offMsg, { retry: true });
+    if (code === 'not_available' || code === 'not_ready') return show('off', TEXT.offTitle, TEXT.offMsg);
     if (code === 'badState' || code === 'noCode' || code === 'metaRefused') return show('startagain', TEXT.startAgainTitle, typeof b.message === 'string' && b.message ? b.message : TEXT.startAgainMsg, { bad: true });
     if (code === 'wrongSeller') return show('error', TEXT.errorTitle, typeof b.message === 'string' && b.message ? b.message : TEXT.errorMsg, { bad: true });
     return show('error', TEXT.errorTitle, typeof b.message === 'string' && b.message ? b.message : TEXT.errorMsg, { bad: true, retry: true });
@@ -146,7 +146,7 @@
       var token = await getLogin();
       if (!token) { show('signin', TEXT.signInTitle, TEXT.signInMsg); return; }
       var a = await callDoor(token);
-      if (a.kind === 'off') return show('off', TEXT.offTitle, TEXT.offMsg, { retry: true });
+      if (a.kind === 'off') return show('off', TEXT.offTitle, TEXT.offMsg);
       if (a.kind === 'busy') return show('busy', TEXT.busyTitle, TEXT.busyMsg, { retry: true });
       if (a.kind === 'network') return show('error', TEXT.errorTitle, TEXT.errorMsg, { bad: true, retry: true });
       showAnswer(a);
