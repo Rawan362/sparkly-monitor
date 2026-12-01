@@ -23305,5 +23305,165 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-ads-conversions-screen:js:start -->
+<script>
+// "Conversions" (Business settings, Ads section): whether the seller's conversion events are sent to Meta, with the enable switch OFF by default,
+// the counts and the last events. It talks only to the Seller Ads Conversions door (POST /webhook/seller-ads-conversions, backend PR 370; the
+// seller always comes from the login, no seller id is sent). The card is created and shown only after the door has answered the status read, so
+// while the door is off (503/404/502, not_available, refused connection, no login, not connected, any odd answer) nothing appears and nothing
+// is changed. Saving the settings is a write: it is sent once and never resent (a 429 or a refusal is shown, not retried). No table, no older path.
+// The screen never shows or sends anything about a customer: the door's events carry no phone, name, message or click id.
+const W1_CV_URL = 'https://sparklly.site/webhook/seller-ads-conversions';
+const W1_CV_TEXT = {
+  title: 'Conversions', intro: 'Tell Meta which of your ads brought real results. Nothing is sent until you turn this on.',
+  enable: 'Send conversions to Meta', datasetLabel: 'Dataset id (digits only)', datasetSaved: 'A dataset is saved. Type a new id only to replace it.', datasetNone: 'No dataset is saved yet.',
+  save: 'Save', refresh: 'Refresh', saved: 'Saved.', needsManage: 'This needs a Manage connection to Facebook Ads.',
+  confirmOn: 'Turn on sending conversions to Meta? Only counts and order values are sent: no phone, name or message.',
+  counts: 'Events so far', events: 'Latest events', none: 'Nothing to show yet.',
+  types: { conversation_started: 'Conversation started', qualified_lead: 'Qualified lead', order: 'Order', delivered_order: 'Delivered order' },
+  statuses: { pending: 'Waiting', sent: 'Sent', failed: 'Failed', skipped: 'Not sent' },
+  badDataset: 'The dataset id must be digits only.', tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
+  codes: {
+    login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.',
+    notConnected: 'Facebook Ads is not connected.', readOnly: 'This needs a Manage connection to Facebook Ads.', badDataset: 'The dataset id must be digits only.',
+    needDataset: 'Enter the dataset id before you turn sending on.', failed: 'Something went wrong. Nothing was changed.', unknown: 'Something went wrong. Nothing was changed.'
+  }
+};
+const W1_CV = { off: false, busy: false, shown: false, pausedUntil: 0 };
+
+async function w1CvCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_CV_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    if (j.ok === false && j.code === 'not_available') return { ok: false, off: true };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1CvErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_CV_TEXT.tooMany;
+  if (c === 'network') return W1_CV_TEXT.network;
+  return W1_CV_TEXT.codes[c] || W1_CV_TEXT.codes.failed;
+}
+function w1CvEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1CvBtn(text, fn) {
+  const b = w1CvEl('button', text, 'padding:7px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-cv', text); b.addEventListener('click', fn); return b;
+}
+function w1CvMsg(text, isError) { const m = document.getElementById('w1-cv-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1CvCard() {
+  let card = document.getElementById('w1-cv-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1CvEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-cv-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1CvHide() { const c = document.getElementById('w1-cv-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_CV.shown = false; }
+function w1CvDate(v) { const d = new Date(v); return isNaN(d.getTime()) ? '' : d.toLocaleDateString(); }
+
+function w1CvRender(st, ev) {
+  const card = w1CvCard(); if (!card) return false;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1CvEl('div', W1_CV_TEXT.title, 'font-weight:600;'));
+  card.appendChild(w1CvEl('div', W1_CV_TEXT.intro, 'font-size:12.5px;color:var(--text-muted);margin:4px 0 8px;'));
+  const canSend = st.canSend === true;
+  const lab = w1CvEl('label', '', 'display:flex;align-items:center;gap:8px;font-size:14px;');
+  const sw = document.createElement('input'); sw.type = 'checkbox'; sw.id = 'w1-cv-enable'; sw.checked = st.enabled === true; sw.disabled = !canSend;
+  lab.appendChild(sw); lab.appendChild(document.createTextNode(W1_CV_TEXT.enable)); card.appendChild(lab);
+  if (!canSend) card.appendChild(w1CvEl('div', W1_CV_TEXT.needsManage, 'font-size:12.5px;color:var(--text-muted);margin-top:4px;'));
+  card.appendChild(w1CvEl('div', W1_CV_TEXT.datasetLabel, 'font-size:12.5px;margin-top:8px;'));
+  const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'w1-cv-dataset'; inp.inputMode = 'numeric'; inp.autocomplete = 'off'; inp.disabled = !canSend;
+  inp.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;';
+  card.appendChild(inp);
+  card.appendChild(w1CvEl('div', st.datasetSet === true ? W1_CV_TEXT.datasetSaved : W1_CV_TEXT.datasetNone, 'font-size:12px;color:var(--text-muted);'));
+  const row = w1CvEl('div');
+  const save = w1CvBtn(W1_CV_TEXT.save, function () { w1CvSave(st); }); save.disabled = !canSend; row.appendChild(save);
+  row.appendChild(w1CvBtn(W1_CV_TEXT.refresh, function () { w1CvLoad(); }));
+  card.appendChild(row);
+  const msg = w1CvEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-cv-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const counts = [];
+  const bt = st.byType && typeof st.byType === 'object' ? st.byType : {}; const bs = st.byStatus && typeof st.byStatus === 'object' ? st.byStatus : {};
+  Object.keys(bt).forEach(function (k) { counts.push((W1_CV_TEXT.types[k] || k) + ': ' + (Number(bt[k]) || 0)); });
+  card.appendChild(w1CvEl('div', W1_CV_TEXT.counts, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  card.appendChild(w1CvEl('div', counts.length ? counts.join('  |  ') : W1_CV_TEXT.none, 'font-size:13px;'));
+  const sc = []; Object.keys(bs).forEach(function (k) { sc.push((W1_CV_TEXT.statuses[k] || k) + ': ' + (Number(bs[k]) || 0)); });
+  if (sc.length) card.appendChild(w1CvEl('div', sc.join('  |  '), 'font-size:12.5px;color:var(--text-muted);'));
+  card.appendChild(w1CvEl('div', W1_CV_TEXT.events, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
+  const list = Array.isArray(ev) ? ev.slice(0, 20) : [];
+  if (!list.length) card.appendChild(w1CvEl('div', W1_CV_TEXT.none, 'font-size:12.5px;color:var(--text-muted);'));
+  list.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    const value = x.value !== null && x.value !== undefined && isFinite(Number(x.value)) ? '  |  ' + Number(x.value).toLocaleString(undefined, { maximumFractionDigits: 2 }) + (typeof x.currency === 'string' && x.currency ? ' ' + x.currency : '') : '';
+    card.appendChild(w1CvEl('div', (W1_CV_TEXT.types[x.type] || String(x.type || '')) + '  |  ' + (W1_CV_TEXT.statuses[x.status] || String(x.status || '')) + (typeof x.occurredAt === 'string' && w1CvDate(x.occurredAt) ? '  |  ' + w1CvDate(x.occurredAt) : '') + value, 'font-size:12.5px;border-top:1px solid var(--border);padding:4px 0;'));
+  });
+  W1_CV.shown = true;
+  return true;
+}
+
+// Reads the status and the latest events. The card is drawn only from a real status answer.
+async function w1CvLoad() {
+  if (W1_CV.off || W1_CV.busy || Date.now() < W1_CV.pausedUntil) return;
+  W1_CV.busy = true;
+  try {
+    const s = await w1CvCall('status');
+    if (s.off) { W1_CV.off = true; w1CvHide(); return; }
+    if (s.nologin) { w1CvHide(); return; }
+    if (s.ok !== true) {
+      if (s.code === 'tooMany') W1_CV.pausedUntil = Date.now() + 30000;
+      if (W1_CV.shown) w1CvMsg(w1CvErrorText(s), true); else w1CvHide();
+      return;
+    }
+    const e = await w1CvCall('events');
+    w1CvRender(s, e && e.ok === true ? e.events : []);
+  } finally { W1_CV.busy = false; }
+}
+
+// Saving is one call and is never sent again. The dataset id is sent only when the seller typed one; turning sending on needs a dataset and the seller's own yes.
+async function w1CvSave(st) {
+  if (W1_CV.busy) return;
+  const sw = document.getElementById('w1-cv-enable'); const inp = document.getElementById('w1-cv-dataset');
+  if (!sw || !inp) return;
+  const typed = String(inp.value || '').trim();
+  if (typed && !/^[0-9]{1,30}$/.test(typed)) { w1CvMsg(W1_CV_TEXT.badDataset, true); return; }
+  const wantOn = sw.checked === true;
+  if (wantOn && !typed && !(st && st.datasetSet === true)) { w1CvMsg(W1_CV_TEXT.codes.needDataset, true); return; }
+  if (wantOn && !(st && st.enabled === true) && !window.confirm(W1_CV_TEXT.confirmOn)) { sw.checked = false; return; }
+  const extra = { enabled: wantOn };
+  if (typed) extra.datasetId = typed;
+  W1_CV.busy = true;
+  try {
+    const r = await w1CvCall('settings', extra);
+    if (r.nologin) { w1CvMsg(w1CvErrorText({ code: 'login' }), true); return; }
+    if (r.off) { W1_CV.off = true; w1CvHide(); return; }
+    if (r.ok !== true) { sw.checked = st && st.enabled === true; if (r.code === 'tooMany') W1_CV.pausedUntil = Date.now() + 30000; w1CvMsg(w1CvErrorText(r), true); return; }
+    inp.value = '';
+    if (st) { st.enabled = r.enabled === true; st.datasetSet = r.datasetSet === true; }
+    sw.checked = r.enabled === true;
+    w1CvMsg(W1_CV_TEXT.saved, false);
+  } finally { W1_CV.busy = false; }
+}
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_CV.shown) w1CvLoad(); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-ads-conversions-screen:js:end -->
 </body>
 </html>
