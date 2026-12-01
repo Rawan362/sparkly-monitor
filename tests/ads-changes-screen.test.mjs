@@ -377,3 +377,58 @@ test('pause, rename and remove still prepare while amounts are blocked', { skip 
   }
   assert.deepEqual(acts(calls, 'prepare').map((c) => c.change.type), ['pause', 'rename', 'remove']);
 });
+
+// ---- F2's final names (PR 392): currency, currencySupported, currencyNotice, message ----
+const F2_NOTICE = "Your ad account currency (IQD) is not on Meta's list of supported ad currencies, so a safe amount can't be sent.";
+const F2_MESSAGE = 'Setting a daily budget was not done. ' + F2_NOTICE + ' Please set the budget in Meta Ads Manager instead. Reading your ads, pause, rename and remove still work here.';
+const F2_REFUSAL = { ok: false, code: 'unknownCurrency', message: F2_MESSAGE, refusedAction: 'set_budget', currency: 'IQD', currencySupported: false, currencyNotice: F2_NOTICE, why: 'currency_not_supported_for_amounts', instead: 'meta_ads_manager', stillWorks: ['read', 'pause', 'rename', 'remove'] };
+
+test('F2 final refusal: the door\'s message is shown as it is, once (it already holds the currency and the sentence), with the short version at the budget controls', { skip }, async () => {
+  const { page } = await openApp(FLOW({ prepare: { json: F2_REFUSAL } }), []);
+  await load(page); await prep(page, { type: 'set_budget', targetId: '111', newBudget: 5 }); await page.waitForSelector('#w1-acg-notice');
+  const n = await notice(page);
+  assert.ok(n.includes(F2_MESSAGE));
+  assert.equal(n.split("is not on Meta's list of supported ad currencies").length - 1, 1);
+  assert.match(n, /Please set the budget in Meta Ads Manager instead/);
+  assert.equal(await page.$eval('#w1-acg-short', (e) => e.textContent), "Not available: IQD is not on Meta's list of supported ad currencies.");
+  assert.equal(await page.$eval('#w1-acg-cap', (e) => e.disabled), true);
+});
+
+test('F2 final fields in history rows and in the prepared summary switch the notice on before anything is typed; a supported account (currencySupported true, notice null) shows none', { skip }, async () => {
+  const rows = { ...HIST, history: HIST.history.map((h) => ({ ...h, currency: 'IQD', currencySupported: false, currencyNotice: F2_NOTICE })) };
+  let { page } = await openApp(FLOW({ history: { json: rows } }), []);
+  await load(page);
+  assert.ok((await notice(page)).includes('(IQD) is not on Meta\'s list of supported ad currencies'));
+  assert.equal(await page.$eval('#w1-acg-cap', (e) => e.disabled), true);
+  ({ page } = await openApp(FLOW({ prepare: { json: PREP({ currency: 'IQD', currencySupported: false, currencyNotice: F2_NOTICE, maxDailyAmount: null, totalDailyAfter: null, dailyCap: null }) } }), []));
+  await load(page); await prep(page, { type: 'pause', targetId: '111' }); await page.waitForSelector('#w1-acg-confirm');
+  assert.ok((await notice(page)).includes('(IQD)'));
+  assert.equal(await page.$eval('[data-w1-acg="Confirm"]', (e) => e.disabled), false);
+  const ok = { ...HIST, history: HIST.history.map((h) => ({ ...h, currency: 'USD', currencySupported: true, currencyNotice: null })) };
+  ({ page } = await openApp(FLOW({ history: { json: ok } }), []));
+  await load(page);
+  assert.equal(await notice(page), null);
+  assert.equal(await page.$eval('#w1-acg-cap', (e) => e.disabled), false);
+});
+
+test('F2 refusal with currency null: the sentence without a code and the door\'s message', { skip }, async () => {
+  const { page } = await openApp(FLOW({ prepare: { json: { ...F2_REFUSAL, currency: null, message: 'Setting a daily budget was not done.', currencyNotice: null } } }), []);
+  await load(page); await prep(page, { type: 'set_cap', newCap: 5 }); await page.waitForSelector('#w1-acg-notice');
+  const n = await notice(page);
+  assert.match(n, /Your ad account currency is not on Meta's list of supported ad currencies/); assert.match(n, /Setting a daily budget was not done/);
+});
+
+test('F2 extra fields: why, instead and stillWorks are shown as words next to the door\'s message (as it is); unknown values are ignored', { skip }, async () => {
+  const { page } = await openApp(FLOW({ prepare: { json: F2_REFUSAL } }), []);
+  await load(page); await prep(page, { type: 'set_budget', targetId: '111', newBudget: 5 }); await page.waitForSelector('#w1-acg-notice');
+  const n = await notice(page);
+  assert.ok(n.includes(F2_MESSAGE));
+  assert.match(n, /Reason: amounts cannot be sent safely for this currency/);
+  assert.match(n, /Still works here: reading your ads, pause, rename, remove\./);
+  assert.equal(n.split('Meta Ads Manager').length - 1, 1, 'the "instead" line is not repeated when the message already says it');
+  const { page: p2 } = await openApp(FLOW({ prepare: { json: { ...F2_REFUSAL, message: '', currencyNotice: null, why: 'weird', instead: 'meta_ads_manager', stillWorks: ['read', 'fly'], refusedAction: 'launch_campaign' } } }), []);
+  await load(p2); await prep(p2, { type: 'launch_campaign', name: 'N', objective: 'X', dailyBudget: 5 }); await p2.waitForSelector('#w1-acg-notice');
+  const m = await notice(p2);
+  assert.match(m, /Launching a campaign was not done/); assert.match(m, /Please do this in Meta Ads Manager instead/); assert.match(m, /Still works here: reading your ads\./);
+  assert.doesNotMatch(m, /weird|fly/);
+});

@@ -23318,7 +23318,8 @@ const W1_ACG_TEXT = {
   title: 'Approved changes', intro: 'Every change to your ads waits for your own tap. Nothing changes until you press Confirm.',
   history: 'History', none: 'No approved changes yet.', refresh: 'Refresh', undo: 'Undo', confirm: 'Confirm', cancel: 'Cancel', working: 'Working...',
   types: { pause: 'Pause', resume: 'Resume', set_budget: 'Change the daily budget', rename: 'Rename', remove: 'Remove', launch_campaign: 'Launch a campaign', undo: 'Undo', set_cap: 'Set your daily spending limit' },
-  noticeTitle: 'Amounts cannot be changed for this ad account', noticeWith: 'Your ad account currency (', noticeWithEnd: ') is not on Meta\'s list of supported ad currencies.', noticeWithout: 'Your ad account currency is not on Meta\'s list of supported ad currencies.', noticeCannot: ' Budgets, resume, launching a campaign and the daily limit cannot be changed here.', noticeStill: 'You can still read your ads, pause, rename and remove.', shortWith: 'Not available: ', shortWithEnd: ' is not on Meta\'s list of supported ad currencies.', shortWithout: 'Not available: your ad account currency is not on Meta\'s list of supported ad currencies.', unavailableBtn: 'Not available for this currency',
+  noticeTitle: 'Amounts cannot be changed for this ad account', noticeWith: 'Your ad account currency (', noticeWithEnd: ') is not on Meta\'s list of supported ad currencies.', noticeWithout: 'Your ad account currency is not on Meta\'s list of supported ad currencies.', noticeCannot: ' Budgets, resume, launching a campaign and the daily limit cannot be changed here.', noticeStill: 'You can still read your ads, pause, rename and remove.', actionWords: { set_budget: 'Changing a budget', resume: 'Resuming', launch_campaign: 'Launching a campaign', set_cap: 'Setting the daily limit' }, notDone: ' was not done.', insteadWords: { meta_ads_manager: 'Please do this in Meta Ads Manager instead.' }, whyWords: { currency_not_supported_for_amounts: 'Reason: amounts cannot be sent safely for this currency.' }, stillWords: { read: 'reading your ads', pause: 'pause', rename: 'rename', remove: 'remove' }, stillHere: 'Still works here: ',
+  shortWith: 'Not available: ', shortWithEnd: ' is not on Meta\'s list of supported ad currencies.', shortWithout: 'Not available: your ad account currency is not on Meta\'s list of supported ad currencies.', unavailableBtn: 'Not available for this currency',
   capTitle: 'Your daily spending limit', capHelp: 'Raising a budget needs your own daily limit first. Type the most you want your ads to spend per day.', capBox: 'Daily limit (a number, in your ad account currency)', capGo: 'Continue', capBad: 'Type a number above zero.',
   rowActions: { pause: 'Pause', resume: 'Resume', set_budget: 'Change budget', rename: 'Rename', remove: 'Remove' },
   askBudget: 'New daily budget (a number, in your ad account currency):', askName: 'New name:',
@@ -23348,6 +23349,7 @@ const W1_ACG = { off: false, busy: false, shown: false, pausedUntil: 0, plan: nu
 // Unsupported currency: the door refuses every amount action (set budget, resume, launch, set limit) with `unknownCurrency` and a plain-words `message`.
 // Until F2 reports the final reason code and fields, a notice is also shown BEFORE anything is typed when an answer says so with `currencySupported: false`
 // (or `amountsAvailable: false`); `currencyNotice` (text) is used when it is there. Read, pause, rename and remove keep working.
+const W1_ACG_LIST_PHRASE = 'is not on Meta\'s list of supported ad currencies';
 const W1_ACG_AMOUNT_TYPES = ['set_budget', 'resume', 'launch_campaign', 'set_cap'];
 
 async function w1AcgCall(action, extra) {
@@ -23424,22 +23426,38 @@ function w1AcgNoticeDraw() {
   }
   while (n.firstChild) n.removeChild(n.firstChild);
   n.appendChild(w1AcgEl('div', W1_ACG_TEXT.noticeTitle, 'font-weight:700;font-size:14px;color:var(--danger);'));
-  n.appendChild(w1AcgEl('div', w1AcgBlockedSentence() + W1_ACG_TEXT.noticeCannot, 'font-size:13.5px;margin-top:4px;'));
+  // The door's message already names the currency and says it is not on Meta's list: it is shown as it is, once. Otherwise the screen's own sentence comes first.
+  const own = W1_ACG.blocked.message && W1_ACG.blocked.message.indexOf(W1_ACG_LIST_PHRASE) >= 0;
+  if (!own) n.appendChild(w1AcgEl('div', w1AcgBlockedSentence() + W1_ACG_TEXT.noticeCannot, 'font-size:13.5px;margin-top:4px;'));
   if (W1_ACG.blocked.message) n.appendChild(w1AcgEl('div', W1_ACG.blocked.message, 'font-size:13.5px;margin-top:4px;'));
-  n.appendChild(w1AcgEl('div', W1_ACG_TEXT.noticeStill, 'font-size:13px;margin-top:4px;color:var(--text-muted);'));
+  const b = W1_ACG.blocked;
+  if (b.refusedAction && !b.message) n.appendChild(w1AcgEl('div', W1_ACG_TEXT.actionWords[b.refusedAction] + W1_ACG_TEXT.notDone, 'font-size:13.5px;margin-top:4px;'));
+  if (b.why) n.appendChild(w1AcgEl('div', W1_ACG_TEXT.whyWords[b.why], 'font-size:13px;margin-top:4px;'));
+  if (b.instead && (!b.message || b.message.indexOf('Meta Ads Manager') < 0)) n.appendChild(w1AcgEl('div', W1_ACG_TEXT.insteadWords[b.instead], 'font-size:13px;margin-top:4px;'));
+  n.appendChild(w1AcgEl('div', b.stillWorks && b.stillWorks.length ? W1_ACG_TEXT.stillHere + b.stillWorks.map(function (x) { return W1_ACG_TEXT.stillWords[x]; }).join(', ') + '.' : W1_ACG_TEXT.noticeStill, 'font-size:13px;margin-top:4px;color:var(--text-muted);'));
   // The short version, right at the budget controls, so it is seen before an amount is typed.
   const capBtn = card.querySelector('[data-amount="1"][data-w1-acg]');
   if (!sh && capBtn) { sh = w1AcgEl('div', '', 'font-size:12.5px;font-weight:600;color:var(--danger);margin-top:4px;'); sh.id = 'w1-acg-short'; capBtn.parentNode.insertBefore(sh, capBtn.nextSibling); }
   if (sh) sh.textContent = w1AcgShortText();
   card.querySelectorAll('[data-amount="1"]').forEach(function (e) { e.disabled = true; });
 }
+// F2's final names: refusal code unknownCurrency; `currency` ("IQD" or null); `currencySupported` (false = amounts not available); `currencyNotice` (the sentence, null when supported);
+// `message` (the whole refusal wording, which already contains the notice). They come in the refusal, in `summary` and in every history row.
 function w1AcgBlockFrom(r) {
   if (!r || typeof r !== 'object') return;
-  const bad = r.currencySupported === false || r.amountsAvailable === false || r.code === 'unknownCurrency';
+  const noticeText = typeof r.currencyNotice === 'string' ? r.currencyNotice : '';
+  const bad = r.currencySupported === false || r.code === 'unknownCurrency' || (noticeText !== '' && r.currencySupported !== true);
   if (!bad) return;
-  const text = typeof r.message === 'string' && r.message ? r.message : (typeof r.currencyNotice === 'string' && r.currencyNotice ? r.currencyNotice : '');
+  const text = typeof r.message === 'string' && r.message ? r.message : noticeText;
   const cur = typeof r.currency === 'string' && /^[A-Z]{3}$/.test(r.currency) ? r.currency : (W1_ACG.blocked && W1_ACG.blocked.currency) || '';
-  W1_ACG.blocked = { message: text.slice(0, 600), currency: cur };
+  const keep = W1_ACG.blocked || {};
+  W1_ACG.blocked = {
+    message: text.slice(0, 600), currency: cur,
+    refusedAction: typeof r.refusedAction === 'string' && W1_ACG_TEXT.actionWords[r.refusedAction] ? r.refusedAction : (keep.refusedAction || ''),
+    why: typeof r.why === 'string' && W1_ACG_TEXT.whyWords[r.why] ? r.why : (keep.why || ''),
+    instead: typeof r.instead === 'string' && W1_ACG_TEXT.insteadWords[r.instead] ? r.instead : (keep.instead || ''),
+    stillWorks: Array.isArray(r.stillWorks) ? r.stillWorks.filter(function (x) { return typeof x === 'string' && W1_ACG_TEXT.stillWords[x]; }) : (keep.stillWorks || [])
+  };
 }
 function w1AcgRender(list) {
   const card = w1AcgCard(); if (!card) return false;
@@ -23532,6 +23550,7 @@ async function w1AcgLoad(manual) {
       return;
     }
     w1AcgBlockFrom(r);
+    if (!W1_ACG.blocked) { const flagged = r.history.find(function (h) { return h && typeof h === 'object' && (h.currencySupported === false || (typeof h.currencyNotice === 'string' && h.currencyNotice !== '' && h.currencySupported !== true)); }); if (flagged) w1AcgBlockFrom(Object.assign({}, flagged, { message: '' })); }
     if (W1_ACG.blocked && !W1_ACG.blocked.currency) { const row = r.history.find(function (h) { return h && typeof h.currency === 'string' && /^[A-Z]{3}$/.test(h.currency); }); if (row) W1_ACG.blocked.currency = row.currency; }
     w1AcgRender(r.history);
   } finally { W1_ACG.busy = false; }
@@ -23550,7 +23569,7 @@ async function w1AcgPrepare(change) {
       if (r.code === 'unknownCurrency') { w1AcgBlockFrom(r); w1AcgNoticeDraw(); w1AcgMsg('', false); return; }
       w1AcgMsg(w1AcgErrorText(r.ok === true ? { code: 'failed' } : r), true); return;
     }
-    w1AcgBlockFrom(r.summary);
+    w1AcgBlockFrom(r.summary); if (W1_ACG.blocked) w1AcgNoticeDraw();
     W1_ACG.plan = { confirmToken: r.confirmToken, expiresAt: r.expiresAt, summary: r.summary };
     w1AcgMsg('', false);
     const p = document.getElementById('w1-acg-panel'); if (p) w1AcgPanel(p, W1_ACG.plan);
