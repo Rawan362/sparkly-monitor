@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://sparklly.site https://qfmmoobwzuhiimmjixes.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Connect Facebook Ads</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5d6673; --accent: #2e4a87; --border: #dfe3e8; --danger: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14171c; --card: #1d2229; --text: #eceff3; --muted: #a2abb8; --accent: #8fb0ff; --border: #2d3540; --danger: #ff8a80; } }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+  main { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 28px 22px; text-align: center; box-sizing: border-box; }
+  h1 { font-size: 20px; margin: 0 0 10px; }
+  p { margin: 0 0 18px; color: var(--muted); }
+  .spin { width: 28px; height: 28px; margin: 0 auto 16px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  [hidden] { display: none !important; }
+  button, a.btn { display: inline-block; margin: 4px; padding: 11px 20px; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; text-decoration: none; border: 1px solid var(--accent); }
+  button { background: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { button { color: #10131a; } }
+  a.btn { background: none; color: var(--accent); }
+  #title.err { color: var(--danger); }
+</style>
+</head>
+<body>
+<main>
+  <div class="spin" id="spin" aria-hidden="true"></div>
+  <h1 id="title">Connecting Facebook Ads</h1>
+  <p id="msg" role="status" aria-live="polite">Please wait a moment. Do not close this page.</p>
+  <button type="button" id="retry" hidden>Try again</button>
+  <a class="btn" id="back" href="/" hidden>Back to Sparkly</a>
+</main>
+<script>
+// The return page of "Connect Facebook Ads" (the OAuth redirect address https://monitor.sparklly.site/ads-connect.html). Facebook sends the seller's
+// browser here with `code` and `state` (or `error`). The page reads them from the address, removes them from the address at once, and posts them with the
+// seller's own login to the Seller Ads Connect door (callback). It shows one calm state: connecting, connected, waiting for approval, not completed, a
+// sign-in note, "not available yet" (the door is off: nothing is sent anywhere else and nothing is changed), or an error with a retry.
+// Nothing here is ever logged, stored or sent anywhere except the door (and the login service when the saved login must be renewed).
+(function () {
+  var SUPABASE_URL = 'https://qfmmoobwzuhiimmjixes.supabase.co';
+  var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFmbW1vb2J3enVoaWltbWppeGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2OTMzNDcsImV4cCI6MjA5NDI2OTM0N30.ZC81X_-Fe3tjPDhL7s6oemlTJDuIWRnguDIq3ZklxeA';
+  var DOOR_URL = 'https://sparklly.site/webhook/seller-ads-connect';
+  var TEXT = {
+    connectingTitle: 'Connecting Facebook Ads', connectingMsg: 'Please wait a moment. Do not close this page.',
+    connectedTitle: 'Facebook Ads is connected', connectedMsg: 'You can go back to Sparkly now.',
+    readOnlyMsg: 'You can go back to Sparkly now. Your ads can be read but not changed, because Facebook did not give that permission.',
+    waitingTitle: 'Waiting for approval', waitingMsg: 'Connecting Facebook Ads is not open for your account yet. We will tell you when it is.',
+    declinedTitle: 'The connection was not completed', declinedMsg: 'Nothing was connected and nothing was changed. You can go back to Sparkly and try again.',
+    signInTitle: 'Please sign in', signInMsg: 'Sign in to Sparkly on this device, then connect Facebook Ads again.',
+    nothingTitle: 'Nothing to finish here', nothingMsg: 'This page finishes a Facebook Ads connection. Start it from Sparkly.',
+    offTitle: 'Not available yet', offMsg: 'Connecting Facebook Ads is not open yet. Nothing was changed. You can close this page.',
+    startAgainTitle: 'Please start again', startAgainMsg: 'This connection link is not valid or has expired. Go back to Sparkly and start again.',
+    busyTitle: 'Please try again in a moment', busyMsg: 'There were too many tries. Wait a moment, then press Try again.',
+    errorTitle: 'Something went wrong', errorMsg: 'Nothing was changed. Press Try again.'
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { code: '', state: '', error: '', busy: false };
+  var MAX_LEN = 4096;
+
+  function show(kind, title, msg, opts) {
+    opts = opts || {};
+    $('title').textContent = title;
+    $('title').className = opts.bad ? 'err' : '';
+    $('msg').textContent = msg;
+    $('spin').hidden = kind !== 'connecting';
+    $('retry').hidden = !opts.retry;
+    $('back').hidden = kind === 'connecting';
+    document.body.setAttribute('data-state', kind);
+  }
+
+  // The values come from the address and are removed from it at once (a reload cannot post them again; they do not stay in the history).
+  function readAddress() {
+    var out = { code: '', state: '', error: '' };
+    try {
+      var q = new URLSearchParams(window.location.search);
+      out.code = q.get('code') || ''; out.state = q.get('state') || ''; out.error = q.get('error') || '';
+    } catch (e) { /* nothing to read */ }
+    try { window.history.replaceState(null, '', window.location.pathname); } catch (e) { /* the address stays as it is */ }
+    return out;
+  }
+
+  function storedLogin() {
+    try { return { token: window.localStorage.getItem('sparkly_auth_token'), refresh: window.localStorage.getItem('sparkly_refresh_token') }; } catch (e) { return { token: null, refresh: null }; }
+  }
+  function expiresInMs(token) {
+    try {
+      var p = JSON.parse(atob(String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return p && p.exp ? p.exp * 1000 - Date.now() : -1;
+    } catch (e) { return -1; }
+  }
+  // The saved login while it is still good for a minute; otherwise renewed the way the app renews it (both saved tokens are replaced).
+  async function getLogin() {
+    var l = storedLogin();
+    if (l.token && String(l.token).split('.').length === 3 && expiresInMs(l.token) > 60000) return l.token;
+    if (!l.refresh) return null;
+    try {
+      var r = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: l.refresh }) });
+      var d = await r.json();
+      if (!r.ok || !d.access_token) return null;
+      try { window.localStorage.setItem('sparkly_auth_token', d.access_token); if (d.refresh_token) window.localStorage.setItem('sparkly_refresh_token', d.refresh_token); } catch (e) { /* the renewed login is still used for this page */ }
+      return d.access_token;
+    } catch (e) { return null; }
+  }
+
+  // One call to the door. { kind: 'answer', body } | { kind: 'off' } (503, 404, 502: the door is not there yet) | { kind: 'busy' } (429) | { kind: 'network' }
+  async function callDoor(token) {
+    var body = { token: token, action: 'callback', state: state.state };
+    if (state.error) body.error = state.error; else body.code = state.code;
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 30000) : null;
+    try {
+      var r = await fetch(DOOR_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
+      if (r.status === 429) return { kind: 'busy' };
+      if (r.status === 503 || r.status === 404 || r.status === 502) return { kind: 'off' };
+      var j = null;
+      try { j = await r.json(); } catch (e) { return { kind: 'network' }; }
+      return j && typeof j === 'object' ? { kind: 'answer', body: j } : { kind: 'network' };
+    } catch (e) { return { kind: 'network' }; } finally { if (timer) clearTimeout(timer); }
+  }
+
+  function showAnswer(a) {
+    var b = a.body;
+    if (b.ok === true) {
+      if (b.state === 'waiting_for_approval') return show('waiting', TEXT.waitingTitle, typeof b.message === 'string' && b.message ? b.message : TEXT.waitingMsg);
+      if (b.state === 'declined') return show('declined', TEXT.declinedTitle, typeof b.message === 'string' && b.message ? b.message : TEXT.declinedMsg);
+      if (b.connected === true) return show('connected', TEXT.connectedTitle, b.downgraded === true ? TEXT.readOnlyMsg : TEXT.connectedMsg);
+      return show('error', TEXT.errorTitle, TEXT.errorMsg, { bad: true, retry: true });
+    }
+    var code = b.code || b.error || '';
+    if (code === 'login' || code === 'not_logged_in') return show('signin', TEXT.signInTitle, TEXT.signInMsg);
+    if (code === 'not_available' || code === 'not_ready') return show('off', TEXT.offTitle, TEXT.offMsg);
+    if (code === 'badState' || code === 'noCode' || code === 'metaRefused') return show('startagain', TEXT.startAgainTitle, typeof b.message === 'string' && b.message ? b.message : TEXT.startAgainMsg, { bad: true });
+    if (code === 'wrongSeller') return show('error', TEXT.errorTitle, typeof b.message === 'string' && b.message ? b.message : TEXT.errorMsg, { bad: true });
+    return show('error', TEXT.errorTitle, typeof b.message === 'string' && b.message ? b.message : TEXT.errorMsg, { bad: true, retry: true });
+  }
+
+  async function run() {
+    if (state.busy) return;
+    state.busy = true;
+    show('connecting', TEXT.connectingTitle, TEXT.connectingMsg);
+    try {
+      var token = await getLogin();
+      if (!token) { show('signin', TEXT.signInTitle, TEXT.signInMsg); return; }
+      var a = await callDoor(token);
+      if (a.kind === 'off') return show('off', TEXT.offTitle, TEXT.offMsg);
+      if (a.kind === 'busy') return show('busy', TEXT.busyTitle, TEXT.busyMsg, { retry: true });
+      if (a.kind === 'network') return show('error', TEXT.errorTitle, TEXT.errorMsg, { bad: true, retry: true });
+      showAnswer(a);
+    } catch (e) {
+      show('error', TEXT.errorTitle, TEXT.errorMsg, { bad: true, retry: true });
+    } finally { state.busy = false; }
+  }
+
+  var found = readAddress();
+  var okShape = /^[A-Za-z0-9_.~%-]{1,100}$/;
+  if (found.error) found.error = okShape.test(found.error) ? found.error : 'access_denied';
+  if (!found.state || (!found.code && !found.error)) {
+    show('nothing', TEXT.nothingTitle, TEXT.nothingMsg);
+  } else if (found.state.length > MAX_LEN || found.code.length > MAX_LEN) {
+    show('startagain', TEXT.startAgainTitle, TEXT.startAgainMsg, { bad: true });
+  } else {
+    state.code = found.error ? '' : found.code; state.state = found.state; state.error = found.error;
+    $('retry').addEventListener('click', function () { run(); });
+    run();
+  }
+})();
+</script>
+</body>
+</html>
