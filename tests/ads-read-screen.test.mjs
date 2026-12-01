@@ -242,3 +242,36 @@ test('the Approved changes screen can add its buttons to each row through w1ArRo
   await p2.waitForFunction(() => /Camp/.test(document.getElementById('w1-ar-card').textContent));
   assert.equal(await p2.$$eval('[data-extra]', (l) => l.length), 0);
 });
+
+test('amountsHiddenReason: the door\'s message is shown as it is in a visible note on the lists and on one ad, and each hidden budget reads unknown; when it is null nothing changes', { skip }, async () => {
+  const MSG = "Amounts are not shown for this currency (IQD): it is not on Meta's list of supported ad currencies.";
+  const hidden = { reason: 'currency_not_on_meta_list', currency: 'IQD', message: MSG };
+  const flow = (h) => (b) => {
+    if (b.action === 'campaigns') return { json: { ...CAMPAIGNS, amountsHiddenReason: h, rows: [{ ...CAMPAIGNS.rows[0], dailyBudget: h ? null : 20 }] } };
+    if (b.action === 'adsets') return { json: { ...ADSETS, amountsHiddenReason: h } };
+    if (b.action === 'ads') return { json: { ...ADS, amountsHiddenReason: h } };
+    if (b.action === 'ad_detail') return { json: { ...DETAIL, amountsHiddenReason: h } };
+    return FLOW(b);
+  };
+  const { page } = await openApp(flow(hidden), []);
+  await show(page);
+  await tap(page, '[data-w1-ar="Campaigns"]');
+  await page.waitForFunction(() => /Camp/.test(document.getElementById('w1-ar-card').textContent));
+  assert.equal(await page.$eval('#w1-ar-hidden', (e) => e.textContent), MSG);
+  assert.equal(await page.$eval('#w1-ar-hidden', (e) => e.getAttribute('role')), 'note');
+  assert.match(await text(page), /Daily budget: unknown \(not shown for this currency\)/);
+  await tap(page, '[data-w1-ar="Ad sets"]'); await page.waitForFunction(() => /Set A/.test(document.getElementById('w1-ar-card').textContent));
+  assert.equal(await page.$eval('#w1-ar-hidden', (e) => e.textContent), MSG);
+  await tap(page, '[data-w1-ar="Ads"]'); await page.waitForFunction(() => /Ad X/.test(document.getElementById('w1-ar-card').textContent));
+  assert.equal(await page.$eval('#w1-ar-hidden', (e) => e.textContent), MSG);
+  await tap(page, '[data-w1-ar="Open"]'); await page.waitForFunction(() => /Big sale/.test(document.getElementById('w1-ar-card').textContent));
+  assert.equal(await page.$eval('#w1-ar-hidden', (e) => e.textContent), MSG);
+  assert.match(await text(page), /Daily budget: unknown/);
+  assert.match(await text(page), /Spent/);
+  const { page: p2 } = await openApp(flow(null), []);
+  await show(p2);
+  await tap(p2, '[data-w1-ar="Campaigns"]'); await p2.waitForFunction(() => /Camp/.test(document.getElementById('w1-ar-card').textContent));
+  assert.equal(await p2.$$eval('#w1-ar-hidden', (l) => l.length), 0);
+  assert.match(await text(p2), /Daily budget: 20/);
+  assert.doesNotMatch(await text(p2), /not shown for this currency/);
+});

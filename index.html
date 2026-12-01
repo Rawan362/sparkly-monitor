@@ -23317,7 +23317,7 @@ const W1_AR_TEXT = {
   title: 'Ad results', refresh: 'Refresh', back: 'Back', campaigns: 'Campaigns', adsets: 'Ad sets', ads: 'Ads', open: 'Open',
   none: 'Nothing to show for this period.', loading: 'Loading...',
   meta: 'Reported by Meta (not confirmed by your orders)', business: 'Your own delivered orders (confirmed). Pending orders are not counted',
-  calculated: 'Calculated',
+  calculated: 'Calculated', hiddenBudget: 'unknown (not shown for this currency)',
   spend: 'Spent', impressions: 'Shown', clicks: 'Clicks', conversations: 'Conversations started', costPer: 'Cost per conversation', dash: '-',
   orders: 'Delivered orders', revenue: 'Revenue', profit: 'Profit', costsPartial: 'Some products have no known cost, so this profit is not certain.',
   budget: 'Daily budget', status: 'Status', product: 'Linked product', unknown: 'Not linked to a product', creative: 'Ad content',
@@ -23379,6 +23379,17 @@ function w1ArLine(box, label, value, strong) {
   row.appendChild(w1ArEl('span', label, 'color:var(--text-muted);'));
   row.appendChild(w1ArEl('span', value, strong ? 'font-weight:600;' : ''));
   box.appendChild(row);
+}
+// F2's `amountsHiddenReason` (campaigns, adsets, ads, ad_detail): null when budgets are shown; otherwise { reason, currency, message } and the budgets are null.
+// The door's `message` is shown as it is, in a visible note, and each budget that would be shown reads "unknown" instead of being silent.
+function w1ArHidden(r) {
+  const h = r && r.amountsHiddenReason;
+  return h && typeof h === 'object' && typeof h.message === 'string' && h.message ? h.message.slice(0, 600) : '';
+}
+function w1ArHiddenNote(body, r) {
+  const t = w1ArHidden(r); if (!t) return;
+  const n = w1ArEl('div', t, 'border:1px solid var(--danger);border-radius:8px;padding:8px;margin-top:8px;font-size:13px;');
+  n.id = 'w1-ar-hidden'; n.setAttribute('role', 'note'); body.appendChild(n);
 }
 function w1ArMetrics(box, m, cur) {
   m = m || {};
@@ -23460,13 +23471,15 @@ function w1ArOverview(body, r) {
 function w1ArList(body, r, action) {
   const rows = Array.isArray(r.rows) ? r.rows : [];
   body.appendChild(w1ArEl('div', w1ArText(r.label) || W1_AR_TEXT.meta, 'font-size:12px;color:var(--text-muted);margin-top:8px;'));
+  w1ArHiddenNote(body, r);
   if (!rows.length) { body.appendChild(w1ArEl('div', W1_AR_TEXT.none, 'font-size:13.5px;margin-top:6px;')); return; }
   const cur = w1ArText(r.currency);
+  const hidden = !!w1ArHidden(r);
   rows.forEach(function (x) {
     if (!x || typeof x !== 'object') return;
     const item = w1ArEl('div', '', 'border-top:1px solid var(--border);padding:8px 0;');
     item.appendChild(w1ArEl('div', w1ArText(x.name) || w1ArText(x.id), 'font-weight:600;font-size:14px;'));
-    item.appendChild(w1ArEl('div', W1_AR_TEXT.status + ': ' + (w1ArText(x.status) || W1_AR_TEXT.dash) + (x.dailyBudget !== null && x.dailyBudget !== undefined ? '  |  ' + W1_AR_TEXT.budget + ': ' + w1ArNum(x.dailyBudget, cur) : ''), 'font-size:12.5px;color:var(--text-muted);'));
+    item.appendChild(w1ArEl('div', W1_AR_TEXT.status + ': ' + (w1ArText(x.status) || W1_AR_TEXT.dash) + (x.dailyBudget !== null && x.dailyBudget !== undefined ? '  |  ' + W1_AR_TEXT.budget + ': ' + w1ArNum(x.dailyBudget, cur) : (hidden ? '  |  ' + W1_AR_TEXT.budget + ': ' + W1_AR_TEXT.hiddenBudget : '')), 'font-size:12.5px;color:var(--text-muted);'));
     w1ArMetrics(item, x.metrics, cur);
     const id = String(x.id || '');
     if (action === 'campaigns') item.appendChild(w1ArBtn(W1_AR_TEXT.adsets, function () { W1_AR.path.push({ action: 'adsets', extra: { parentId: id } }); w1ArShow(); }));
@@ -23483,6 +23496,8 @@ function w1ArDetail(body, r) {
   const cur = w1ArText(r.currency);
   body.appendChild(w1ArEl('div', w1ArText(ad.name) || w1ArText(ad.id), 'font-weight:600;margin-top:8px;'));
   body.appendChild(w1ArEl('div', W1_AR_TEXT.status + ': ' + (w1ArText(ad.status) || W1_AR_TEXT.dash), 'font-size:12.5px;color:var(--text-muted);'));
+  w1ArHiddenNote(body, r);
+  if (w1ArHidden(r) && (ad.dailyBudget === null || ad.dailyBudget === undefined)) body.appendChild(w1ArEl('div', W1_AR_TEXT.budget + ': ' + W1_AR_TEXT.hiddenBudget, 'font-size:12.5px;color:var(--text-muted);'));
   body.appendChild(w1ArEl('div', w1ArText(r.label) || W1_AR_TEXT.meta, 'font-size:12px;color:var(--text-muted);margin-top:8px;'));
   w1ArMetrics(body, ad.metrics, cur);
   const c = ad.creative && typeof ad.creative === 'object' ? ad.creative : null;
