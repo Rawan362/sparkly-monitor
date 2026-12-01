@@ -125,7 +125,8 @@ test('the door is down or not available (503, 404, 502, 429, the connection fail
     const { page, door, direct } = await open({ door: () => down });
     await page.evaluate(async () => { bizLoadedFor = 'web_s1'; await loadBizSettings(); });
     assert.ok(door.length >= 1 && door.length <= 4, 'the four reads start together, so each may ask once before the first answer is known');
-    assert.equal(direct.length, 4, 'all four older reads ran');
+    // loadBizSettings also starts the reply delay read without waiting for it; whether that fifth read has been sent yet is a matter of timing, so it is not counted
+    assert.equal(direct.filter((d) => !/select=reply_delay_seconds/.test(d)).length, 4, 'all four older reads ran');
     assert.ok(direct.some((d) => /^bot_settings\?chat_id=eq\.web_s1&select=key,value/.test(d)));
     const asked = door.length;
     await page.evaluate(() => loadReplyDelay());
