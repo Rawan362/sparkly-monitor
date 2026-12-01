@@ -23258,7 +23258,8 @@ const W1_ACG_URL = 'https://sparklly.site/webhook/seller-ads-changes';
 const W1_ACG_TEXT = {
   title: 'Approved changes', intro: 'Every change to your ads waits for your own tap. Nothing changes until you press Confirm.',
   history: 'History', none: 'No approved changes yet.', refresh: 'Refresh', undo: 'Undo', confirm: 'Confirm', cancel: 'Cancel', working: 'Working...',
-  types: { pause: 'Pause', resume: 'Resume', set_budget: 'Change the daily budget', rename: 'Rename', remove: 'Remove', launch_campaign: 'Launch a campaign', undo: 'Undo' },
+  types: { pause: 'Pause', resume: 'Resume', set_budget: 'Change the daily budget', rename: 'Rename', remove: 'Remove', launch_campaign: 'Launch a campaign', undo: 'Undo', set_cap: 'Set your daily spending limit' },
+  capTitle: 'Your daily spending limit', capHelp: 'Raising a budget needs your own daily limit first. Type the most you want your ads to spend per day.', capBox: 'Daily limit (a number, in your ad account currency)', capGo: 'Continue', capBad: 'Type a number above zero.',
   rowActions: { pause: 'Pause', resume: 'Resume', set_budget: 'Change budget', rename: 'Rename', remove: 'Remove' },
   askBudget: 'New daily budget (a number, in your ad account currency):', askName: 'New name:',
   maxLabel: 'The most this can add to your daily spending', totalLabel: 'Your total daily spending after this', capLabel: 'Your daily limit', before: 'Now', after: 'After',
@@ -23278,6 +23279,8 @@ const W1_ACG_TEXT = {
     recordFailed: 'The approval could not be saved, so nothing was changed. Try again.', alreadyUsed: 'This confirmation was already used. Nothing was changed. Look at the history.',
     notUndoable: 'This change cannot be undone.', refused: 'Facebook did not allow that. Nothing was changed.',
     unverified: 'Facebook said yes, but the check did not show the change. Look at your ads before you try again.', unconfirmed: 'No answer from Facebook. The change was not resent. Look at your ads before you try again.',
+    capCurrency: 'Your daily limit was set in another currency than this ad account. Set it again for this account.', unknownCurrency: 'This ad account uses a currency Facebook does not list, so budgets, resume and the daily limit cannot be changed here. Pause, rename and remove still work.',
+    capNotSaved: 'The daily limit could not be saved. Nothing was changed. Try again.',
     failed: 'Something went wrong. Nothing was changed.'
   }
 };
@@ -23330,7 +23333,7 @@ function w1AcgChange(side, cur) {
   if (!side || typeof side !== 'object') return '';
   const bits = [];
   if (w1AcgStr(side.status)) bits.push(W1_ACG_TEXT.status + ': ' + side.status);
-  const b = w1AcgMoney(side.dailyBudget, cur); if (b) bits.push(W1_ACG_TEXT.budget + ': ' + b);
+  const b = w1AcgMoney(side.dailyBudget !== undefined && side.dailyBudget !== null ? side.dailyBudget : side.amount, cur); if (b) bits.push(W1_ACG_TEXT.budget + ': ' + b);
   if (w1AcgStr(side.name)) bits.push(W1_ACG_TEXT.name + ': ' + side.name);
   return bits.join('  |  ');
 }
@@ -23344,6 +23347,15 @@ function w1AcgRender(list) {
   card.style.display = '';
   card.appendChild(w1AcgEl('div', W1_ACG_TEXT.title, 'font-weight:600;'));
   card.appendChild(w1AcgEl('div', W1_ACG_TEXT.intro, 'font-size:12.5px;color:var(--text-muted);margin:4px 0 6px;'));
+  card.appendChild(w1AcgEl('div', W1_ACG_TEXT.capTitle, 'font-weight:600;font-size:13.5px;margin-top:6px;'));
+  card.appendChild(w1AcgEl('div', W1_ACG_TEXT.capHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  const cap = document.createElement('input'); cap.type = 'text'; cap.id = 'w1-acg-cap'; cap.inputMode = 'decimal'; cap.autocomplete = 'off'; cap.placeholder = W1_ACG_TEXT.capBox;
+  cap.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;margin-top:4px;'; card.appendChild(cap);
+  card.appendChild(w1AcgBtn(W1_ACG_TEXT.capGo, function () {
+    const n = Number(String(cap.value || '').replace(',', '.'));
+    if (!isFinite(n) || n <= 0) { w1AcgMsg(W1_ACG_TEXT.capBad, true); return; }
+    w1AcgPrepare({ type: 'set_cap', newCap: n });
+  }));
   const msg = w1AcgEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-acg-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
   const panel = w1AcgEl('div'); panel.id = 'w1-acg-panel'; card.appendChild(panel);
   if (keepPlan) w1AcgPanel(panel, keepPlan);

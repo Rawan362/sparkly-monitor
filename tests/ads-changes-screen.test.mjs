@@ -94,6 +94,7 @@ const visible = (page) => page.$eval('#w1-acg-card', (e) => e.style.display !== 
 const text = (page) => page.$eval('#w1-acg-card', (e) => e.textContent);
 const msg = (page) => page.$eval('#w1-acg-msg', (e) => e.textContent);
 const acts = (calls, a) => calls.filter((c) => c.action === a);
+const fill = (page, id, v) => page.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change')); }, [id, v]);
 const prep = (page, change) => page.evaluate((c) => w1AcgPrepare(c), change);
 
 test('nothing is shown before the first read', { skip }, async () => {
@@ -240,4 +241,37 @@ test('no login: hidden and no call; not connected: hidden; no body carries a sel
   t = await openApp(FLOW(), calls);
   await load(t.page); await prep(t.page, { type: 'pause', targetId: '111' }); await t.page.waitForSelector('#w1-acg-confirm');
   for (const c of calls) assert.ok(!('seller_id' in c) && !('chat_id' in c) && !('sellerId' in c));
+});
+
+test('history shows the door\'s amount fields; a null maximum is shown as unknown, never as zero', { skip }, async () => {
+  const h = { ok: true, history: [{ id: 'h9', at: '2030-01-02T10:00:00Z', finishedAt: '2030-01-02T10:00:05Z', type: 'set_budget', level: 'campaign', targetName: null, before: { status: null, amount: 20 }, after: { status: null, amount: 30 }, maxDailyAmount: 10, currency: 'USD', outcome: 'done', verified: true, undone: false, canUndo: false }] };
+  const { page } = await openApp(FLOW({ history: { json: h } }), []);
+  await load(page);
+  const t = await text(page);
+  assert.match(t, /Daily budget: 20 USD/); assert.match(t, /Daily budget: 30 USD/); assert.match(t, /: unknown/);
+  const { page: p2 } = await openApp(FLOW({ prepare: { json: PREP({ maxDailyAmount: null, totalDailyAfter: null, dailyCap: null, currency: null }) } }), []);
+  await load(p2); await prep(p2, { type: 'pause', targetId: '111' }); await p2.waitForSelector('#w1-acg-confirm');
+  assert.equal(await p2.$eval('#w1-acg-max', (e) => e.textContent), 'The most this can add to your daily spending: ?');
+});
+
+test('the daily limit: a number first, then prepare set_cap and the same confirm screen; refusals have their own words', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ prepare: { json: PREP({ type: 'set_cap', targetName: null, maxDailyAmount: 100, totalDailyAfter: null, dailyCap: 100 }) } }), calls);
+  await load(page);
+  await fill(page, 'w1-acg-cap', 'abc');
+  await tap(page, '[data-w1-acg="Continue"]');
+  assert.match(await msg(page), /Type a number above zero/);
+  assert.equal(acts(calls, 'prepare').length, 0);
+  await fill(page, 'w1-acg-cap', '100,5');
+  await tap(page, '[data-w1-acg="Continue"]');
+  await page.waitForSelector('#w1-acg-confirm');
+  assert.deepEqual(acts(calls, 'prepare'), [{ token: 'login-jwt', action: 'prepare', change: { type: 'set_cap', newCap: 100.5 } }]);
+  assert.match(await text(page), /Set your daily spending limit/);
+  for (const code of ['unknownCurrency', 'capCurrency', 'capNotSaved']) {
+    const { page: p } = await openApp(FLOW({ prepare: { json: { ok: false, code, message: 'door words' } } }), []);
+    await load(p); await prep(p, { type: 'set_budget', targetId: '111', newBudget: 5 });
+    await p.waitForFunction(() => /\S/.test(document.getElementById('w1-acg-msg').textContent) && !/Working/.test(document.getElementById('w1-acg-msg').textContent));
+    const m = await msg(p);
+    assert.doesNotMatch(m, /door words/); assert.doesNotMatch(m, /Something went wrong/);
+  }
 });
