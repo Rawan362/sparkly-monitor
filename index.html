@@ -23246,5 +23246,369 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-shipping-connect-screen:js:start -->
+<script>
+// "Shipping companies" (Business settings): connect a shipping company step by step and add parcels to a connected one. It talks only to the Shipping Connect
+// door (POST /webhook/shipping-connect, backend: shipping-store notes; the seller always comes from the login, no seller id is sent). The steps are the
+// door's own, in order: start, the carrier document, the addresses (the seller's own tap before any key is sent), each key in a secure input, a test with ONE
+// real tracking number that is SHOWN, and the seller's own tap to connect. "Connected" is said only when the door answers connected. Every write is sent once
+// and never again; secrets and tokens are kept in memory for the current step only and never written to storage. The card is created and shown only after
+// the door has answered the list, so while the door is off (503/404/502, not_available, not_ready, refused connection, no login, any odd answer) nothing
+// appears and nothing is changed. No table, no older path.
+const W1_SC_URL = 'https://sparklly.site/webhook/shipping-connect';
+const W1_SC_STATUS = { created: 'Created', picked_up: 'Picked up', in_transit: 'On the way', out_for_delivery: 'Out for delivery', delivered: 'Delivered', failed_attempt: 'Delivery failed', refused: 'Refused', returned: 'Returned', on_hold: 'On hold', unknown: 'Not explained yet' };
+const W1_SC_MAPPABLE = ['created', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'failed_attempt', 'refused', 'returned', 'on_hold'];
+const W1_SC_TEXT = {
+  title: 'Shipping companies', none: 'No shipping company is connected yet.', refresh: 'Refresh', back: 'Back', working: 'Working...',
+  states: { draft: 'Not finished', needs_info: 'Needs more information', ready_to_test: 'Ready to test', awaiting_confirm: 'Waiting for your confirmation', connected: 'Connected', failed: 'Failed', disabled: 'Stopped' },
+  routes: { api: 'API', mcp: 'MCP link', file: 'Spreadsheet' },
+  newTitle: 'Connect a new shipping company', label: 'Name', route: 'Connected by', start: 'Start', continue: 'Continue', stop: 'Stop', stopAsk: 'Stop this connection? Parcels will no longer be followed.',
+  docTitle: 'Step 1: the shipping company\'s instructions', docHelp: 'Paste the text of its API instructions, or a link to them.', docText: 'Paste the instructions', docLink: 'Or a link (https)', docRead: 'Read the instructions',
+  drafterMissing: 'Reading the instructions automatically is not available yet. Nothing was changed.',
+  questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
+  hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
+  keysTitle: 'Step 3: your keys', keyHelp: 'Type each key here. It is saved encrypted and is never shown again.', saveKey: 'Save key', keySaved: 'Saved.',
+  testTitle: 'Step 4: test with one real tracking number', testBtn: 'Test', tracking: 'Tracking number', testShown: 'The shipping company answered:', status: 'Status', carrierSaid: 'The carrier said', where: 'Last place', expected: 'Expected', cod: 'Cash on delivery',
+  statusAsk: 'What does this carrier status mean?', statusSave: 'Save meaning', pickStatus: 'Choose...',
+  confirmTitle: 'Step 5: connect', confirmHelp: 'If the answer above is right, connect this shipping company.', connect: 'Yes, connect', connected: 'Connected. The shipping company is connected.',
+  parcelsTitle: 'Add parcels', parcelsHelp: 'One tracking number per line (up to 20).', parcelsOrder: 'Order id (only with one number, optional)', addParcels: 'Add parcels', results: { added: 'Added', updated: 'Updated', unchanged: 'Unchanged', not_found: 'Not found at the shipping company', failed: 'Failed', not_tried: 'Not tried' },
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at the connection before you try again.',
+  engine: { auth_failed: 'The shipping company did not accept your key.', not_found: 'The shipping company does not know that tracking number.', carrier_error: 'The shipping company had a problem. Try again later.', guard: 'The address was not allowed. Nothing was sent.' },
+  codes: {
+    not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', lookup_failed: 'This account could not be checked. Please sign out and sign in again.',
+    bad_action: 'That is not available.', bad_input: 'Please check the details and try again.', not_found: 'That connection was not found.', bad_state: 'That step is not possible now.',
+    config_invalid: 'The setup is not valid. Nothing was saved.', route_mismatch: 'That does not fit this connection.', draft_failed: 'The instructions could not be read. Nothing was saved.',
+    drafter_missing: 'Reading the instructions automatically is not available yet. Nothing was changed.', spend_not_approved: 'Reading the instructions automatically is not approved yet. Nothing was changed.',
+    token_invalid: 'This confirmation is not valid or has expired. Start that step again.', hosts_not_confirmed: 'Confirm the addresses first.', test_failed: 'The test did not work. Nothing was changed.',
+    not_supported: 'That is not supported.', needs_text_extraction: 'Paste the text of the instructions. Files that are not text cannot be read here.', empty: 'There is nothing to read. Paste the text first.',
+    bad_link: 'That link cannot be used. Use an https link.', fetch_failed: 'The link could not be opened.', guard: 'The address was not allowed. Nothing was sent.', save_failed: 'Nothing could be saved. Try again.',
+    not_declared: 'That key is not needed by this setup.', not_connected: 'This shipping company is not connected.', not_available_here: 'That is not available here.',
+    unconfirmed: 'No answer in time. Look at the connection before you try again.', failed: 'Something went wrong. Nothing was changed.'
+  }
+};
+const W1_SC = { off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '' };
+
+async function w1ScCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_SC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed', engine: j.engine && typeof j.engine === 'object' ? j.engine : null };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1ScErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_SC_TEXT.tooMany;
+  if (c === 'network') return W1_SC_TEXT.network;
+  if (c === 'test_failed' && r.engine && W1_SC_TEXT.engine[r.engine.code]) return W1_SC_TEXT.engine[r.engine.code];
+  return W1_SC_TEXT.codes[c] || W1_SC_TEXT.codes.failed;
+}
+function w1ScEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1ScStr(v) { return typeof v === 'string' ? v : ''; }
+function w1ScBtn(text, fn) {
+  const b = w1ScEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-sc', text); b.addEventListener('click', fn); return b;
+}
+function w1ScMsg(text, isError) { const m = document.getElementById('w1-sc-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1ScCard() {
+  let card = document.getElementById('w1-sc-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1ScEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-sc-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1ScHide() { const c = document.getElementById('w1-sc-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SC.shown = false; w1ScForget(); }
+function w1ScForget() { W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; }
+function w1ScInput(parent, id, label, opts) {
+  parent.appendChild(w1ScEl('div', label, 'font-size:12.5px;margin-top:8px;'));
+  const n = document.createElement(opts && opts.area ? 'textarea' : 'input'); n.id = id; if (!(opts && opts.area)) n.type = (opts && opts.type) || 'text'; if (opts && opts.rows) n.rows = opts.rows;
+  n.autocomplete = 'off'; n.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; parent.appendChild(n); return n;
+}
+function w1ScVal(id) { const e = document.getElementById(id); return e ? String(e.value || '') : ''; }
+function w1ScCodText(c) { if (!c || typeof c !== 'object') return ''; const a = w1ScStr(c.amount); return a ? a + ' ' + w1ScStr(c.currency) + (c.collected === true ? ' (collected)' : '') : ''; }
+
+function w1ScFrame() {
+  const card = w1ScCard(); if (!card) return null;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1ScEl('div', W1_SC_TEXT.title, 'font-weight:600;margin-bottom:6px;'));
+  const bar = w1ScEl('div');
+  if (W1_SC.cur) bar.appendChild(w1ScBtn(W1_SC_TEXT.back, function () { w1ScForget(); w1ScLoad(); }));
+  else bar.appendChild(w1ScBtn(W1_SC_TEXT.refresh, function () { w1ScLoad(); }));
+  card.appendChild(bar);
+  const msg = w1ScEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-sc-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const body = w1ScEl('div'); body.id = 'w1-sc-body'; card.appendChild(body);
+  return body;
+}
+
+function w1ScRenderList(body) {
+  if (!W1_SC.conns.length) body.appendChild(w1ScEl('div', W1_SC_TEXT.none, 'font-size:13px;'));
+  W1_SC.conns.forEach(function (c) {
+    const it = w1ScEl('div', '', 'border-top:1px solid var(--border);padding:8px 0;');
+    it.appendChild(w1ScEl('div', (w1ScStr(c.label) || '-') + '  |  ' + (W1_SC_TEXT.routes[c.route] || ''), 'font-weight:600;font-size:14px;'));
+    it.appendChild(w1ScEl('div', W1_SC_TEXT.states[c.state] || w1ScStr(c.state), 'font-size:12.5px;color:var(--text-muted);'));
+    it.appendChild(w1ScBtn(W1_SC_TEXT.continue, function () {
+      W1_SC.cur = c; W1_SC.missing = [];
+      // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
+      if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
+        w1ScShow();
+        w1ScStep('refresh', { connectionId: c.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; w1ScShow(); });
+      } else w1ScShow();
+    }));
+    if (c.state !== 'disabled') it.appendChild(w1ScBtn(W1_SC_TEXT.stop, function () { w1ScStop(c); }));
+    body.appendChild(it);
+  });
+  const nb = w1ScEl('div', '', 'border-top:1px solid var(--border);margin-top:8px;padding-top:8px;');
+  nb.appendChild(w1ScEl('div', W1_SC_TEXT.newTitle, 'font-weight:600;font-size:13.5px;'));
+  w1ScInput(nb, 'w1-sc-label', W1_SC_TEXT.label);
+  nb.appendChild(w1ScEl('div', W1_SC_TEXT.route, 'font-size:12.5px;margin-top:8px;'));
+  const sel = document.createElement('select'); sel.id = 'w1-sc-route'; sel.style.cssText = 'padding:8px;border-radius:8px;';
+  ['api', 'mcp'].forEach(function (r) { const o = document.createElement('option'); o.value = r; o.textContent = W1_SC_TEXT.routes[r]; sel.appendChild(o); });
+  nb.appendChild(sel);
+  nb.appendChild(w1ScBtn(W1_SC_TEXT.start, w1ScStart));
+  body.appendChild(nb);
+}
+
+// The steps of one connection, in the door's order. Each step shows only what that connection needs now.
+function w1ScShow() {
+  const body = w1ScFrame(); if (!body) return;
+  const c = W1_SC.cur; if (!c) { w1ScRenderList(body); return; }
+  body.appendChild(w1ScEl('div', (w1ScStr(c.label) || '-') + '  |  ' + (W1_SC_TEXT.states[c.state] || ''), 'font-weight:600;'));
+  if (c.state === 'connected') { w1ScRenderParcels(body); return; }
+  if (c.state === 'disabled') return;
+  const hr = W1_SC.hostReview;
+  // Step 2 first when the addresses still wait for the seller's tap.
+  if (hr && c.hostsConfirmed !== true) { w1ScRenderHosts(body, hr); return; }
+  if (W1_SC.hostsToConfirm) { w1ScRenderPending(body); return; }
+  if (c.hostsConfirmed !== true && !(c.state === 'ready_to_test' || c.state === 'awaiting_confirm')) { w1ScRenderDocument(body); return; }
+  if (W1_SC.missing.length) { w1ScRenderKeys(body); return; }
+  w1ScRenderTest(body);
+}
+
+function w1ScRenderDocument(body) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.docTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.docHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  w1ScInput(body, 'w1-sc-doc', W1_SC_TEXT.docText, { area: true, rows: 6 });
+  w1ScInput(body, 'w1-sc-link', W1_SC_TEXT.docLink);
+  if (W1_SC.questions.length) {
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.questions, 'font-size:12.5px;margin-top:8px;'));
+    W1_SC.questions.forEach(function (q) { body.appendChild(w1ScEl('div', typeof q === 'string' ? q : w1ScStr(q && q.text), 'font-size:13px;')); });
+    w1ScInput(body, 'w1-sc-notes', W1_SC_TEXT.notes, { area: true, rows: 3 });
+  }
+  body.appendChild(w1ScBtn(W1_SC_TEXT.docRead, w1ScDraft));
+}
+
+function w1ScRenderHosts(body, hr) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  const not = Array.isArray(hr.notInDocument) ? hr.notInDocument : [];
+  if (not.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;')); not.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); }); }
+  const ch = Array.isArray(hr.credentialHosts) ? hr.credentialHosts : [];
+  if (ch.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.credentialHosts, 'font-size:12.5px;margin-top:6px;')); ch.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;')); }); }
+  const rest = (Array.isArray(hr.hosts) ? hr.hosts : []).filter(function (h) { return ch.indexOf(h) < 0 && not.indexOf(h) < 0; });
+  if (rest.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.otherHosts, 'font-size:12.5px;margin-top:6px;')); rest.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;')); }); }
+  const creds = Array.isArray(hr.credentials) ? hr.credentials : [];
+  if (creds.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.yourKeys, 'font-size:12.5px;margin-top:6px;')); creds.forEach(function (k) { if (k && typeof k === 'object') body.appendChild(w1ScEl('div', w1ScStr(k.label) || w1ScStr(k.name), 'font-size:13px;')); }); }
+  body.appendChild(w1ScBtn(W1_SC_TEXT.hostsOk, w1ScConfirmHosts));
+}
+
+function w1ScRenderPending(body) {
+  const p = W1_SC.hostsToConfirm;
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;'));
+  p.hosts.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); });
+  body.appendChild(w1ScBtn(W1_SC_TEXT.hostsOk, w1ScSaveDraft));
+}
+
+function w1ScRenderKeys(body) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.keysTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.keyHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  const labels = {}; const hr = W1_SC.hostReview; if (hr && Array.isArray(hr.credentials)) hr.credentials.forEach(function (k) { if (k && k.name) labels[k.name] = w1ScStr(k.label); });
+  W1_SC.missing.forEach(function (name, i) {
+    const inp = w1ScInput(body, 'w1-sc-key-' + i, labels[name] || name, { type: 'password' });
+    inp.setAttribute('data-name', name); inp.setAttribute('autocomplete', 'new-password');
+    body.appendChild(w1ScBtn(W1_SC_TEXT.saveKey, function () { w1ScSaveKey(name, inp); }));
+  });
+}
+
+function w1ScRenderTest(body) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.testTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  const t = W1_SC.test;
+  const trackBox = w1ScInput(body, 'w1-sc-track', W1_SC_TEXT.tracking);
+  if (W1_SC.lastTrack) trackBox.value = W1_SC.lastTrack;
+  body.appendChild(w1ScBtn(W1_SC_TEXT.testBtn, w1ScTest));
+  if (t && t.result) {
+    const r = t.result;
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.testShown, 'font-size:12.5px;color:var(--text-muted);margin-top:8px;'));
+    const row = function (l, v) { if (v) body.appendChild(w1ScEl('div', l + ': ' + v, 'font-size:13px;')); };
+    row(W1_SC_TEXT.status, W1_SC_STATUS[r.status] || ''); row(W1_SC_TEXT.carrierSaid, w1ScStr(r.rawStatus)); row(W1_SC_TEXT.where, w1ScStr(r.location)); row(W1_SC_TEXT.expected, w1ScStr(r.expectedAt)); row(W1_SC_TEXT.cod, w1ScCodText(r.cod));
+  }
+  if (t && Array.isArray(t.unknown) && t.unknown.length) {
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.statusAsk, 'font-weight:600;font-size:13px;margin-top:8px;'));
+    t.unknown.forEach(function (raw, i) {
+      body.appendChild(w1ScEl('div', String(raw), 'font-size:13px;'));
+      const sel = document.createElement('select'); sel.id = 'w1-sc-status-' + i; sel.setAttribute('data-raw', String(raw)); sel.style.cssText = 'padding:6px;border-radius:8px;';
+      const o0 = document.createElement('option'); o0.value = ''; o0.textContent = W1_SC_TEXT.pickStatus; sel.appendChild(o0);
+      W1_SC_MAPPABLE.forEach(function (s) { const o = document.createElement('option'); o.value = s; o.textContent = W1_SC_STATUS[s]; sel.appendChild(o); });
+      body.appendChild(sel);
+      body.appendChild(w1ScBtn(W1_SC_TEXT.statusSave, function () { w1ScAnswerStatus(String(raw), sel.value); }));
+    });
+  }
+  if (t && t.confirmToken) {
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.confirmTitle, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.confirmHelp, 'font-size:12.5px;color:var(--text-muted);'));
+    body.appendChild(w1ScBtn(W1_SC_TEXT.connect, w1ScConfirm));
+  }
+}
+
+function w1ScRenderParcels(body) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.parcelsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.parcelsHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  w1ScInput(body, 'w1-sc-parcels', W1_SC_TEXT.tracking, { area: true, rows: 4 });
+  w1ScInput(body, 'w1-sc-order', W1_SC_TEXT.parcelsOrder);
+  body.appendChild(w1ScBtn(W1_SC_TEXT.addParcels, w1ScAddParcels));
+  const out = w1ScEl('div'); out.id = 'w1-sc-results'; body.appendChild(out);
+}
+
+// ---- calls. Each write is one call; a refusal, a 429 or a lost connection is shown and never resent. ----
+async function w1ScStep(action, extra, onOk) {
+  if (W1_SC.busy) return;
+  W1_SC.busy = true; w1ScMsg(W1_SC_TEXT.working, false);
+  let good = null;
+  try {
+    const r = await w1ScCall(action, extra);
+    if (r.nologin) { w1ScMsg(W1_SC_TEXT.codes.not_logged_in, true); return; }
+    if (r.off) { W1_SC.off = true; w1ScHide(); return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; w1ScMsg(w1ScErrorText(r), true); return; }
+    w1ScMsg('', false);
+    good = r;
+  } finally { W1_SC.busy = false; if (good) onOk(good); }
+}
+function w1ScSetConn(patch) { if (W1_SC.cur) W1_SC.cur = Object.assign({}, W1_SC.cur, patch); }
+
+function w1ScStart() {
+  const label = w1ScVal('w1-sc-label').trim(); const route = w1ScVal('w1-sc-route') || 'api';
+  if (!label) return;
+  w1ScStep('start', { label: label, route: route }, function (r) {
+    const c = r.connection && typeof r.connection === 'object' ? r.connection : null; if (!c || !c.id) { w1ScMsg(W1_SC_TEXT.codes.failed, true); return; }
+    W1_SC.cur = { id: c.id, label: w1ScStr(c.label) || label, route: c.route || route, state: c.state || 'draft', hostsConfirmed: false };
+    w1ScShow();
+  });
+}
+function w1ScDocument() {
+  const text = w1ScVal('w1-sc-doc').trim(); const link = w1ScVal('w1-sc-link').trim();
+  if (text) return { kind: 'text', text: text };
+  if (link) return { kind: 'link', url: link };
+  return null;
+}
+function w1ScAfterDraft(r) {
+  if (r.hostReview && typeof r.hostReview === 'object') { W1_SC.hostReview = r.hostReview; W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; W1_SC.questions = []; W1_SC.hostsToConfirm = null; w1ScSetConn({ state: w1ScStr(r.state) || W1_SC.cur.state, hostsConfirmed: false }); }
+  else if (Array.isArray(r.hostsToConfirm) && r.pendingConfig) { W1_SC.hostsToConfirm = { hosts: r.hostsToConfirm, config: r.pendingConfig }; }
+  else if (r.needsMore === true) { W1_SC.questions = Array.isArray(r.questions) ? r.questions : []; }
+  w1ScShow();
+}
+function w1ScDraft() {
+  const doc = w1ScDocument(); if (!doc || !W1_SC.cur) return;
+  const extra = { connectionId: W1_SC.cur.id, document: doc };
+  const notes = w1ScVal('w1-sc-notes').trim(); if (notes) extra.sellerNotes = notes;
+  w1ScStep('draft', extra, w1ScAfterDraft);
+}
+function w1ScSaveDraft() {
+  const p = W1_SC.hostsToConfirm; if (!p || !W1_SC.cur) return;
+  w1ScStep('saveDraft', { connectionId: W1_SC.cur.id, config: p.config, confirmedHosts: p.hosts }, w1ScAfterDraft);
+}
+function w1ScConfirmHosts() {
+  const hr = W1_SC.hostReview; if (!hr || !W1_SC.cur || typeof hr.token !== 'string') return;
+  w1ScStep('confirmHosts', { connectionId: W1_SC.cur.id, confirmToken: hr.token }, function () { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; w1ScShow(); });
+}
+function w1ScSaveKey(name, inp) {
+  const value = String(inp.value || ''); if (!value || !W1_SC.cur) return;
+  w1ScStep('setCredential', { connectionId: W1_SC.cur.id, name: name, value: value }, function (r) {
+    inp.value = '';
+    W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : W1_SC.missing.filter(function (n) { return n !== name; });
+    w1ScSetConn({ state: w1ScStr(r.state) || W1_SC.cur.state });
+    w1ScShow(); w1ScMsg(W1_SC_TEXT.keySaved, false);
+  });
+}
+function w1ScTest() {
+  const tr = w1ScVal('w1-sc-track').trim(); if (!tr || !W1_SC.cur) return;
+  W1_SC.lastTrack = tr;
+  w1ScStep('test', { connectionId: W1_SC.cur.id, trackingNumber: tr }, function (r) {
+    if (r.outcome === 'needs_credentials') { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; W1_SC.test = null; w1ScShow(); return; }
+    if (r.outcome === 'needs_status_answer') { W1_SC.test = { result: r.result || null, unknown: Array.isArray(r.unknownStatuses) ? r.unknownStatuses : [], confirmToken: null }; w1ScShow(); return; }
+    if (r.outcome === 'shown' && typeof r.confirmToken === 'string') { W1_SC.test = { result: r.result || null, unknown: [], confirmToken: r.confirmToken }; w1ScSetConn({ state: 'awaiting_confirm' }); w1ScShow(); return; }
+    w1ScMsg(W1_SC_TEXT.codes.failed, true);
+  });
+}
+function w1ScAnswerStatus(raw, status) {
+  if (!raw || !status || !W1_SC.cur) return;
+  w1ScStep('answerStatus', { connectionId: W1_SC.cur.id, rawStatus: raw, status: status }, function () {
+    if (W1_SC.test && Array.isArray(W1_SC.test.unknown)) W1_SC.test.unknown = W1_SC.test.unknown.filter(function (x) { return x !== raw; });
+    w1ScShow();
+  });
+}
+function w1ScConfirm() {
+  const t = W1_SC.test; if (!t || !t.confirmToken || !W1_SC.cur) return;
+  const token = t.confirmToken; W1_SC.test = null;
+  w1ScStep('confirm', { connectionId: W1_SC.cur.id, confirmToken: token }, function (r) {
+    if (r.state === 'connected') { w1ScSetConn({ state: 'connected' }); w1ScShow(); w1ScMsg(W1_SC_TEXT.connected, false); } else w1ScMsg(W1_SC_TEXT.codes.failed, true);
+  });
+}
+function w1ScStop(c) {
+  if (!window.confirm(W1_SC_TEXT.stopAsk)) return;
+  w1ScStep('disable', { connectionId: c.id }, function () { w1ScLoad(); });
+}
+function w1ScAddParcels() {
+  if (!W1_SC.cur) return;
+  const nums = w1ScVal('w1-sc-parcels').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 20);
+  if (!nums.length) return;
+  const extra = { connectionId: W1_SC.cur.id, trackingNumbers: nums };
+  const ord = w1ScVal('w1-sc-order').trim(); if (ord && nums.length === 1) extra.orderId = ord;
+  w1ScStep('addParcels', extra, function (r) {
+    const out = document.getElementById('w1-sc-results'); if (!out) return;
+    while (out.firstChild) out.removeChild(out.firstChild);
+    (Array.isArray(r.results) ? r.results : []).forEach(function (x) {
+      if (x && typeof x === 'object') out.appendChild(w1ScEl('div', w1ScStr(x.trackingNumber) + ': ' + (W1_SC_TEXT.results[x.outcome] || w1ScStr(x.outcome)) + (x.status ? ' (' + (W1_SC_STATUS[x.status] || '') + ')' : ''), 'font-size:13px;'));
+    });
+  });
+}
+
+// The list. The card is drawn only from a real answer.
+async function w1ScLoad() {
+  if (W1_SC.off || W1_SC.busy || Date.now() < W1_SC.pausedUntil) return;
+  W1_SC.busy = true;
+  try {
+    const r = await w1ScCall('list');
+    if (r.off) { W1_SC.off = true; w1ScHide(); return; }
+    if (r.nologin) { w1ScHide(); return; }
+    if (r.ok !== true || !Array.isArray(r.connections)) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; if (W1_SC.shown) w1ScMsg(w1ScErrorText(r), true); else w1ScHide(); return; }
+    W1_SC.conns = r.connections.filter(function (c) { return c && typeof c === 'object' && typeof c.id === 'string'; });
+    w1ScForget(); W1_SC.shown = true; w1ScShow();
+  } finally { W1_SC.busy = false; }
+}
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_SC.shown) w1ScLoad(); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-shipping-connect-screen:js:end -->
 </body>
 </html>
