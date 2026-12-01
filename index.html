@@ -16759,11 +16759,49 @@ window.closeErrorLog = function() {
   document.getElementById('settings-tab-content').style.display = 'block';
 };
 
+// <w3-errorlog-read-door:js:start>
+// The seller's own error log reads the Seller Error Log Reads door (POST /webhook/seller-error-log-reads, action read, backend PR 347 NOTES.md) with
+// the person's own login instead of reading system_errors with the public key. The door answers the seller's own rows only and never returns the
+// `context` column (it holds personal data), so a row read through the door shows no context line. w3ErrorLogRead answers one of three things:
+//   - the door's answer (an object with ok true and rows);
+//   - null: the door cannot be used, so the caller runs its older direct read (no login on this device, HTTP 429/503/404/502, the door saying
+//     not_available, a network problem). After a 429 or a 503 the door is left alone for 30 seconds;
+//   - { ok: false, code }: the door REFUSED (not_logged_in, read_failed, ...). That never falls back.
+const SELLER_ERROR_LOG_READS_URL = 'https://sparklly.site/webhook/seller-error-log-reads';
+const W3_ERRORLOG_RELOGIN = 'Please sign out and sign in again, then try once more.';
+let w3ErrorLogPausedUntil = 0;
+async function w3ErrorLogRead(read) {
+  if (Date.now() < w3ErrorLogPausedUntil) return null;
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return null;
+  let r;
+  try {
+    r = await fetch(SELLER_ERROR_LOG_READS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ token: token, action: 'read' }, read))
+    });
+  } catch (e) { return null; }
+  if (r.status === 429 || r.status === 503) w3ErrorLogPausedUntil = Date.now() + 30000;
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) return null;
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true && Array.isArray(j.rows)) return j;
+  const code = (j && (j.error || j.code)) || 'bad_answer';
+  if (code === 'not_available') return null;
+  return { ok: false, code: String(code) };
+}
+// <w3-errorlog-read-door:js:end>
+
 window.renderErrorLog = async function() {
   const content = document.getElementById('error-log-content');
   content.innerHTML = '<div id="loading"><div class="spinner"></div></div>';
   try {
-    const rows = await sb('system_errors?seller_id=eq.' + SELLER_CHAT_ID + '&select=source,error_message,context,created_at&order=created_at.desc&limit=100');
+    // Seller Error Log Reads door first (the seller comes from the login; no context column); the older direct read when it cannot answer.
+    const doorL = await w3ErrorLogRead({ table: 'system_errors', select: ['source', 'error_message', 'created_at'], order: [{ column: 'created_at', dir: 'desc' }], limit: 100 });
+    if (doorL && doorL.ok === false) throw new Error(doorL.code === 'not_logged_in' ? W3_ERRORLOG_RELOGIN : 'the error log could not be read (' + doorL.code + ')');
+    const rows = doorL ? doorL.rows : await sb('system_errors?seller_id=eq.' + SELLER_CHAT_ID + '&select=source,error_message,context,created_at&order=created_at.desc&limit=100');   // W3-FALLBACK-REMOVE
     window._errorLogRows = rows || [];
     if (!rows || rows.length === 0) {
       content.innerHTML = '<div style="color:var(--text-muted);padding:20px 0;text-align:center;">No errors logged — everything\'s been running clean.</div>';
