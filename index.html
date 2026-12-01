@@ -23305,5 +23305,204 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-ads-expert-screen:js:start -->
+<script>
+// "Ads advice" (Business settings, Ads section): the ads expert's report, read and advise only. It talks only to the Seller Ads Expert door
+// (POST /webhook/seller-ads-expert, backend PR 365; the seller always comes from the login, no seller id is sent). Every item is shown with its
+// label: Fact, Calculated, Estimate or Recommendation. A recommendation changes nothing by itself. The card is created and shown only after the door
+// has answered with a real report, so while the door is off (503/404/502, not_available, refused connection, no login, any odd answer) nothing
+// appears and nothing is changed. No write, no table. There is no older path for this feature.
+const W1_AE_URL = 'https://sparklly.site/webhook/seller-ads-expert';
+const W1_AE_TEXT = {
+  title: 'Ads advice', refresh: 'Refresh', win7: 'Last 7 days', win30: 'Last 30 days', loading: 'Loading...',
+  labels: { fact: 'Fact', calculated: 'Calculated', estimate: 'Estimate', recommendation: 'Recommendation' },
+  labelNote: { fact: 'Reported by Meta, or confirmed by your delivered orders.', calculated: 'Arithmetic on facts.', estimate: 'Depends on the ad-to-product link, which is not proof.', recommendation: 'Advice only. Nothing changes until you confirm an exact action.' },
+  assumptions: 'What this report assumes', ranking: 'Ads ranked by profit', wasting: 'Spending without results', messagesNoOrders: 'Messages but no delivered orders',
+  rising: 'Cost going up', unusual: 'Unusual spending', creatives: 'Image, video and other ads', advice: 'Advice', unattributed: 'Spend of ads not linked to a product',
+  none: 'Nothing to report here.', spend: 'Spent', orders: 'Delivered orders', revenue: 'Revenue', profit: 'Profit', profitUnknown: 'Cannot be told',
+  costsPartial: 'Some product costs are missing, so this profit is not certain.', unknown: 'unknown', conversations: 'Conversations', costPer: 'Cost per conversation',
+  actions: { scale: 'Raise the budget in small steps', reduce_or_pause: 'Reduce or pause', review: 'Review', keep: 'Keep as it is' },
+  reasons: {
+    positive_profit_on_delivered_orders: 'Delivered orders show a positive profit.',
+    profit_not_certain_costs_missing: 'Profit is not certain because some product costs are missing.',
+    too_few_delivered_orders_to_scale: 'There are too few delivered orders to say it is safe to spend more.',
+    cost_per_conversation_rising: 'The cost per conversation is going up.',
+    spend_no_conversations: 'Money was spent and no conversation started.',
+    link_these_ads_to_products_so_profit_can_be_judged: 'Link these ads to products so their profit can be judged.'
+  },
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
+  codes: {
+    login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.',
+    notConnected: 'Facebook Ads is not connected.', noAccount: 'Choose your ad account first.', unavailable: 'Facebook did not answer. Nothing was changed. Try again in a moment.',
+    refused: 'Facebook did not allow that read. Check your connection and try again.', failed: 'Something went wrong. Nothing was changed.', unknown: 'Something went wrong. Nothing was changed.'
+  }
+};
+const W1_AE = { off: false, busy: false, shown: false, days: 30, pausedUntil: 0 };
+
+async function w1AeCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_AE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    if (j.ok === false && j.code === 'not_available') return { ok: false, off: true };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1AeErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_AE_TEXT.tooMany;
+  if (c === 'network') return W1_AE_TEXT.network;
+  return W1_AE_TEXT.codes[c] || W1_AE_TEXT.codes.failed;
+}
+function w1AeEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1AeStr(v) { return typeof v === 'string' ? v : ''; }
+function w1AeNum(v, cur) {
+  if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return null;
+  const s = Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return cur ? s + ' ' + cur : s;
+}
+function w1AeLabelWord(l) { return W1_AE_TEXT.labels[l] || ''; }
+function w1AeBadge(label) {
+  const w = w1AeLabelWord(label);
+  const b = w1AeEl('span', w || W1_AE_TEXT.labels.estimate, 'display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid var(--border);margin-right:6px;');
+  b.setAttribute('data-w1-ae-label', w ? label : 'estimate'); return b;
+}
+function w1AeReason(code) { return W1_AE_TEXT.reasons[code] || String(code || '').replace(/_/g, ' '); }
+function w1AeBtn(text, fn) {
+  const b = w1AeEl('button', text, 'padding:7px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-ae', text); b.addEventListener('click', fn); return b;
+}
+function w1AeCard() {
+  let card = document.getElementById('w1-ae-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1AeEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-ae-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1AeHide() { const c = document.getElementById('w1-ae-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_AE.shown = false; }
+function w1AeSection(body, title, items) {
+  body.appendChild(w1AeEl('div', title, 'font-weight:600;font-size:13.5px;margin-top:12px;'));
+  if (!items.length) body.appendChild(w1AeEl('div', W1_AE_TEXT.none, 'font-size:12.5px;color:var(--text-muted);'));
+}
+function w1AeNames(x) { const n = Array.isArray(x.names) ? x.names.filter(function (v) { return typeof v === 'string' && v; }) : []; return n.length ? n.join(', ') : (w1AeStr(x.name) || W1_AE_TEXT.unknown); }
+function w1AeRender(r) {
+  const card = w1AeCard(); if (!card) return false;
+  const rep = r.report && typeof r.report === 'object' ? r.report : null;
+  if (!rep) return false;
+  const cur = w1AeStr(rep.currency);
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1AeEl('div', W1_AE_TEXT.title, 'font-weight:600;margin-bottom:6px;'));
+  const bar = w1AeEl('div', '', 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;');
+  const sel = document.createElement('select'); sel.id = 'w1-ae-window'; sel.style.cssText = 'padding:6px;border-radius:8px;';
+  [[30, W1_AE_TEXT.win30], [7, W1_AE_TEXT.win7]].forEach(function (o) { const op = document.createElement('option'); op.value = String(o[0]); op.textContent = o[1]; if (o[0] === W1_AE.days) op.selected = true; sel.appendChild(op); });
+  sel.addEventListener('change', function () { W1_AE.days = Number(sel.value) === 7 ? 7 : 30; w1AeLoad(true); });
+  bar.appendChild(sel); bar.appendChild(w1AeBtn(W1_AE_TEXT.refresh, function () { w1AeLoad(true); }));
+  card.appendChild(bar);
+  const msg = w1AeEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-ae-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const body = w1AeEl('div'); body.id = 'w1-ae-body'; card.appendChild(body);
+  // The four labels and what each means, as the door states them.
+  const legend = w1AeEl('div', '', 'font-size:12px;color:var(--text-muted);margin-top:4px;');
+  const wl = rep.labels && typeof rep.labels === 'object' ? rep.labels : {};
+  ['fact', 'calculated', 'estimate', 'recommendation'].forEach(function (k) {
+    const line = w1AeEl('div'); line.appendChild(w1AeBadge(k)); line.appendChild(document.createTextNode(w1AeStr(wl[k]) || W1_AE_TEXT.labelNote[k])); legend.appendChild(line);
+  });
+  body.appendChild(legend);
+
+  const ranking = Array.isArray(rep.ranking) ? rep.ranking : [];
+  w1AeSection(body, W1_AE_TEXT.ranking, ranking);
+  ranking.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    const it = w1AeEl('div', '', 'border-top:1px solid var(--border);padding:6px 0;font-size:13px;');
+    const head = w1AeEl('div'); head.appendChild(w1AeBadge(x.label)); head.appendChild(document.createTextNode(w1AeNames(x) + (w1AeStr(x.product) ? ' (' + x.product + ')' : ''))); it.appendChild(head);
+    const profit = x.calculatedProfit === null || x.calculatedProfit === undefined ? W1_AE_TEXT.profitUnknown : w1AeNum(x.calculatedProfit, cur);
+    it.appendChild(w1AeEl('div', W1_AE_TEXT.spend + ': ' + (w1AeNum(x.spend, cur) || '-') + '  |  ' + W1_AE_TEXT.orders + ': ' + (w1AeNum(x.deliveredOrders) || '-') + '  |  ' + W1_AE_TEXT.profit + ': ' + profit, 'color:var(--text-muted);'));
+    if (x.costsComplete === false) it.appendChild(w1AeEl('div', W1_AE_TEXT.costsPartial, 'color:var(--danger);font-size:12.5px;'));
+    body.appendChild(it);
+  });
+  [['wasting', W1_AE_TEXT.wasting], ['messagesNoOrders', W1_AE_TEXT.messagesNoOrders], ['rising', W1_AE_TEXT.rising], ['unusual', W1_AE_TEXT.unusual]].forEach(function (g) {
+    const list = Array.isArray(rep[g[0]]) ? rep[g[0]] : [];
+    w1AeSection(body, g[1], list);
+    list.forEach(function (x) {
+      if (!x || typeof x !== 'object') return;
+      const it = w1AeEl('div', '', 'border-top:1px solid var(--border);padding:6px 0;font-size:13px;');
+      const head = w1AeEl('div'); head.appendChild(w1AeBadge(x.label)); head.appendChild(document.createTextNode(w1AeStr(x.name) || w1AeStr(x.adId))); it.appendChild(head);
+      if (w1AeStr(x.detail)) it.appendChild(w1AeEl('div', x.detail, 'color:var(--text-muted);'));
+      body.appendChild(it);
+    });
+  });
+  const cr = Array.isArray(rep.creatives) ? rep.creatives : [];
+  w1AeSection(body, W1_AE_TEXT.creatives, cr);
+  cr.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    const it = w1AeEl('div', '', 'border-top:1px solid var(--border);padding:6px 0;font-size:13px;');
+    const head = w1AeEl('div'); head.appendChild(w1AeBadge(x.label)); head.appendChild(document.createTextNode(w1AeStr(x.type) || W1_AE_TEXT.unknown)); it.appendChild(head);
+    it.appendChild(w1AeEl('div', W1_AE_TEXT.spend + ': ' + (w1AeNum(x.spend, cur) || '-') + '  |  ' + W1_AE_TEXT.conversations + ': ' + (w1AeNum(x.conversations) || '-') + '  |  ' + W1_AE_TEXT.costPer + ': ' + (w1AeNum(x.costPerConversation, cur) || '-'), 'color:var(--text-muted);'));
+    body.appendChild(it);
+  });
+  if (w1AeStr(rep.creativeNote)) body.appendChild(w1AeEl('div', rep.creativeNote, 'font-size:12px;color:var(--text-muted);'));
+  const un = rep.unattributed && typeof rep.unattributed === 'object' ? rep.unattributed : null;
+  if (un && Number(un.spend) > 0) {
+    body.appendChild(w1AeEl('div', W1_AE_TEXT.unattributed, 'font-weight:600;font-size:13.5px;margin-top:12px;'));
+    const it = w1AeEl('div', '', 'font-size:13px;'); it.appendChild(w1AeBadge('fact')); it.appendChild(document.createTextNode((w1AeNum(un.spend, cur) || '-') + (w1AeStr(un.note) ? '. ' + un.note : ''))); body.appendChild(it);
+  }
+  const recs = Array.isArray(rep.recommendations) ? rep.recommendations : [];
+  w1AeSection(body, W1_AE_TEXT.advice, recs);
+  recs.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    const it = w1AeEl('div', '', 'border-top:1px solid var(--border);padding:6px 0;font-size:13px;');
+    const head = w1AeEl('div'); head.appendChild(w1AeBadge('recommendation')); head.appendChild(document.createTextNode((W1_AE_TEXT.actions[x.action] || W1_AE_TEXT.actions.review) + ': ' + w1AeNames(x))); it.appendChild(head);
+    (Array.isArray(x.reasons) ? x.reasons : []).forEach(function (c) { it.appendChild(w1AeEl('div', w1AeReason(c), 'color:var(--text-muted);')); });
+    (Array.isArray(x.warnings) ? x.warnings : []).forEach(function (w) { if (w1AeStr(w)) it.appendChild(w1AeEl('div', w, 'color:var(--danger);font-size:12.5px;')); });
+    it.appendChild(w1AeEl('div', W1_AE_TEXT.labelNote.recommendation, 'font-size:12px;color:var(--text-muted);'));
+    body.appendChild(it);
+  });
+  const as = Array.isArray(rep.assumptions) ? rep.assumptions.filter(function (a) { return w1AeStr(a); }) : [];
+  if (as.length) {
+    body.appendChild(w1AeEl('div', W1_AE_TEXT.assumptions, 'font-weight:600;font-size:13.5px;margin-top:12px;'));
+    as.forEach(function (a) { body.appendChild(w1AeEl('div', a, 'font-size:12.5px;color:var(--text-muted);')); });
+  }
+  W1_AE.shown = true;
+  return true;
+}
+function w1AeMsg(text, isError) { const m = document.getElementById('w1-ae-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+
+// Asks the door for the report. The card is drawn only from a real report; every other outcome leaves it hidden (or, once drawn, shows a plain message).
+async function w1AeLoad(manual) {
+  if (W1_AE.off || W1_AE.busy || Date.now() < W1_AE.pausedUntil) return;
+  W1_AE.busy = true;
+  try {
+    const r = await w1AeCall('analyze', { range: W1_AE.days === 7 ? 'last_7d' : 'last_30d' });
+    if (r.off) { W1_AE.off = true; w1AeHide(); return; }
+    if (r.nologin) { w1AeHide(); return; }
+    if (r.ok !== true) {
+      if (r.code === 'tooMany') W1_AE.pausedUntil = Date.now() + 30000;
+      if (W1_AE.shown) w1AeMsg(w1AeErrorText(r), true); else w1AeHide();
+      return;
+    }
+    if (!w1AeRender(r)) { if (!W1_AE.shown) w1AeHide(); }
+  } finally { W1_AE.busy = false; }
+}
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_AE.shown) w1AeLoad(false); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-ads-expert-screen:js:end -->
 </body>
 </html>
