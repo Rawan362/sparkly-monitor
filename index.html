@@ -23214,5 +23214,220 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-ads-read-screen:js:start -->
+<script>
+// "Ad results" (Business settings, Ads section): overview, campaigns, ad sets, ads and one ad, read only. It talks only to the Seller Ads Read door
+// (POST /webhook/seller-ads-read, backend PR 361; the seller always comes from the login, no seller id is sent). The card is created and shown only
+// after the door has answered the overview with real numbers, so while the door is off (503/404/502, not_available, refused connection, no login,
+// any odd answer) nothing appears and nothing is changed. Reads only: no write, no table. There is no older path for this feature.
+const W1_AR_URL = 'https://sparklly.site/webhook/seller-ads-read';
+const W1_AR_RANGES = [['today', 'Today'], ['yesterday', 'Yesterday'], ['last_7d', 'Last 7 days'], ['last_30d', 'Last 30 days']];
+const W1_AR_TEXT = {
+  title: 'Ad results', refresh: 'Refresh', back: 'Back', campaigns: 'Campaigns', adsets: 'Ad sets', ads: 'Ads', open: 'Open',
+  none: 'Nothing to show for this period.', loading: 'Loading...',
+  meta: 'Reported by Meta (not confirmed by your orders)', business: 'Your own delivered orders (confirmed). Pending orders are not counted',
+  calculated: 'Calculated',
+  spend: 'Spent', impressions: 'Shown', clicks: 'Clicks', conversations: 'Conversations started', costPer: 'Cost per conversation', dash: '-',
+  orders: 'Delivered orders', revenue: 'Revenue', profit: 'Profit', costsPartial: 'Some products have no known cost, so this profit is not certain.',
+  budget: 'Daily budget', status: 'Status', product: 'Linked product', unknown: 'Not linked to a product', creative: 'Ad content',
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
+  codes: {
+    login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.',
+    notConnected: 'Facebook Ads is not connected.', noAccount: 'Choose your ad account first.', badRange: 'Choose a period from the list.',
+    badId: 'That item could not be opened.', notFound: 'That ad was not found in your ad account.',
+    unavailable: 'Facebook did not answer. Nothing was changed. Try again in a moment.', refused: 'Facebook did not allow that read. Check your connection and try again.',
+    failed: 'Something went wrong. Nothing was changed.', unknown: 'Something went wrong. Nothing was changed.'
+  }
+};
+const W1_AR = { off: false, busy: false, range: 'last_7d', path: [], pausedUntil: 0, shown: false };
+
+async function w1ArCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_AR_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    if (j.ok === false && j.code === 'not_available') return { ok: false, off: true };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1ArErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_AR_TEXT.tooMany;
+  if (c === 'network') return W1_AR_TEXT.network;
+  return W1_AR_TEXT.codes[c] || W1_AR_TEXT.codes.failed;
+}
+function w1ArEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1ArNum(v, cur) {
+  if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return W1_AR_TEXT.dash;
+  const s = Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return cur ? s + ' ' + cur : s;
+}
+function w1ArText(v) { return typeof v === 'string' ? v : ''; }
+function w1ArBtn(text, fn) {
+  const b = w1ArEl('button', text, 'padding:7px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-ar', text); b.addEventListener('click', fn); return b;
+}
+function w1ArCard() {
+  let card = document.getElementById('w1-ar-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1ArEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-ar-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1ArHide() { const c = document.getElementById('w1-ar-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_AR.shown = false; }
+function w1ArLine(box, label, value, strong) {
+  const row = w1ArEl('div', '', 'display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin:2px 0;');
+  row.appendChild(w1ArEl('span', label, 'color:var(--text-muted);'));
+  row.appendChild(w1ArEl('span', value, strong ? 'font-weight:600;' : ''));
+  box.appendChild(row);
+}
+function w1ArMetrics(box, m, cur) {
+  m = m || {};
+  w1ArLine(box, W1_AR_TEXT.spend, w1ArNum(m.spend, cur));
+  w1ArLine(box, W1_AR_TEXT.conversations, w1ArNum(m.conversations));
+  w1ArLine(box, W1_AR_TEXT.costPer, w1ArNum(m.costPerConversation, cur));
+  w1ArLine(box, W1_AR_TEXT.impressions, w1ArNum(m.impressions));
+  w1ArLine(box, W1_AR_TEXT.clicks, w1ArNum(m.clicks));
+}
+function w1ArMsg(text, isError) {
+  const m = document.getElementById('w1-ar-msg'); if (!m) return;
+  m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
+}
+
+// The frame: title, period list, Refresh, Back (when inside a list), a message line and the body that each view fills.
+function w1ArFrame() {
+  const card = w1ArCard(); if (!card) return null;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1ArEl('div', W1_AR_TEXT.title, 'font-weight:600;margin-bottom:6px;'));
+  const bar = w1ArEl('div', '', 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;');
+  const sel = document.createElement('select'); sel.id = 'w1-ar-range'; sel.style.cssText = 'padding:6px;border-radius:8px;';
+  W1_AR_RANGES.forEach(function (r) { const o = document.createElement('option'); o.value = r[0]; o.textContent = r[1]; if (r[0] === W1_AR.range) o.selected = true; sel.appendChild(o); });
+  sel.addEventListener('change', function () { W1_AR.range = sel.value; w1ArShow(); });
+  bar.appendChild(sel);
+  bar.appendChild(w1ArBtn(W1_AR_TEXT.refresh, function () { w1ArShow(); }));
+  if (W1_AR.path.length) bar.appendChild(w1ArBtn(W1_AR_TEXT.back, function () { W1_AR.path.pop(); w1ArShow(); }));
+  card.appendChild(bar);
+  const msg = w1ArEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-ar-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const body = w1ArEl('div'); body.id = 'w1-ar-body'; card.appendChild(body);
+  return body;
+}
+
+// Asks the door for the current view (overview, or the list or ad on top of the path). Returns false when the card must stay hidden.
+async function w1ArShow() {
+  if (W1_AR.off || W1_AR.busy || Date.now() < W1_AR.pausedUntil) return false;
+  W1_AR.busy = true;
+  try {
+    const top = W1_AR.path.length ? W1_AR.path[W1_AR.path.length - 1] : { action: 'overview' };
+    const r = await w1ArCall(top.action, Object.assign({ range: W1_AR.range }, top.extra || {}));
+    if (r.off) { W1_AR.off = true; w1ArHide(); return false; }
+    if (r.nologin) { w1ArHide(); return false; }
+    if (r.ok !== true) {
+      if (r.code === 'tooMany') W1_AR.pausedUntil = Date.now() + 30000;
+      if (!W1_AR.shown) { w1ArHide(); return false; }
+      w1ArMsg(w1ArErrorText(r), true); return true;
+    }
+    const body = w1ArFrame(); if (!body) return false;
+    W1_AR.shown = true;
+    if (top.action === 'overview') w1ArOverview(body, r);
+    else if (top.action === 'ad_detail') w1ArDetail(body, r);
+    else w1ArList(body, r, top.action);
+    return true;
+  } finally { W1_AR.busy = false; }
+}
+
+function w1ArOverview(body, r) {
+  const cur = w1ArText(r.currency);
+  const meta = r.meta && typeof r.meta === 'object' ? r.meta : {};
+  body.appendChild(w1ArEl('div', w1ArText(meta.label) || W1_AR_TEXT.meta, 'font-size:12px;color:var(--text-muted);margin-top:8px;'));
+  w1ArMetrics(body, meta, cur);
+  const b = r.business && typeof r.business === 'object' ? r.business : null;
+  if (b) {
+    body.appendChild(w1ArEl('div', w1ArText(b.label) || W1_AR_TEXT.business, 'font-size:12px;color:var(--text-muted);margin-top:10px;'));
+    w1ArLine(body, W1_AR_TEXT.orders, w1ArNum(b.deliveredOrders));
+    w1ArLine(body, W1_AR_TEXT.revenue, w1ArNum(b.revenue, cur));
+    const p = b.calculatedProfit && typeof b.calculatedProfit === 'object' ? b.calculatedProfit : {};
+    body.appendChild(w1ArEl('div', W1_AR_TEXT.calculated + ': ' + (w1ArText(p.label) || ''), 'font-size:12px;color:var(--text-muted);margin-top:6px;'));
+    w1ArLine(body, W1_AR_TEXT.profit, w1ArNum(p.value, cur), true);
+    if (b.costsComplete === false) body.appendChild(w1ArEl('div', W1_AR_TEXT.costsPartial, 'font-size:12.5px;color:var(--danger);margin-top:4px;'));
+    if (w1ArText(b.note)) body.appendChild(w1ArEl('div', b.note, 'font-size:12px;color:var(--text-muted);margin-top:4px;'));
+  } else if (w1ArText(r.businessNote)) {
+    body.appendChild(w1ArEl('div', r.businessNote, 'font-size:12.5px;color:var(--text-muted);margin-top:10px;'));
+  }
+  const row = w1ArEl('div'); row.appendChild(w1ArBtn(W1_AR_TEXT.campaigns, function () { W1_AR.path = [{ action: 'campaigns', extra: {} }]; w1ArShow(); }));
+  body.appendChild(row);
+}
+
+function w1ArList(body, r, action) {
+  const rows = Array.isArray(r.rows) ? r.rows : [];
+  body.appendChild(w1ArEl('div', w1ArText(r.label) || W1_AR_TEXT.meta, 'font-size:12px;color:var(--text-muted);margin-top:8px;'));
+  if (!rows.length) { body.appendChild(w1ArEl('div', W1_AR_TEXT.none, 'font-size:13.5px;margin-top:6px;')); return; }
+  const cur = w1ArText(r.currency);
+  rows.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    const item = w1ArEl('div', '', 'border-top:1px solid var(--border);padding:8px 0;');
+    item.appendChild(w1ArEl('div', w1ArText(x.name) || w1ArText(x.id), 'font-weight:600;font-size:14px;'));
+    item.appendChild(w1ArEl('div', W1_AR_TEXT.status + ': ' + (w1ArText(x.status) || W1_AR_TEXT.dash) + (x.dailyBudget !== null && x.dailyBudget !== undefined ? '  |  ' + W1_AR_TEXT.budget + ': ' + w1ArNum(x.dailyBudget, cur) : ''), 'font-size:12.5px;color:var(--text-muted);'));
+    w1ArMetrics(item, x.metrics, cur);
+    const id = String(x.id || '');
+    if (action === 'campaigns') item.appendChild(w1ArBtn(W1_AR_TEXT.adsets, function () { W1_AR.path.push({ action: 'adsets', extra: { parentId: id } }); w1ArShow(); }));
+    else if (action === 'adsets') item.appendChild(w1ArBtn(W1_AR_TEXT.ads, function () { W1_AR.path.push({ action: 'ads', extra: { parentId: id } }); w1ArShow(); }));
+    else item.appendChild(w1ArBtn(W1_AR_TEXT.open, function () { W1_AR.path.push({ action: 'ad_detail', extra: { adId: id } }); w1ArShow(); }));
+    body.appendChild(item);
+  });
+}
+
+function w1ArDetail(body, r) {
+  const ad = r.ad && typeof r.ad === 'object' ? r.ad : {};
+  const cur = w1ArText(r.currency);
+  body.appendChild(w1ArEl('div', w1ArText(ad.name) || w1ArText(ad.id), 'font-weight:600;margin-top:8px;'));
+  body.appendChild(w1ArEl('div', W1_AR_TEXT.status + ': ' + (w1ArText(ad.status) || W1_AR_TEXT.dash), 'font-size:12.5px;color:var(--text-muted);'));
+  body.appendChild(w1ArEl('div', w1ArText(r.label) || W1_AR_TEXT.meta, 'font-size:12px;color:var(--text-muted);margin-top:8px;'));
+  w1ArMetrics(body, ad.metrics, cur);
+  const c = ad.creative && typeof ad.creative === 'object' ? ad.creative : null;
+  if (c) {
+    body.appendChild(w1ArEl('div', W1_AR_TEXT.creative, 'font-size:12px;color:var(--text-muted);margin-top:10px;'));
+    if (w1ArText(c.title)) body.appendChild(w1ArEl('div', c.title, 'font-weight:600;font-size:13.5px;'));
+    if (w1ArText(c.body)) body.appendChild(w1ArEl('div', c.body, 'font-size:13px;'));
+    if (/^https:\/\//i.test(w1ArText(c.thumbnailUrl))) {
+      const img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = ''; img.loading = 'lazy';
+      img.style.cssText = 'max-width:100%;max-height:160px;border-radius:8px;margin-top:6px;'; img.src = c.thumbnailUrl; body.appendChild(img);
+    }
+  }
+  const linked = w1ArText(r.linkedProduct);
+  w1ArLine(body, W1_AR_TEXT.product, !linked || linked === 'unknown' ? W1_AR_TEXT.unknown : linked);
+  const o = r.orders && typeof r.orders === 'object' ? r.orders : null;
+  if (o) {
+    body.appendChild(w1ArEl('div', w1ArText(o.label) || W1_AR_TEXT.business, 'font-size:12px;color:var(--text-muted);margin-top:10px;'));
+    w1ArLine(body, W1_AR_TEXT.orders, w1ArNum(o.deliveredOrders));
+    w1ArLine(body, W1_AR_TEXT.revenue, w1ArNum(o.revenue, cur));
+    const p = o.calculatedProfit && typeof o.calculatedProfit === 'object' ? o.calculatedProfit : {};
+    w1ArLine(body, W1_AR_TEXT.profit, w1ArNum(p.value, cur), true);
+    if (o.costsComplete === false) body.appendChild(w1ArEl('div', W1_AR_TEXT.costsPartial, 'font-size:12.5px;color:var(--danger);margin-top:4px;'));
+    if (w1ArText(o.caution)) body.appendChild(w1ArEl('div', o.caution, 'font-size:12px;color:var(--text-muted);margin-top:4px;'));
+  }
+  if (w1ArText(r.ordersNote)) body.appendChild(w1ArEl('div', r.ordersNote, 'font-size:12.5px;color:var(--text-muted);margin-top:6px;'));
+}
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_AR.shown) { W1_AR.path = []; w1ArShow(); } } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-ads-read-screen:js:end -->
 </body>
 </html>
