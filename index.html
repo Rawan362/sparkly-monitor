@@ -23246,5 +23246,293 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-shipping-import-screen:js:start -->
+<script>
+// "Import parcels from a spreadsheet" (Business settings): the seller sends a CSV file or a pasted list of tracking numbers, sees which column is which and what each
+// carrier status word means (and can change both), sees the counts, and only then saves. It talks only to the Shipping Import door (POST /webhook/shipping-import,
+// backend PR 388; the seller always comes from the login, no seller id is sent) and, to list earlier spreadsheet imports, the Shipping Reads door. Nothing is
+// saved before the seller's own tap on the last step. Every write (start, commit, reimport) is sent once and never again; preview and check save nothing and are
+// reads. The file text is kept in memory for the current import only. The card is created and shown only after the import door has answered a harmless
+// probe (a preview of a connection that does not exist: the door is on when it answers "not found"), so while the door is off (503/404/502, not_available, not_ready,
+// refused connection, no login, any odd answer) nothing appears and nothing is changed. No table, no older path.
+const W1_SI_URL = 'https://sparklly.site/webhook/shipping-import';
+const W1_SI_READS_URL = 'https://sparklly.site/webhook/shipping-reads';
+const W1_SI_FIELDS = [['trackingNumber', 'Tracking number', true], ['rawStatus', 'Carrier status', false], ['location', 'Last place', false], ['updatedAt', 'Last update date', false], ['expectedAt', 'Expected date', false],
+  ['reason', 'Reason', false], ['codAmount', 'Cash on delivery amount', false], ['codCurrency', 'Cash on delivery currency', false], ['codCollected', 'Cash collected (yes or no)', false], ['reference', 'Your order reference', false]];
+const W1_SI_STATUS = { created: 'Created', picked_up: 'Picked up', in_transit: 'On the way', out_for_delivery: 'Out for delivery', delivered: 'Delivered', failed_attempt: 'Delivery failed', refused: 'Refused', returned: 'Returned', on_hold: 'On hold' };
+const W1_SI_TEXT = {
+  title: 'Import parcels from a spreadsheet', intro: 'Save your Excel sheet as CSV, or paste a list of tracking numbers. Nothing is saved until the last step.',
+  label: 'Name for this import', start: 'Start', earlier: 'Earlier imports', newer: 'Import a newer file', none: 'No earlier imports.',
+  file: 'CSV file', paste: 'Or paste the list here', read: 'Read the file', tooBig: 'That file is too big (2 MB at most). Remove columns or rows and try again.', noText: 'Choose a file or paste a list first.',
+  found: 'Found', rowsWord: 'rows', pasted: 'A list of tracking numbers (no columns).', columns: 'Which column is which', notUsed: '(not used)', missing: 'Please choose this column.',
+  statuses: 'What does each carrier status mean?', leaveUnknown: 'Leave unexplained', rowsFor: 'rows', check: 'Check and show the counts', checked: 'The counts for this file:',
+  unknownTitle: 'Statuses still not explained (parcels stay "Not explained yet" until you explain them):', confirmBox: 'I checked these counts and want to save the parcels.',
+  save: 'Save the parcels', saved: 'Saved.', savedCounts: 'Parcels saved', failedCounts: 'Parcels that could not be saved', again: 'Import another file', back: 'Back', working: 'Working...',
+  statLabels: { rows: 'Rows', parcels: 'Parcels', skipped: 'Skipped', duplicates: 'Repeated tracking numbers', invalid: 'Rows with a problem', unknown: 'Not explained yet' },
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at your parcels before you try again.',
+  codes: {
+    not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', lookup_failed: 'This account could not be checked. Please sign out and sign in again.',
+    bad_action: 'That is not available.', bad_input: 'Please check the details and try again.', not_found: 'That import was not found.', bad_state: 'That step is not possible now.',
+    too_big: 'That file is too big (2 MB, 5000 rows, 40 columns at most).', empty: 'There is nothing in that file.', bad_columns: 'Please check which column is which. A money column needs a currency column, and dates must be clear.',
+    not_confirmed: 'Tick the box to confirm.', token_invalid: 'The file or your choices changed after the counts were shown. Check again.', config_invalid: 'The choices are not valid. Nothing was saved.',
+    route_mismatch: 'That does not fit this import.', read_failed: 'Something could not be read. Nothing was saved.', failed: 'Something went wrong. Nothing was changed.'
+  }
+};
+const W1_SI = { off: false, busy: false, shown: false, files: [], conn: null, text: '', pre: null, columns: {}, words: {}, check: null, done: null, pausedUntil: 0 };
+
+async function w1SiPost(url, body) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed' };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1SiErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_SI_TEXT.tooMany;
+  if (c === 'network') return W1_SI_TEXT.network;
+  return W1_SI_TEXT.codes[c] || W1_SI_TEXT.codes.failed;
+}
+function w1SiEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1SiStr(v) { return typeof v === 'string' ? v : ''; }
+function w1SiBtn(text, fn) {
+  const b = w1SiEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-si', text); b.addEventListener('click', fn); return b;
+}
+function w1SiMsg(text, isError) { const m = document.getElementById('w1-si-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1SiCard() {
+  let card = document.getElementById('w1-si-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1SiEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-si-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1SiHide() { const c = document.getElementById('w1-si-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SI.shown = false; w1SiReset(); }
+function w1SiReset() { W1_SI.conn = null; W1_SI.text = ''; W1_SI.pre = null; W1_SI.columns = {}; W1_SI.words = {}; W1_SI.check = null; W1_SI.done = null; }
+function w1SiNice(k) { return W1_SI_TEXT.statLabels[k] || String(k).replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toLowerCase().replace(/^./, function (c) { return c.toUpperCase(); }); }
+function w1SiVal(id) { const e = document.getElementById(id); return e ? String(e.value || '') : ''; }
+
+function w1SiFrame() {
+  const card = w1SiCard(); if (!card) return null;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1SiEl('div', W1_SI_TEXT.title, 'font-weight:600;'));
+  card.appendChild(w1SiEl('div', W1_SI_TEXT.intro, 'font-size:12.5px;color:var(--text-muted);margin:4px 0;'));
+  if (W1_SI.conn) card.appendChild(w1SiBtn(W1_SI_TEXT.back, function () { w1SiReset(); w1SiShow(); }));
+  const msg = w1SiEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-si-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const body = w1SiEl('div'); body.id = 'w1-si-body'; card.appendChild(body);
+  return body;
+}
+function w1SiInput(parent, id, label, area) {
+  parent.appendChild(w1SiEl('div', label, 'font-size:12.5px;margin-top:8px;'));
+  const n = document.createElement(area ? 'textarea' : 'input'); n.id = id; if (!area) n.type = 'text'; if (area) n.rows = 5; n.autocomplete = 'off';
+  n.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; parent.appendChild(n); return n;
+}
+
+function w1SiShow() {
+  const body = w1SiFrame(); if (!body) return;
+  W1_SI.shown = true;
+  if (!W1_SI.conn) {
+    w1SiInput(body, 'w1-si-label', W1_SI_TEXT.label);
+    body.appendChild(w1SiBtn(W1_SI_TEXT.start, w1SiStart));
+    body.appendChild(w1SiEl('div', W1_SI_TEXT.earlier, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
+    if (!W1_SI.files.length) body.appendChild(w1SiEl('div', W1_SI_TEXT.none, 'font-size:12.5px;color:var(--text-muted);'));
+    W1_SI.files.forEach(function (f) {
+      const row = w1SiEl('div', '', 'border-top:1px solid var(--border);padding:6px 0;');
+      row.appendChild(w1SiEl('div', w1SiStr(f.label) || '-', 'font-size:13.5px;'));
+      row.appendChild(w1SiBtn(W1_SI_TEXT.newer, function () { W1_SI.conn = { id: f.id, label: f.label, again: true }; w1SiShow(); }));
+      body.appendChild(row);
+    });
+    return;
+  }
+  if (W1_SI.done) { w1SiRenderDone(body); return; }
+  if (W1_SI.conn.again || !W1_SI.pre) { w1SiRenderFile(body); return; }
+  if (W1_SI.check) { w1SiRenderCheck(body); return; }
+  w1SiRenderMapping(body);
+}
+
+function w1SiRenderFile(body) {
+  body.appendChild(w1SiEl('div', w1SiStr(W1_SI.conn.label), 'font-weight:600;margin-top:6px;'));
+  body.appendChild(w1SiEl('div', W1_SI_TEXT.file, 'font-size:12.5px;margin-top:8px;'));
+  const f = document.createElement('input'); f.type = 'file'; f.id = 'w1-si-file'; f.accept = '.csv,.tsv,.txt,text/csv,text/plain'; body.appendChild(f);
+  w1SiInput(body, 'w1-si-paste', W1_SI_TEXT.paste, true);
+  body.appendChild(w1SiBtn(W1_SI_TEXT.read, w1SiRead));
+}
+
+function w1SiSelect(id, options, current, withEmpty, emptyLabel) {
+  const sel = document.createElement('select'); sel.id = id; sel.style.cssText = 'padding:6px;border-radius:8px;max-width:100%;';
+  if (withEmpty) { const o0 = document.createElement('option'); o0.value = ''; o0.textContent = emptyLabel; sel.appendChild(o0); }
+  options.forEach(function (o) { const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; if (o[0] === current) op.selected = true; sel.appendChild(op); });
+  return sel;
+}
+function w1SiRenderMapping(body) {
+  const p = W1_SI.pre;
+  body.appendChild(w1SiEl('div', W1_SI_TEXT.found + ': ' + (Number(p.rows) || 0) + ' ' + W1_SI_TEXT.rowsWord + (p.pastedList === true ? '. ' + W1_SI_TEXT.pasted : ''), 'font-size:13px;margin-top:6px;'));
+  if (p.pastedList !== true) {
+    body.appendChild(w1SiEl('div', W1_SI_TEXT.columns, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+    const heads = (Array.isArray(p.headers) ? p.headers : []).map(function (h) { return [String(h), String(h)]; });
+    W1_SI_FIELDS.forEach(function (f, i) {
+      const row = w1SiEl('div', '', 'margin-top:6px;');
+      row.appendChild(w1SiEl('div', f[1], 'font-size:12.5px;'));
+      const sel = w1SiSelect('w1-si-col-' + i, heads, W1_SI.columns[f[0]] || '', true, W1_SI_TEXT.notUsed);
+      sel.setAttribute('data-field', f[0]); sel.addEventListener('change', function () { if (sel.value) W1_SI.columns[f[0]] = sel.value; else delete W1_SI.columns[f[0]]; });
+      row.appendChild(sel); body.appendChild(row);
+    });
+    const counts = p.statuses && p.statuses.counts && typeof p.statuses.counts === 'object' ? p.statuses.counts : {};
+    const words = Object.keys(counts);
+    if (words.length) {
+      body.appendChild(w1SiEl('div', W1_SI_TEXT.statuses, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
+      const opts = Object.keys(W1_SI_STATUS).map(function (k) { return [k, W1_SI_STATUS[k]]; });
+      words.forEach(function (w, i) {
+        const row = w1SiEl('div', '', 'margin-top:6px;');
+        row.appendChild(w1SiEl('div', w + '  (' + (Number(counts[w]) || 0) + ' ' + W1_SI_TEXT.rowsFor + ')', 'font-size:13px;'));
+        const sel = w1SiSelect('w1-si-word-' + i, opts, W1_SI.words[w] || '', true, W1_SI_TEXT.leaveUnknown);
+        sel.setAttribute('data-word', w); sel.addEventListener('change', function () { if (sel.value) W1_SI.words[w] = sel.value; else delete W1_SI.words[w]; });
+        row.appendChild(sel); body.appendChild(row);
+      });
+    }
+  }
+  body.appendChild(w1SiBtn(W1_SI_TEXT.check, w1SiCheck));
+}
+
+function w1SiRenderCheck(body) {
+  const c = W1_SI.check;
+  body.appendChild(w1SiEl('div', W1_SI_TEXT.checked, 'font-weight:600;margin-top:6px;'));
+  const st = c.stats && typeof c.stats === 'object' ? c.stats : {};
+  Object.keys(st).forEach(function (k) { if (typeof st[k] === 'number') body.appendChild(w1SiEl('div', w1SiNice(k) + ': ' + st[k], 'font-size:13px;')); });
+  const unk = Array.isArray(c.unknownStatusTexts) ? c.unknownStatusTexts : [];
+  if (unk.length) { body.appendChild(w1SiEl('div', W1_SI_TEXT.unknownTitle, 'font-size:12.5px;margin-top:6px;')); unk.forEach(function (u) { body.appendChild(w1SiEl('div', String(u), 'font-size:13px;')); }); }
+  const lab = w1SiEl('label', '', 'display:flex;align-items:center;gap:8px;font-size:13.5px;margin-top:10px;');
+  const box = document.createElement('input'); box.type = 'checkbox'; box.id = 'w1-si-ok'; lab.appendChild(box); lab.appendChild(document.createTextNode(W1_SI_TEXT.confirmBox)); body.appendChild(lab);
+  const go = w1SiBtn(W1_SI_TEXT.save, function () { w1SiCommit(box); }); go.disabled = true; box.addEventListener('change', function () { go.disabled = !box.checked; }); body.appendChild(go);
+  body.appendChild(w1SiBtn(W1_SI_TEXT.back, function () { W1_SI.check = null; w1SiShow(); }));
+}
+function w1SiRenderDone(body) {
+  const d = W1_SI.done;
+  body.appendChild(w1SiEl('div', W1_SI_TEXT.saved, 'font-weight:600;margin-top:6px;'));
+  const sv = d.saved && typeof d.saved === 'object' ? d.saved : (typeof d.saved === 'number' ? { saved: d.saved } : {});
+  if (typeof sv.saved === 'number') body.appendChild(w1SiEl('div', W1_SI_TEXT.savedCounts + ': ' + sv.saved, 'font-size:13px;'));
+  if (typeof sv.failed === 'number' && sv.failed > 0) body.appendChild(w1SiEl('div', W1_SI_TEXT.failedCounts + ': ' + sv.failed, 'font-size:13px;color:var(--danger);'));
+  const unk = Array.isArray(d.unknownStatusTexts) ? d.unknownStatusTexts : [];
+  if (unk.length) { body.appendChild(w1SiEl('div', W1_SI_TEXT.unknownTitle, 'font-size:12.5px;margin-top:6px;')); unk.forEach(function (u) { body.appendChild(w1SiEl('div', String(u), 'font-size:13px;')); }); }
+  body.appendChild(w1SiBtn(W1_SI_TEXT.again, function () { const c = W1_SI.conn; w1SiReset(); W1_SI.conn = { id: c.id, label: c.label, again: true }; w1SiShow(); }));
+}
+
+// ---- calls ----
+async function w1SiStep(url, body, onOk) {
+  if (W1_SI.busy) return;
+  W1_SI.busy = true; w1SiMsg(W1_SI_TEXT.working, false);
+  let good = null;
+  try {
+    const r = await w1SiPost(url, body);
+    if (r.nologin) { w1SiMsg(W1_SI_TEXT.codes.not_logged_in, true); return; }
+    if (r.off) { W1_SI.off = true; w1SiHide(); return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_SI.pausedUntil = Date.now() + 30000; w1SiMsg(w1SiErrorText(r), true); return; }
+    w1SiMsg('', false);
+    good = r;
+  } finally { W1_SI.busy = false; if (good) onOk(good); }
+}
+function w1SiStart() {
+  const label = w1SiVal('w1-si-label').trim(); if (!label) return;
+  w1SiStep(W1_SI_URL, { action: 'start', label: label }, function (r) {
+    const c = r.connection && typeof r.connection === 'object' ? r.connection : null;
+    if (!c || !c.id) { w1SiMsg(W1_SI_TEXT.codes.failed, true); return; }
+    W1_SI.conn = { id: c.id, label: w1SiStr(c.label) || label, again: false }; w1SiShow();
+  });
+}
+function w1SiReadFile(file) {
+  return new Promise(function (resolve) {
+    if (!file) { resolve(''); return; }
+    if (file.size > 2 * 1024 * 1024) { resolve(null); return; }
+    const fr = new FileReader(); fr.onload = function () { resolve(String(fr.result || '')); }; fr.onerror = function () { resolve(''); }; fr.readAsText(file);
+  });
+}
+async function w1SiRead() {
+  if (W1_SI.busy || !W1_SI.conn) return;
+  const f = document.getElementById('w1-si-file');
+  let text = await w1SiReadFile(f && f.files && f.files[0]);
+  if (text === null) { w1SiMsg(W1_SI_TEXT.tooBig, true); return; }
+  if (!text.trim()) text = w1SiVal('w1-si-paste');
+  if (!text.trim()) { w1SiMsg(W1_SI_TEXT.noText, true); return; }
+  W1_SI.text = text;
+  if (W1_SI.conn.again) {
+    w1SiStep(W1_SI_URL, { action: 'reimport', connection_id: W1_SI.conn.id, text: text }, function (r) { W1_SI.done = { saved: r.saved, unknownStatusTexts: r.unknownStatusTexts }; W1_SI.text = ''; w1SiShow(); });
+    return;
+  }
+  w1SiStep(W1_SI_URL, { action: 'preview', connection_id: W1_SI.conn.id, text: text }, function (r) {
+    W1_SI.pre = r;
+    W1_SI.columns = {};
+    const cols = r.columns && typeof r.columns === 'object' ? r.columns : {};
+    Object.keys(cols).forEach(function (k) { if (typeof cols[k] === 'string' && cols[k]) W1_SI.columns[k] = cols[k]; });
+    W1_SI.words = {};
+    const ents = r.statuses && Array.isArray(r.statuses.entries) ? r.statuses.entries : [];
+    ents.forEach(function (e) { if (e && typeof e.status === 'string' && Array.isArray(e.values)) e.values.forEach(function (v) { W1_SI.words[String(v)] = e.status; }); });
+    w1SiShow();
+  });
+}
+function w1SiChoices() {
+  const b = {};
+  if (W1_SI.pre && W1_SI.pre.pastedList !== true) { b.columns = Object.assign({}, W1_SI.columns); b.status_words = Object.assign({}, W1_SI.words); }
+  return b;
+}
+function w1SiCheck() {
+  if (!W1_SI.conn || !W1_SI.text) return;
+  if (W1_SI.pre && W1_SI.pre.pastedList !== true && !W1_SI.columns.trackingNumber) { w1SiMsg(W1_SI_TEXT.missing, true); return; }
+  w1SiStep(W1_SI_URL, Object.assign({ action: 'check', connection_id: W1_SI.conn.id, text: W1_SI.text }, w1SiChoices()), function (r) {
+    if (typeof r.confirmToken !== 'string' || !r.confirmToken) { w1SiMsg(W1_SI_TEXT.codes.failed, true); return; }
+    W1_SI.check = { stats: r.stats, unknownStatusTexts: r.unknownStatusTexts, columns: r.columns && typeof r.columns === 'object' ? r.columns : {}, statusWords: r.statusWords && typeof r.statusWords === 'object' ? r.statusWords : {}, confirmToken: r.confirmToken };
+    w1SiShow();
+  });
+}
+// ONE commit, with exactly what check returned. Whatever the answer, it is never sent again: the token is dropped first.
+function w1SiCommit(box) {
+  const c = W1_SI.check; if (!c || !box || !box.checked || !W1_SI.conn) return;
+  const token = c.confirmToken; W1_SI.check = null;
+  w1SiStep(W1_SI_URL, { action: 'commit', connection_id: W1_SI.conn.id, text: W1_SI.text, columns: c.columns, status_words: c.statusWords, confirm_token: token, seller_confirmed: true }, function (r) {
+    W1_SI.done = { saved: r.saved, unknownStatusTexts: r.unknownStatusTexts }; W1_SI.text = ''; w1SiShow();
+  });
+}
+
+// The probe: a preview of a connection that does not exist. It saves nothing; "not found" (or any answer except off or a login refusal) means the door is on.
+async function w1SiLoad() {
+  if (W1_SI.off || W1_SI.busy || Date.now() < W1_SI.pausedUntil) return;
+  W1_SI.busy = true;
+  try {
+    const p = await w1SiPost(W1_SI_URL, { action: 'preview', connection_id: 'probe', text: ' ' });
+    if (p.off) { W1_SI.off = true; w1SiHide(); return; }
+    if (p.nologin) { w1SiHide(); return; }
+    if (p.code === 'tooMany') { W1_SI.pausedUntil = Date.now() + 30000; if (!W1_SI.shown) w1SiHide(); return; }
+    const on = p.ok === true || ['not_found', 'bad_input', 'empty', 'bad_state', 'route_mismatch'].indexOf(p.code) >= 0;
+    if (!on) { if (!W1_SI.shown) w1SiHide(); return; }
+    const c = await w1SiPost(W1_SI_READS_URL, { action: 'connections' });
+    W1_SI.files = c.ok === true && Array.isArray(c.connections) ? c.connections.filter(function (x) { return x && typeof x === 'object' && x.route === 'file' && x.state === 'connected' && typeof x.id === 'string'; }) : [];
+    w1SiReset(); w1SiShow();
+  } finally { W1_SI.busy = false; }
+}
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_SI.shown) w1SiLoad(); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-shipping-import-screen:js:end -->
 </body>
 </html>
