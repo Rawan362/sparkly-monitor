@@ -23318,7 +23318,7 @@ const W1_ACG_TEXT = {
   title: 'Approved changes', intro: 'Every change to your ads waits for your own tap. Nothing changes until you press Confirm.',
   history: 'History', none: 'No approved changes yet.', refresh: 'Refresh', undo: 'Undo', confirm: 'Confirm', cancel: 'Cancel', working: 'Working...',
   types: { pause: 'Pause', resume: 'Resume', set_budget: 'Change the daily budget', rename: 'Rename', remove: 'Remove', launch_campaign: 'Launch a campaign', undo: 'Undo', set_cap: 'Set your daily spending limit' },
-  noticeTitle: 'Amounts cannot be changed for this ad account', noticeDefault: 'This ad account uses a currency Facebook does not list, so budgets, resume, launching and the daily limit cannot be changed here. You can still read your ads, pause, rename and remove.', unavailableBtn: 'Not available for this currency',
+  noticeTitle: 'Amounts cannot be changed for this ad account', noticeWith: 'Your ad account currency (', noticeWithEnd: ') is not on Meta\'s list of supported ad currencies.', noticeWithout: 'Your ad account currency is not on Meta\'s list of supported ad currencies.', noticeCannot: ' Budgets, resume, launching a campaign and the daily limit cannot be changed here.', noticeStill: 'You can still read your ads, pause, rename and remove.', shortWith: 'Not available: ', shortWithEnd: ' is not on Meta\'s list of supported ad currencies.', shortWithout: 'Not available: your ad account currency is not on Meta\'s list of supported ad currencies.', unavailableBtn: 'Not available for this currency',
   capTitle: 'Your daily spending limit', capHelp: 'Raising a budget needs your own daily limit first. Type the most you want your ads to spend per day.', capBox: 'Daily limit (a number, in your ad account currency)', capGo: 'Continue', capBad: 'Type a number above zero.',
   rowActions: { pause: 'Pause', resume: 'Resume', set_budget: 'Change budget', rename: 'Rename', remove: 'Remove' },
   askBudget: 'New daily budget (a number, in your ad account currency):', askName: 'New name:',
@@ -23405,17 +23405,32 @@ function w1AcgChange(side, cur) {
 
 // The frame: title, intro, message line, the confirm panel (empty until something is prepared) and the history.
 // The visible notice (a framed box at the top of the card, announced to screen readers), not a small error line.
+function w1AcgBlockedSentence() {
+  const b = W1_ACG.blocked; if (!b) return '';
+  return b.currency ? W1_ACG_TEXT.noticeWith + b.currency + W1_ACG_TEXT.noticeWithEnd : W1_ACG_TEXT.noticeWithout;
+}
+function w1AcgShortText() {
+  const b = W1_ACG.blocked; if (!b) return '';
+  return b.currency ? W1_ACG_TEXT.shortWith + b.currency + W1_ACG_TEXT.shortWithEnd : W1_ACG_TEXT.shortWithout;
+}
 function w1AcgNoticeDraw() {
   const card = document.getElementById('w1-acg-card'); if (!card) return;
   let n = document.getElementById('w1-acg-notice');
-  if (!W1_ACG.blocked) { if (n) n.remove(); return; }
+  let sh = document.getElementById('w1-acg-short');
+  if (!W1_ACG.blocked) { if (n) n.remove(); if (sh) sh.remove(); return; }
   if (!n) {
     n = w1AcgEl('div', '', 'border:2px solid var(--danger);border-radius:10px;padding:10px;margin:8px 0;'); n.id = 'w1-acg-notice'; n.setAttribute('role', 'alert');
     const anchor = card.children[1] || null; card.insertBefore(n, anchor ? anchor.nextSibling : null);
   }
   while (n.firstChild) n.removeChild(n.firstChild);
   n.appendChild(w1AcgEl('div', W1_ACG_TEXT.noticeTitle, 'font-weight:700;font-size:14px;color:var(--danger);'));
-  n.appendChild(w1AcgEl('div', W1_ACG.blocked.message || W1_ACG_TEXT.noticeDefault, 'font-size:13.5px;margin-top:4px;'));
+  n.appendChild(w1AcgEl('div', w1AcgBlockedSentence() + W1_ACG_TEXT.noticeCannot, 'font-size:13.5px;margin-top:4px;'));
+  if (W1_ACG.blocked.message) n.appendChild(w1AcgEl('div', W1_ACG.blocked.message, 'font-size:13.5px;margin-top:4px;'));
+  n.appendChild(w1AcgEl('div', W1_ACG_TEXT.noticeStill, 'font-size:13px;margin-top:4px;color:var(--text-muted);'));
+  // The short version, right at the budget controls, so it is seen before an amount is typed.
+  const capBtn = card.querySelector('[data-amount="1"][data-w1-acg]');
+  if (!sh && capBtn) { sh = w1AcgEl('div', '', 'font-size:12.5px;font-weight:600;color:var(--danger);margin-top:4px;'); sh.id = 'w1-acg-short'; capBtn.parentNode.insertBefore(sh, capBtn.nextSibling); }
+  if (sh) sh.textContent = w1AcgShortText();
   card.querySelectorAll('[data-amount="1"]').forEach(function (e) { e.disabled = true; });
 }
 function w1AcgBlockFrom(r) {
@@ -23423,7 +23438,8 @@ function w1AcgBlockFrom(r) {
   const bad = r.currencySupported === false || r.amountsAvailable === false || r.code === 'unknownCurrency';
   if (!bad) return;
   const text = typeof r.message === 'string' && r.message ? r.message : (typeof r.currencyNotice === 'string' && r.currencyNotice ? r.currencyNotice : '');
-  W1_ACG.blocked = { message: text.slice(0, 600) };
+  const cur = typeof r.currency === 'string' && /^[A-Z]{3}$/.test(r.currency) ? r.currency : (W1_ACG.blocked && W1_ACG.blocked.currency) || '';
+  W1_ACG.blocked = { message: text.slice(0, 600), currency: cur };
 }
 function w1AcgRender(list) {
   const card = w1AcgCard(); if (!card) return false;
@@ -23516,6 +23532,7 @@ async function w1AcgLoad(manual) {
       return;
     }
     w1AcgBlockFrom(r);
+    if (W1_ACG.blocked && !W1_ACG.blocked.currency) { const row = r.history.find(function (h) { return h && typeof h.currency === 'string' && /^[A-Z]{3}$/.test(h.currency); }); if (row) W1_ACG.blocked.currency = row.currency; }
     w1AcgRender(r.history);
   } finally { W1_ACG.busy = false; }
 }
@@ -23574,7 +23591,7 @@ window.w1ArRowExtra = function (item, row, action) {
     const add = function (key, build) {
       const b = w1AcgBtn(W1_ACG_TEXT.rowActions[key], function () { const c = build(); if (c) w1AcgPrepare(c); });
       // Amount actions are switched off (and say why) when the account currency is not supported; pause, rename and remove keep working.
-      if (W1_ACG.blocked && (key === 'set_budget' || key === 'resume')) { b.disabled = true; b.title = W1_ACG_TEXT.unavailableBtn; }
+      if (W1_ACG.blocked && (key === 'set_budget' || key === 'resume')) { b.disabled = true; b.title = w1AcgShortText() || W1_ACG_TEXT.unavailableBtn; }
       bar.appendChild(b);
     };
     if (st === 'ACTIVE') add('pause', function () { return { type: 'pause', targetId: id }; });

@@ -290,6 +290,7 @@ test('a refused amount action shows the door\'s plain-words message in a visible
     await page.waitForSelector('#w1-acg-notice');
     const n = await notice(page);
     assert.match(n, /Amounts cannot be changed for this ad account/); assert.ok(n.includes(NOTICE));
+    assert.match(n, /Meta's list of supported ad currencies/);
     assert.equal(await page.$eval('#w1-acg-notice', (e) => e.getAttribute('role')), 'alert');
     assert.equal(await msg(page), '');
     assert.equal(await page.$$eval('#w1-acg-confirm', (l) => l.length), 0);
@@ -333,6 +334,46 @@ test('with a supported currency there is no notice and the controls are on; the 
   assert.equal(await page.$eval('#w1-acg-cap', (e) => e.disabled), false);
   const { page: p2 } = await openApp(FLOW({ prepare: { json: { ok: false, code: 'unknownCurrency' } } }), []);
   await load(p2); await prep(p2, { type: 'set_budget', targetId: '111', newBudget: 5 }); await p2.waitForSelector('#w1-acg-notice');
-  assert.match(await notice(p2), /currency Facebook does not list/);
+  assert.match(await notice(p2), /not on Meta's list of supported ad currencies/);
   assert.equal(await p2.$eval('#w1-acg-cap', (e) => e.disabled), true);
+});
+
+test('the notice names the seller\'s currency code and says it is not on Meta\'s list; a short version sits right at the budget controls before anything is typed', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ history: { json: { ...HIST, currencySupported: false, currency: 'IQD' } } }), calls);
+  await load(page);
+  const n = await notice(page);
+  assert.match(n, /Your ad account currency \(IQD\) is not on Meta's list of supported ad currencies\./);
+  assert.match(n, /You can still read your ads, pause, rename and remove/);
+  const short = await page.$eval('#w1-acg-short', (e) => e.textContent);
+  assert.equal(short, 'Not available: IQD is not on Meta\'s list of supported ad currencies.');
+  const near = await page.evaluate(() => { const s = document.getElementById('w1-acg-short'); const cap = document.getElementById('w1-acg-cap'); return cap.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after-cap' : 'before'; });
+  assert.equal(near, 'after-cap');
+  const title = await page.evaluate(() => { const d = document.createElement('div'); w1ArRowExtra(d, { id: '123', status: 'ACTIVE', dailyBudget: 10 }, 'campaigns'); return [...d.querySelectorAll('button')].filter((b) => b.disabled).map((b) => b.title); });
+  assert.deepEqual(title, ['Not available: IQD is not on Meta\'s list of supported ad currencies.']);
+});
+
+test('a refusal carrying the currency shows the code, the sentence and the door\'s own message; without a code the sentence still stands', { skip }, async () => {
+  let { page } = await openApp(FLOW({ prepare: { json: { ok: false, code: 'unknownCurrency', message: 'Setting a budget was refused. Use Meta Ads Manager instead.', currency: 'IQD', refusedAction: 'set_budget', why: 'currency_not_supported_for_amounts', instead: 'meta_ads_manager', stillWorks: ['read', 'pause', 'rename', 'remove'] } } }), []);
+  await load(page); await prep(page, { type: 'set_budget', targetId: '111', newBudget: 5 }); await page.waitForSelector('#w1-acg-notice');
+  let n = await notice(page);
+  assert.match(n, /\(IQD\) is not on Meta's list of supported ad currencies/); assert.ok(n.includes('Setting a budget was refused. Use Meta Ads Manager instead.'));
+  assert.equal(await page.$eval('#w1-acg-short', (e) => e.textContent), 'Not available: IQD is not on Meta\'s list of supported ad currencies.');
+  assert.equal(await page.$eval('#w1-acg-cap', (e) => e.disabled), true);
+  ({ page } = await openApp(FLOW({ prepare: { json: { ok: false, code: 'unknownCurrency', message: 'x y', currency: 'not-a-code' } } }), []));
+  await load(page); await prep(page, { type: 'resume', targetId: '111' }); await page.waitForSelector('#w1-acg-notice');
+  n = await notice(page);
+  assert.match(n, /Your ad account currency is not on Meta's list of supported ad currencies/); assert.doesNotMatch(n, /not-a-code/);
+  assert.equal(await page.$eval('#w1-acg-short', (e) => e.textContent), 'Not available: your ad account currency is not on Meta\'s list of supported ad currencies.');
+});
+
+test('pause, rename and remove still prepare while amounts are blocked', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ history: { json: { ...HIST, currencySupported: false, currency: 'IQD' } } }), calls);
+  await load(page);
+  for (const c of [{ type: 'pause', targetId: '111' }, { type: 'rename', targetId: '111', newName: 'N' }, { type: 'remove', targetId: '111' }]) {
+    await prep(page, c); await page.waitForSelector('#w1-acg-confirm');
+    await tap(page, '[data-w1-acg="Cancel"]');
+  }
+  assert.deepEqual(acts(calls, 'prepare').map((c) => c.change.type), ['pause', 'rename', 'remove']);
 });
