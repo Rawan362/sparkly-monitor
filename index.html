@@ -23214,5 +23214,253 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-ads-changes-screen:js:start -->
+<script>
+// "Approved changes" (Business settings, Ads section): the confirm screen and the history of changes to the seller's ads. It talks only to the Seller
+// Ads Changes door (POST /webhook/seller-ads-changes, backend PR 378; the seller always comes from the login, no seller id is sent). Every change is
+// two steps: prepare (changes nothing and shows the exact change, the exact MOST it could add to the daily spending and the totals) and then ONE
+// tap on Confirm. A removal cannot be undone and needs an extra tick. A confirm is sent once and never again, whatever the answer (a repeat would
+// only answer alreadyUsed). The card is created and shown only after the door has answered the history read, so while the door is off (503/404/502,
+// not_available, refused connection, no login, any odd answer) nothing appears and nothing is changed. No table, no older path.
+const W1_ACG_URL = 'https://sparklly.site/webhook/seller-ads-changes';
+const W1_ACG_TEXT = {
+  title: 'Approved changes', intro: 'Every change to your ads waits for your own tap. Nothing changes until you press Confirm.',
+  history: 'History', none: 'No approved changes yet.', refresh: 'Refresh', undo: 'Undo', confirm: 'Confirm', cancel: 'Cancel', working: 'Working...',
+  types: { pause: 'Pause', resume: 'Resume', set_budget: 'Change the daily budget', rename: 'Rename', remove: 'Remove', launch_campaign: 'Launch a campaign', undo: 'Undo' },
+  rowActions: { pause: 'Pause', resume: 'Resume', set_budget: 'Change budget', rename: 'Rename', remove: 'Remove' },
+  askBudget: 'New daily budget (a number, in your ad account currency):', askName: 'New name:',
+  maxLabel: 'The most this can add to your daily spending', totalLabel: 'Your total daily spending after this', capLabel: 'Your daily limit', before: 'Now', after: 'After',
+  budget: 'Daily budget', status: 'Status', name: 'Name', expires: 'Valid until ',
+  ack: 'I understand this cannot be undone.', irreversible: 'Removing cannot be undone.',
+  outcomes: { done: 'Done and checked', started: 'Started', refused: 'Refused', unconfirmed: 'Not confirmed', unverified: 'Not verified' },
+  doneMsg: 'Done. The change was made and checked.', undone: 'Undone', unknownWord: 'unknown',
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at the history before you try again.',
+  codes: {
+    login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.',
+    notConnected: 'Facebook Ads is not connected.', noAccount: 'Choose your ad account first.', readOnly: 'This needs a Manage connection to Facebook Ads.',
+    unknown: 'That change is not available.', notFound: 'That item was not found in your ad account.', noChange: 'That is already how it is. Nothing was changed.',
+    cannotChange: 'That item cannot be changed this way.', noBudgetHere: 'This item has no budget of its own.', lifetimeBudget: 'This item has a lifetime budget, which cannot be changed here.',
+    badValue: 'That value is not valid. Nothing was changed.', noCap: 'Set your daily spending limit first. Raising the budget needs it.', overCap: 'That would go over your daily spending limit. Nothing was changed.',
+    unboundedBudget: 'This would remove the limit on spending. Nothing was changed.', badToken: 'This confirmation is not valid or has expired. Nothing was changed. Prepare it again.',
+    stale: 'Something changed since you looked, so nothing was changed. Prepare it again.', needAcknowledge: 'Tick the box to confirm that removing cannot be undone.',
+    recordFailed: 'The approval could not be saved, so nothing was changed. Try again.', alreadyUsed: 'This confirmation was already used. Nothing was changed. Look at the history.',
+    notUndoable: 'This change cannot be undone.', refused: 'Facebook did not allow that. Nothing was changed.',
+    unverified: 'Facebook said yes, but the check did not show the change. Look at your ads before you try again.', unconfirmed: 'No answer from Facebook. The change was not resent. Look at your ads before you try again.',
+    failed: 'Something went wrong. Nothing was changed.'
+  }
+};
+const W1_ACG = { off: false, busy: false, shown: false, pausedUntil: 0, plan: null, history: [] };
+
+async function w1AcgCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_ACG_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    if (j.ok === false && j.code === 'not_available') return { ok: false, off: true };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1AcgErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_ACG_TEXT.tooMany;
+  if (c === 'network') return W1_ACG_TEXT.network;
+  return W1_ACG_TEXT.codes[c] || W1_ACG_TEXT.codes.failed;
+}
+function w1AcgEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1AcgStr(v) { return typeof v === 'string' ? v : ''; }
+function w1AcgMoney(v, cur) {
+  if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return null;
+  return Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 }) + (cur ? ' ' + cur : '');
+}
+function w1AcgBtn(text, fn) {
+  const b = w1AcgEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-acg', text); b.addEventListener('click', fn); return b;
+}
+function w1AcgMsg(text, isError) { const m = document.getElementById('w1-acg-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1AcgCard() {
+  let card = document.getElementById('w1-acg-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1AcgEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-acg-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1AcgHide() { const c = document.getElementById('w1-acg-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_ACG.shown = false; W1_ACG.plan = null; }
+function w1AcgWhen(v) { const d = new Date(v); return isNaN(d.getTime()) ? '' : d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+function w1AcgChange(side, cur) {
+  if (!side || typeof side !== 'object') return '';
+  const bits = [];
+  if (w1AcgStr(side.status)) bits.push(W1_ACG_TEXT.status + ': ' + side.status);
+  const b = w1AcgMoney(side.dailyBudget, cur); if (b) bits.push(W1_ACG_TEXT.budget + ': ' + b);
+  if (w1AcgStr(side.name)) bits.push(W1_ACG_TEXT.name + ': ' + side.name);
+  return bits.join('  |  ');
+}
+
+// The frame: title, intro, message line, the confirm panel (empty until something is prepared) and the history.
+function w1AcgRender(list) {
+  const card = w1AcgCard(); if (!card) return false;
+  W1_ACG.history = list;
+  const keepPlan = W1_ACG.plan;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1AcgEl('div', W1_ACG_TEXT.title, 'font-weight:600;'));
+  card.appendChild(w1AcgEl('div', W1_ACG_TEXT.intro, 'font-size:12.5px;color:var(--text-muted);margin:4px 0 6px;'));
+  const msg = w1AcgEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-acg-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const panel = w1AcgEl('div'); panel.id = 'w1-acg-panel'; card.appendChild(panel);
+  if (keepPlan) w1AcgPanel(panel, keepPlan);
+  const head = w1AcgEl('div', '', 'display:flex;align-items:center;justify-content:space-between;margin-top:10px;');
+  head.appendChild(w1AcgEl('div', W1_ACG_TEXT.history, 'font-weight:600;font-size:13.5px;'));
+  head.appendChild(w1AcgBtn(W1_ACG_TEXT.refresh, function () { w1AcgLoad(true); }));
+  card.appendChild(head);
+  if (!list.length) card.appendChild(w1AcgEl('div', W1_ACG_TEXT.none, 'font-size:12.5px;color:var(--text-muted);'));
+  list.forEach(function (h) {
+    if (!h || typeof h !== 'object') return;
+    const cur = w1AcgStr(h.currency);
+    const it = w1AcgEl('div', '', 'border-top:1px solid var(--border);padding:6px 0;font-size:13px;');
+    it.appendChild(w1AcgEl('div', (W1_ACG_TEXT.types[h.type] || w1AcgStr(h.type)) + ': ' + (w1AcgStr(h.targetName) || W1_ACG_TEXT.unknownWord), 'font-weight:600;'));
+    const when = w1AcgWhen(h.at); if (when) it.appendChild(w1AcgEl('div', when, 'font-size:12px;color:var(--text-muted);'));
+    const a = w1AcgChange(h.before, cur); const z = w1AcgChange(h.after, cur);
+    if (a) it.appendChild(w1AcgEl('div', W1_ACG_TEXT.before + ': ' + a, 'font-size:12.5px;color:var(--text-muted);'));
+    if (z) it.appendChild(w1AcgEl('div', W1_ACG_TEXT.after + ': ' + z, 'font-size:12.5px;color:var(--text-muted);'));
+    const mx = w1AcgMoney(h.maxDailyAmount, cur); if (mx) it.appendChild(w1AcgEl('div', W1_ACG_TEXT.maxLabel + ': ' + mx, 'font-size:12.5px;color:var(--text-muted);'));
+    const o = W1_ACG_TEXT.outcomes[h.outcome] || w1AcgStr(h.outcome);
+    it.appendChild(w1AcgEl('div', o + (h.undone === true ? ' | ' + W1_ACG_TEXT.undone : ''), 'font-size:12.5px;'));
+    if (h.canUndo === true && w1AcgStr(h.id)) it.appendChild(w1AcgBtn(W1_ACG_TEXT.undo, function () { w1AcgPrepare({ type: 'undo', historyId: h.id }); }));
+    card.appendChild(it);
+  });
+  W1_ACG.shown = true;
+  return true;
+}
+
+// The confirm screen: what exactly changes, the most it could add to the daily spending, the totals, then ONE Confirm tap.
+function w1AcgPanel(panel, plan) {
+  while (panel.firstChild) panel.removeChild(panel.firstChild);
+  const s = plan.summary && typeof plan.summary === 'object' ? plan.summary : {};
+  const cur = w1AcgStr(s.currency);
+  const box = w1AcgEl('div', '', 'border:1px solid var(--border);border-radius:10px;padding:10px;margin:6px 0;');
+  box.id = 'w1-acg-confirm';
+  box.appendChild(w1AcgEl('div', (W1_ACG_TEXT.types[s.type] || w1AcgStr(s.type)) + ': ' + (w1AcgStr(s.targetName) || W1_ACG_TEXT.unknownWord), 'font-weight:600;'));
+  const a = w1AcgChange(s.before, cur); const z = w1AcgChange(s.after, cur);
+  if (a) box.appendChild(w1AcgEl('div', W1_ACG_TEXT.before + ': ' + a, 'font-size:13px;'));
+  if (z) box.appendChild(w1AcgEl('div', W1_ACG_TEXT.after + ': ' + z, 'font-size:13px;'));
+  const mx = w1AcgMoney(s.maxDailyAmount, cur);
+  const ml = w1AcgEl('div', (mx === null ? W1_ACG_TEXT.maxLabel + ': ?' : W1_ACG_TEXT.maxLabel + ': ' + mx), 'font-size:14px;font-weight:600;margin-top:6px;'); ml.id = 'w1-acg-max'; box.appendChild(ml);
+  const tot = w1AcgMoney(s.totalDailyAfter, cur); if (tot) { const t = w1AcgEl('div', W1_ACG_TEXT.totalLabel + ': ' + tot, 'font-size:13px;'); t.id = 'w1-acg-total'; box.appendChild(t); }
+  const cap = w1AcgMoney(s.dailyCap, cur); if (cap) box.appendChild(w1AcgEl('div', W1_ACG_TEXT.capLabel + ': ' + cap, 'font-size:13px;'));
+  (Array.isArray(s.warnings) ? s.warnings : []).forEach(function (w) { if (w1AcgStr(w)) box.appendChild(w1AcgEl('div', w, 'font-size:12.5px;color:var(--danger);margin-top:4px;')); });
+  const exp = w1AcgWhen(plan.expiresAt); if (exp) box.appendChild(w1AcgEl('div', W1_ACG_TEXT.expires + exp, 'font-size:12px;color:var(--text-muted);margin-top:4px;'));
+  let ack = null;
+  if (s.irreversible === true) {
+    const lab = w1AcgEl('label', '', 'display:flex;align-items:center;gap:8px;font-size:13.5px;margin-top:8px;');
+    ack = document.createElement('input'); ack.type = 'checkbox'; ack.id = 'w1-acg-ack';
+    lab.appendChild(ack); lab.appendChild(document.createTextNode(W1_ACG_TEXT.ack)); box.appendChild(lab);
+  }
+  const row = w1AcgEl('div');
+  const go = w1AcgBtn(W1_ACG_TEXT.confirm, function () { w1AcgConfirm(go, ack); });
+  if (ack) { go.disabled = true; ack.addEventListener('change', function () { go.disabled = !ack.checked; }); }
+  row.appendChild(go);
+  row.appendChild(w1AcgBtn(W1_ACG_TEXT.cancel, function () { W1_ACG.plan = null; w1AcgMsg('', false); const p = document.getElementById('w1-acg-panel'); if (p) while (p.firstChild) p.removeChild(p.firstChild); }));
+  box.appendChild(row);
+  panel.appendChild(box);
+}
+
+async function w1AcgLoad(manual) {
+  if (W1_ACG.off || W1_ACG.busy || Date.now() < W1_ACG.pausedUntil) return;
+  W1_ACG.busy = true;
+  try {
+    const r = await w1AcgCall('history');
+    if (r.off) { W1_ACG.off = true; w1AcgHide(); return; }
+    if (r.nologin) { w1AcgHide(); return; }
+    if (r.ok !== true || !Array.isArray(r.history)) {
+      if (r.code === 'tooMany') W1_ACG.pausedUntil = Date.now() + 30000;
+      if (W1_ACG.shown) w1AcgMsg(w1AcgErrorText(r), true); else w1AcgHide();
+      return;
+    }
+    w1AcgRender(r.history);
+  } finally { W1_ACG.busy = false; }
+}
+
+// Prepare changes nothing: it only asks the door to describe the change. The answer opens the confirm screen.
+async function w1AcgPrepare(change) {
+  if (W1_ACG.busy || !W1_ACG.shown) return;
+  W1_ACG.busy = true; w1AcgMsg(W1_ACG_TEXT.working, false);
+  try {
+    const r = await w1AcgCall('prepare', { change: change });
+    if (r.nologin) { w1AcgMsg(w1AcgErrorText({ code: 'login' }), true); return; }
+    if (r.off) { W1_ACG.off = true; w1AcgHide(); return; }
+    if (r.ok !== true || typeof r.confirmToken !== 'string' || !r.confirmToken || !r.summary) {
+      if (r.code === 'tooMany') W1_ACG.pausedUntil = Date.now() + 30000;
+      w1AcgMsg(w1AcgErrorText(r.ok === true ? { code: 'failed' } : r), true); return;
+    }
+    W1_ACG.plan = { confirmToken: r.confirmToken, expiresAt: r.expiresAt, summary: r.summary };
+    w1AcgMsg('', false);
+    const p = document.getElementById('w1-acg-panel'); if (p) w1AcgPanel(p, W1_ACG.plan);
+  } finally { W1_ACG.busy = false; }
+}
+
+// ONE confirm. Whatever the answer, it is never sent again: the plan is dropped first, then the history is read again.
+async function w1AcgConfirm(btn, ack) {
+  if (W1_ACG.busy || !W1_ACG.plan) return;
+  const plan = W1_ACG.plan;
+  const irreversible = !!(plan.summary && plan.summary.irreversible === true);
+  if (irreversible && !(ack && ack.checked)) { w1AcgMsg(W1_ACG_TEXT.codes.needAcknowledge, true); return; }
+  W1_ACG.busy = true; if (btn) btn.disabled = true; w1AcgMsg(W1_ACG_TEXT.working, false);
+  W1_ACG.plan = null;
+  const extra = { confirmToken: plan.confirmToken };
+  if (irreversible) extra.acknowledgeIrreversible = true;
+  let text = ''; let bad = false;
+  try {
+    const r = await w1AcgCall('confirm', extra);
+    if (r.nologin) { text = w1AcgErrorText({ code: 'login' }); bad = true; }
+    else if (r.off) { W1_ACG.off = true; w1AcgHide(); return; }
+    else if (r.ok === true && r.status === 'done' && r.verified === true) text = W1_ACG_TEXT.doneMsg;
+    else if (r.ok === true) { text = W1_ACG_TEXT.codes[r.status] || W1_ACG_TEXT.codes.failed; bad = true; }
+    else { if (r.code === 'tooMany') W1_ACG.pausedUntil = Date.now() + 30000; text = w1AcgErrorText(r); bad = true; }
+  } finally { W1_ACG.busy = false; }
+  const p = document.getElementById('w1-acg-panel'); if (p) while (p.firstChild) p.removeChild(p.firstChild);
+  await w1AcgLoad(true);
+  w1AcgMsg(text, bad);
+}
+
+// The Ad results rows (when that screen is there) ask for the change buttons here. Pause or Resume by the row's status, budget only where it has one, Rename, Remove.
+window.w1ArRowExtra = function (item, row, action) {
+  try {
+    if (!W1_ACG.shown || !row || typeof row !== 'object' || !/^[0-9]{3,30}$/.test(String(row.id || ''))) return;
+    const id = String(row.id); const st = String(row.status || '').toUpperCase();
+    const bar = document.createElement('div');
+    const add = function (key, build) {
+      bar.appendChild(w1AcgBtn(W1_ACG_TEXT.rowActions[key], function () { const c = build(); if (c) w1AcgPrepare(c); }));
+    };
+    if (st === 'ACTIVE') add('pause', function () { return { type: 'pause', targetId: id }; });
+    if (st === 'PAUSED') add('resume', function () { return { type: 'resume', targetId: id }; });
+    if (row.dailyBudget !== null && row.dailyBudget !== undefined) add('set_budget', function () {
+      const v = window.prompt(W1_ACG_TEXT.askBudget, ''); const n = Number(String(v === null ? '' : v).replace(',', '.'));
+      return v !== null && isFinite(n) && n > 0 ? { type: 'set_budget', targetId: id, newBudget: n } : null;
+    });
+    add('rename', function () { const v = window.prompt(W1_ACG_TEXT.askName, ''); const t = v === null ? '' : String(v).trim(); return t ? { type: 'rename', targetId: id, newName: t } : null; });
+    add('remove', function () { return { type: 'remove', targetId: id }; });
+    item.appendChild(bar);
+  } catch (e) { /* no change buttons on this row */ }
+};
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_ACG.shown) w1AcgLoad(false); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-ads-changes-screen:js:end -->
 </body>
 </html>
