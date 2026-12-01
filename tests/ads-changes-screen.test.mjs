@@ -267,11 +267,72 @@ test('the daily limit: a number first, then prepare set_cap and the same confirm
   await page.waitForSelector('#w1-acg-confirm');
   assert.deepEqual(acts(calls, 'prepare'), [{ token: 'login-jwt', action: 'prepare', change: { type: 'set_cap', newCap: 100.5 } }]);
   assert.match(await text(page), /Set your daily spending limit/);
-  for (const code of ['unknownCurrency', 'capCurrency', 'capNotSaved']) {
+  for (const code of ['capCurrency', 'capNotSaved']) {
     const { page: p } = await openApp(FLOW({ prepare: { json: { ok: false, code, message: 'door words' } } }), []);
     await load(p); await prep(p, { type: 'set_budget', targetId: '111', newBudget: 5 });
     await p.waitForFunction(() => /\S/.test(document.getElementById('w1-acg-msg').textContent) && !/Working/.test(document.getElementById('w1-acg-msg').textContent));
     const m = await msg(p);
     assert.doesNotMatch(m, /door words/); assert.doesNotMatch(m, /Something went wrong/);
   }
+});
+
+// ---- unsupported currency: a visible notice, amount controls off, the others keep working (fake answers: F2's final reason code and fields are not reported yet) ----
+const NOTICE = 'Your ad account currency is not in the list Facebook gives us, so amounts cannot be changed here.';
+const notice = (page) => page.$eval('#w1-acg-notice', (e) => e.textContent).catch(() => null);
+
+test('a refused amount action shows the door\'s plain-words message in a visible notice (not a small line) for set budget, resume, launch and set limit', { skip }, async () => {
+  for (const change of [{ type: 'set_budget', targetId: '111', newBudget: 5 }, { type: 'resume', targetId: '111' }, { type: 'launch_campaign', name: 'N', objective: 'X', dailyBudget: 5 }, { type: 'set_cap', newCap: 50 }]) {
+    const calls = [];
+    const { page } = await openApp(FLOW({ prepare: { json: { ok: false, code: 'unknownCurrency', message: NOTICE } } }), calls);
+    await load(page);
+    assert.equal(await notice(page), null);
+    await prep(page, change);
+    await page.waitForSelector('#w1-acg-notice');
+    const n = await notice(page);
+    assert.match(n, /Amounts cannot be changed for this ad account/); assert.ok(n.includes(NOTICE));
+    assert.equal(await page.$eval('#w1-acg-notice', (e) => e.getAttribute('role')), 'alert');
+    assert.equal(await msg(page), '');
+    assert.equal(await page.$$eval('#w1-acg-confirm', (l) => l.length), 0);
+    assert.equal(acts(calls, 'confirm').length, 0);
+  }
+});
+
+test('a confirm refused for the currency shows the same notice and is not resent', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ confirm: { json: { ok: false, code: 'unknownCurrency', message: NOTICE } } }), calls);
+  await load(page); await prep(page, { type: 'resume', targetId: '111' }); await page.waitForSelector('#w1-acg-confirm');
+  await tap(page, '[data-w1-acg="Confirm"]');
+  await page.waitForSelector('#w1-acg-notice');
+  assert.ok((await notice(page)).includes(NOTICE));
+  assert.equal(acts(calls, 'confirm').length, 1);
+});
+
+test('when the account currency is known to be unsupported the notice is there before anything is typed: the limit box and the budget and resume buttons are off, pause, rename and remove still work', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ history: { json: { ...HIST, currencySupported: false, currencyNotice: NOTICE } } }), calls);
+  await load(page);
+  assert.ok((await notice(page)).includes(NOTICE));
+  assert.equal(await page.$eval('#w1-acg-cap', (e) => e.disabled), true);
+  assert.equal(await page.$eval('[data-w1-acg="Continue"]', (e) => e.disabled), true);
+  const rows = await page.evaluate(() => {
+    const out = {};
+    for (const [st, key] of [['ACTIVE', 'a'], ['PAUSED', 'p']]) { const d = document.createElement('div'); w1ArRowExtra(d, { id: '123', status: st, dailyBudget: 10 }, 'campaigns'); out[key] = [...d.querySelectorAll('button')].map((b) => b.textContent + ':' + b.disabled); }
+    return out;
+  });
+  assert.deepEqual(rows.a, ['Pause:false', 'Change budget:true', 'Rename:false', 'Remove:false']);
+  assert.deepEqual(rows.p, ['Resume:true', 'Change budget:true', 'Rename:false', 'Remove:false']);
+  await prep(page, { type: 'pause', targetId: '111' });
+  await page.waitForSelector('#w1-acg-confirm');
+  assert.equal(acts(calls, 'prepare').length, 1);
+});
+
+test('with a supported currency there is no notice and the controls are on; the default words are used when the door sends none', { skip }, async () => {
+  const { page } = await openApp(FLOW(), []);
+  await load(page);
+  assert.equal(await notice(page), null);
+  assert.equal(await page.$eval('#w1-acg-cap', (e) => e.disabled), false);
+  const { page: p2 } = await openApp(FLOW({ prepare: { json: { ok: false, code: 'unknownCurrency' } } }), []);
+  await load(p2); await prep(p2, { type: 'set_budget', targetId: '111', newBudget: 5 }); await p2.waitForSelector('#w1-acg-notice');
+  assert.match(await notice(p2), /currency Facebook does not list/);
+  assert.equal(await p2.$eval('#w1-acg-cap', (e) => e.disabled), true);
 });
