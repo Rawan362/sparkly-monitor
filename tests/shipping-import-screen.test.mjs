@@ -45,13 +45,14 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 const FID = '33333333-3333-4333-8333-333333333333';
 const PRE = { ok: true, rows: 3, headers: ['Waybill', 'State', 'Town'], pastedList: false, columns: { trackingNumber: 'Waybill', rawStatus: 'State', location: 'Town' }, columnsMissing: [], statuses: { counts: { 'In <b>transit</b>': 2, Done: 1 }, entries: [{ status: 'in_transit', values: ['In <b>transit</b>'] }], unmapped: ['Done'] } };
-const CHECK = { ok: true, stats: { rows: 3, parcels: 3, skipped: 0 }, columns: { trackingNumber: 'Waybill', rawStatus: 'State', location: 'Town' }, statusWords: { 'In <b>transit</b>': 'in_transit', Done: 'delivered' }, unknownStatusTexts: [], sample: [], confirmToken: 'imp-tok', expiresAt: '2030-01-01T00:00:00Z' };
+const CHECK = { ok: true, stats: { rows: 3, imported: 3, skippedNoTracking: 0, duplicates: 1, unknownStatus: 0, badMoney: 0, badCurrency: 0, badDate: 0, unclearCollected: 0 }, columns: { trackingNumber: 'Waybill', rawStatus: 'State', location: 'Town' }, statusWords: { 'In <b>transit</b>': 'in_transit', Done: 'delivered' }, unknownStatusTexts: [], sample: [], confirmToken: 'imp-tok', expiresAt: '2030-01-01T00:00:00Z' };
 const FLOW = (over) => (b, url) => {
   const key = url.endsWith('shipping-reads') ? 'reads' : b.action;
   if (over && over[key]) return over[key];
   return { json: ({
     reads: { ok: true, connections: [{ id: FID, label: 'Old sheet', route: 'file', state: 'connected' }, { id: 'x', label: 'API one', route: 'api', state: 'connected' }] },
-    preview: b.connection_id === 'probe' ? { ok: false, error: 'not_found', message: 'x' } : PRE,
+    status: { ok: true, ready: true },
+    preview: PRE,
     start: { ok: true, connection: { id: 'cc', label: b.label, state: 'draft' } },
     check: CHECK,
     commit: { ok: true, state: 'connected', version: 1, stats: {}, saved: { saved: 3, failed: 0, linkedToOrder: 1 }, unknownStatusTexts: [] },
@@ -110,13 +111,14 @@ test('ASCII, no storage use, no seller id in the block', () => {
   assert.ok(!/localStorage|sessionStorage|indexedDB|innerHTML/.test(block.replace(/\/\/.*$/gm, '')));
 });
 
-test('hidden before the probe; the probe is a preview of a connection that does not exist; the card then shows start and earlier file imports only', { skip }, async () => {
+test('hidden before the probe; the probe is the read-only status action of the door; the card then shows start and earlier file imports only', { skip }, async () => {
   const calls = [];
   const { page, errors } = await openApp(FLOW(), calls);
   assert.equal(await visible(page), false);
   await load(page);
   assert.equal(await visible(page), true);
-  assert.deepEqual(sent(calls, 'preview'), [{ token: 'login-jwt', action: 'preview', connection_id: 'probe', text: ' ' }]);
+  assert.deepEqual(sent(calls, 'status'), [{ token: 'login-jwt', action: 'status' }]);
+  assert.equal(sent(calls, 'preview').length, 0);
   const t = await text(page);
   assert.match(t, /Old sheet/); assert.doesNotMatch(t, /API one/);
   assert.deepEqual(errors, []);
@@ -142,7 +144,7 @@ test('the whole path: start, file chosen, columns and words shown (proposals edi
   await tap(page, '[data-w1-si="Check and show the counts"]');
   await waitText(page, /The counts for this file/);
   assert.deepEqual(sent(calls, 'check'), [{ token: 'login-jwt', action: 'check', connection_id: 'cc', text: CSV, columns: { trackingNumber: 'Waybill', rawStatus: 'State', location: 'Town' }, status_words: { 'In <b>transit</b>': 'in_transit', Done: 'delivered' } }]);
-  assert.match(await text(page), /Parcels: 3/);
+  assert.match(await text(page), /Parcels to save: 3/); assert.match(await text(page), /Repeated tracking numbers: 1/);
   assert.equal(sent(calls, 'commit').length, 0);
   assert.equal(await page.$eval('[data-w1-si="Save the parcels"]', (e) => e.disabled), true);
   await page.evaluate(() => { const c = document.getElementById('w1-si-ok'); c.checked = true; c.dispatchEvent(new Event('change')); });
@@ -155,8 +157,7 @@ test('a pasted list of tracking numbers has no columns to choose and no status w
   const calls = [];
   const pre = { ok: true, rows: 2, headers: ['tracking'], pastedList: true, columns: {}, columnsMissing: [], statuses: null };
   const { page } = await openApp(FLOW({ preview: { json: pre } }), calls);
-  // the probe also gets the pasted answer here, which only means "door on"
-  await load(page);
+    await load(page);
   await fill(page, 'w1-si-label', 'List'); await tap(page, '[data-w1-si="Start"]'); await page.waitForSelector('#w1-si-paste');
   await fill(page, 'w1-si-paste', 'T1\nT2');
   await tap(page, '[data-w1-si="Read the file"]');
@@ -177,7 +178,7 @@ test('the tracking column is required before check; a file over 2 MB or an empty
   await page.setInputFiles('#w1-si-file', { name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.alloc(2 * 1024 * 1024 + 10, 'a') });
   await tap(page, '[data-w1-si="Read the file"]');
   await page.waitForFunction(() => /too big/.test(document.getElementById('w1-si-msg').textContent));
-  assert.equal(sent(calls, 'preview').length, 1);
+  assert.equal(sent(calls, 'preview').length, 0);
   await page.setInputFiles('#w1-si-file', { name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
   await tap(page, '[data-w1-si="Read the file"]');
   await waitText(page, /Which column is which/);
@@ -219,7 +220,7 @@ test('a newer file for an earlier spreadsheet connection: reimport once, counts 
 });
 
 test('door off (503, 404, 502, not_available, not_ready, refused connection), no login, login refusals: hidden; no seller id in any body', { skip }, async () => {
-  for (const a of [{ status: 503, json: { code: 'not_ready' } }, { status: 404 }, { status: 502 }, { json: { ok: false, error: 'not_available' } }, { abort: true }, { json: { ok: false, error: 'not_logged_in' } }, { json: { ok: false, error: 'no_seller' } }]) {
+  for (const a of [{ status: 503, json: { code: 'not_ready' } }, { status: 404 }, { status: 502 }, { json: { ok: false, error: 'not_available' } }, { abort: true }, { json: { ok: false, error: 'not_logged_in' } }, { json: { ok: false, error: 'no_seller' } }, { json: { ok: true } }, { json: { ok: false, error: 'bad_action' } }]) {
     const calls = [];
     const { page, errors } = await openApp(() => a, calls);
     await load(page); await load(page);

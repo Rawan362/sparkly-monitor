@@ -23252,8 +23252,8 @@ window.forwardMessageTo = async function(phone) {
 // carrier status word means (and can change both), sees the counts, and only then saves. It talks only to the Shipping Import door (POST /webhook/shipping-import,
 // backend PR 388; the seller always comes from the login, no seller id is sent) and, to list earlier spreadsheet imports, the Shipping Reads door. Nothing is
 // saved before the seller's own tap on the last step. Every write (start, commit, reimport) is sent once and never again; preview and check save nothing and are
-// reads. The file text is kept in memory for the current import only. The card is created and shown only after the import door has answered a harmless
-// probe (a preview of a connection that does not exist: the door is on when it answers "not found"), so while the door is off (503/404/502, not_available, not_ready,
+// reads. The file text is kept in memory for the current import only. The card is created and shown only after the import door has answered its read-only
+// `status` action with ready, so while the door is off (503/404/502, not_available, not_ready,
 // refused connection, no login, any odd answer) nothing appears and nothing is changed. No table, no older path.
 const W1_SI_URL = 'https://sparklly.site/webhook/shipping-import';
 const W1_SI_READS_URL = 'https://sparklly.site/webhook/shipping-reads';
@@ -23268,7 +23268,7 @@ const W1_SI_TEXT = {
   statuses: 'What does each carrier status mean?', leaveUnknown: 'Leave unexplained', rowsFor: 'rows', check: 'Check and show the counts', checked: 'The counts for this file:',
   unknownTitle: 'Statuses still not explained (parcels stay "Not explained yet" until you explain them):', confirmBox: 'I checked these counts and want to save the parcels.',
   save: 'Save the parcels', saved: 'Saved.', savedCounts: 'Parcels saved', failedCounts: 'Parcels that could not be saved', again: 'Import another file', back: 'Back', working: 'Working...',
-  statLabels: { rows: 'Rows', parcels: 'Parcels', skipped: 'Skipped', duplicates: 'Repeated tracking numbers', invalid: 'Rows with a problem', unknown: 'Not explained yet' },
+  statLabels: { rows: 'Rows', imported: 'Parcels to save', skippedNoTracking: 'Skipped (no tracking number)', duplicates: 'Repeated tracking numbers', unknownStatus: 'Status not explained yet', badMoney: 'Rows with unclear money', badCurrency: 'Rows with money but no currency', badDate: 'Rows with an unclear date', unclearCollected: 'Rows with an unclear collected (yes or no)' },
   tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at your parcels before you try again.',
   codes: {
     not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', lookup_failed: 'This account could not be checked. Please sign out and sign in again.',
@@ -23505,17 +23505,16 @@ function w1SiCommit(box) {
   });
 }
 
-// The probe: a preview of a connection that does not exist. It saves nothing; "not found" (or any answer except off or a login refusal) means the door is on.
+// The probe: the door's own read-only `status` action (no connection id): it checks the login and the seller and reads and writes nothing. Only "ready" shows the card.
 async function w1SiLoad() {
   if (W1_SI.off || W1_SI.busy || Date.now() < W1_SI.pausedUntil) return;
   W1_SI.busy = true;
   try {
-    const p = await w1SiPost(W1_SI_URL, { action: 'preview', connection_id: 'probe', text: ' ' });
+    const p = await w1SiPost(W1_SI_URL, { action: 'status' });
     if (p.off) { W1_SI.off = true; w1SiHide(); return; }
     if (p.nologin) { w1SiHide(); return; }
     if (p.code === 'tooMany') { W1_SI.pausedUntil = Date.now() + 30000; if (!W1_SI.shown) w1SiHide(); return; }
-    const on = p.ok === true || ['not_found', 'bad_input', 'empty', 'bad_state', 'route_mismatch'].indexOf(p.code) >= 0;
-    if (!on) { if (!W1_SI.shown) w1SiHide(); return; }
+    if (!(p.ok === true && p.ready === true)) { if (!W1_SI.shown) w1SiHide(); return; }
     const c = await w1SiPost(W1_SI_READS_URL, { action: 'connections' });
     W1_SI.files = c.ok === true && Array.isArray(c.connections) ? c.connections.filter(function (x) { return x && typeof x === 'object' && x.route === 'file' && x.state === 'connected' && typeof x.id === 'string'; }) : [];
     w1SiReset(); w1SiShow();
