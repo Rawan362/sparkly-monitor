@@ -111,7 +111,7 @@ const waitText = (page, re) => page.waitForFunction((s) => new RegExp(s).test(do
 async function toHosts(page) {
   await fill(page, 'w1-sc-label', 'New carrier');
   await tap(page, '[data-w1-sc="Start"]');
-  await page.waitForSelector('#w1-sc-doc');
+  await page.waitForSelector('#w1-sc-doc', { state: 'attached' });
   await fill(page, 'w1-sc-doc', 'API text here');
   await tap(page, '[data-w1-sc="Read the instructions"]');
   await waitText(page, /check the addresses/);
@@ -194,20 +194,20 @@ test('reading the instructions: not available yet; questions; an address the doc
   let calls = [];
   let t = await openApp(FLOW({ draft: { json: { ok: false, error: 'drafter_missing', message: 'x' } } }), calls);
   await load(t.page);
-  await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc');
+  await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc', { state: 'attached' });
   await fill(t.page, 'w1-sc-doc', 'doc'); await tap(t.page, '[data-w1-sc="Read the instructions"]');
   await t.page.waitForFunction(() => /not available yet/.test(document.getElementById('w1-sc-msg').textContent));
   assert.equal(acts(calls, 'draft').length, 1);
   calls = [];
   t = await openApp(FLOW({ draft: { json: { ok: true, needsMore: true, questions: ['What is the base address?'] } } }), calls);
   await load(t.page);
-  await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc');
+  await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc', { state: 'attached' });
   await fill(t.page, 'w1-sc-doc', 'doc'); await tap(t.page, '[data-w1-sc="Read the instructions"]');
   await waitText(t.page, /What is the base address/);
   calls = [];
   t = await openApp(FLOW({ draft: { json: { ok: true, hostsToConfirm: ['evil.test'], pendingConfig: { route: 'api' }, questions: [] } } }), calls);
   await load(t.page);
-  await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc');
+  await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc', { state: 'attached' });
   await fill(t.page, 'w1-sc-doc', 'doc'); await tap(t.page, '[data-w1-sc="Read the instructions"]');
   await waitText(t.page, /evil\.test/);
   assert.equal(acts(calls, 'saveDraft').length, 0);
@@ -280,7 +280,7 @@ test('a ready-made setup: checked as text first, then saveDraft once with the co
   const calls = [];
   const { page } = await openApp(FLOW(), calls);
   await load(page);
-  await fill(page, 'w1-sc-label', 'New carrier'); await tap(page, '[data-w1-sc="Start"]'); await page.waitForSelector('#w1-sc-ready');
+  await fill(page, 'w1-sc-label', 'New carrier'); await tap(page, '[data-w1-sc="Start"]'); await page.waitForSelector('#w1-sc-ready', { state: 'attached' });
   await fill(page, 'w1-sc-ready', 'not json');
   await tap(page, '[data-w1-sc="Use this setup"]');
   assert.match(await msg(page), /not valid setup text/);
@@ -304,11 +304,91 @@ test('a refused setup shows the door\'s problem paths as plain text; a refusal, 
     const calls = [];
     const { page } = await openApp(FLOW({ saveDraft: door }), calls);
     await load(page);
-    await fill(page, 'w1-sc-label', 'N'); await tap(page, '[data-w1-sc="Start"]'); await page.waitForSelector('#w1-sc-ready');
+    await fill(page, 'w1-sc-label', 'N'); await tap(page, '[data-w1-sc="Start"]'); await page.waitForSelector('#w1-sc-ready', { state: 'attached' });
     await fill(page, 'w1-sc-ready', '{"route":"api"}');
     await tap(page, '[data-w1-sc="Use this setup"]');
     await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-msg').textContent), re.source);
     assert.equal(acts(calls, 'saveDraft').length, 1);
     assert.doesNotMatch(await msg(page), /door words/);
+  }
+});
+
+// ---- the chat (fake replies: the real conversation action is not final) ----
+const sentChat = (calls) => calls.filter((c) => c.action === 'converse');
+async function toChat(page) {
+  await fill(page, 'w1-sc-label', 'Chat carrier');
+  await tap(page, '[data-w1-sc="Start"]');
+  await page.waitForSelector('#w1-sc-chat-input');
+}
+const say = async (page, text) => { await fill(page, 'w1-sc-chat-input', text); await tap(page, '[data-w1-sc="Send"]'); };
+const log = (page) => page.$eval('#w1-sc-chatlog', (e) => e.textContent);
+
+test('chat: the first message is the document; one short question at a time; a plain summary needs one tap; keys never go through the chat', { skip }, async () => {
+  const calls = [];
+  const replies = [
+    { json: { ok: true, reply: { text: 'Thank you. I read it.', question: 'What is the name of the shipping company?' } } },
+    { json: { ok: true, reply: { text: 'Got it.' }, summary: ['Name: Fast Ship', 'Looks up parcels by tracking number'], confirmToken: 'sum-tok' } },
+    { json: { ok: true, hostReview: HR, missing: ['apiKey'], state: 'needs_info', reply: { text: 'Now check the addresses.' } } }
+  ];
+  const { page, errors } = await openApp(FLOW({ converse: null }), calls);
+  const t = await openApp((b) => (b.action === 'converse' ? replies.shift() : FLOW()(b)), calls);
+  await load(t.page); await toChat(t.page);
+  assert.equal(await t.page.$eval('#w1-sc-chat-input', (e) => e.type || e.tagName.toLowerCase()), 'textarea');
+  assert.match(await text(t.page), /Do not type keys or passwords here/);
+  await say(t.page, 'Our API: GET /track?no={tracking}');
+  await t.page.waitForFunction(() => /What is the name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.deepEqual(sentChat(calls)[0], { token: 'login-jwt', action: 'converse', connectionId: 'cc', message: 'Our API: GET /track?no={tracking}', document: { kind: 'text', text: 'Our API: GET /track?no={tracking}' }, sellerLanguage: sentChat(calls)[0].sellerLanguage });
+  await say(t.page, 'Fast Ship');
+  await t.page.waitForFunction(() => /Please check this/.test(document.getElementById('w1-sc-summary').textContent));
+  const second = sentChat(calls)[1];
+  assert.equal('document' in second, false); assert.equal(second.message, 'Fast Ship');
+  assert.match(await text(t.page), /Name: Fast Ship/);
+  assert.equal(sentChat(calls).length, 2);
+  await tap(t.page, '[data-w1-sc="Yes, that is right"]');
+  await waitText(t.page, /check the addresses/);
+  assert.deepEqual(sentChat(calls)[2], { token: 'login-jwt', action: 'converse', connectionId: 'cc', confirm: true, confirmToken: 'sum-tok' });
+  await tap(t.page, '[data-w1-sc="These addresses are right"]');
+  await t.page.waitForSelector('#w1-sc-key-0');
+  assert.equal(await t.page.$eval('#w1-sc-key-0', (e) => e.type), 'password');
+  assert.equal(await t.page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('Fast Ship')), false);
+  assert.deepEqual(errors, []);
+});
+
+test('chat: a link is sent as a link; bubbles are plain text; nothing is sent twice', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp((b) => (b.action === 'converse' ? { json: { ok: true, reply: { text: 'Hello <b>there</b>' } } } : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await page.evaluate(() => { document.getElementById('w1-sc-chat-input').value = 'https://docs.carrier.test/api'; const b = document.querySelector('[data-w1-sc="Send"]'); b.click(); b.click(); });
+  await page.waitForFunction(() => /Hello/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.equal(sentChat(calls).length, 1);
+  assert.deepEqual(sentChat(calls)[0].document, { kind: 'link', url: 'https://docs.carrier.test/api' });
+  assert.equal(await page.$$eval('#w1-sc-chatlog b', (l) => l.length), 0);
+  assert.match(await log(page), /Hello <b>there<\/b>/);
+});
+
+test('chat: when the door does not know the conversation yet the chat says so, stops, and the plain boxes and the ready-made setup still work', { skip }, async () => {
+  for (const door of [{ json: { ok: false, error: 'bad_action', message: 'x' } }, { json: { ok: false, error: 'drafter_missing' } }]) {
+    const calls = [];
+    const { page } = await openApp(FLOW({ converse: door }), calls);
+    await load(page); await toChat(page);
+    await say(page, 'hello');
+    await page.waitForFunction(() => /chat helper is not available yet/.test(document.getElementById('w1-sc-chatlog').textContent));
+    assert.equal(await page.$eval('[data-w1-sc="Send"]', (e) => e.disabled), true);
+    await fill(page, 'w1-sc-ready', '{"route":"api"}');
+    await tap(page, '[data-w1-sc="Use this setup"]');
+    await waitText(page, /check the addresses/);
+    assert.equal(acts(calls, 'saveDraft').length, 1);
+    assert.equal(sentChat(calls).length, 1);
+  }
+});
+
+test('chat: 429, a refusal and a lost connection are shown in plain words and the message is never resent', { skip }, async () => {
+  for (const [door, re] of [[{ status: 429 }, /Too many tries/], [{ abort: true }, /No answer\. Nothing was resent/], [{ json: { ok: false, error: 'unconfirmed' } }, /No answer in time/]]) {
+    const calls = [];
+    const { page } = await openApp(FLOW({ converse: door }), calls);
+    await load(page); await toChat(page);
+    await say(page, 'hi');
+    await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-chatlog').textContent), re.source);
+    assert.equal(sentChat(calls).length, 1);
   }
 });

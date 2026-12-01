@@ -23265,6 +23265,9 @@ const W1_SC_TEXT = {
   newTitle: 'Connect a new shipping company', label: 'Name', route: 'Connected by', start: 'Start', continue: 'Continue', stop: 'Stop', stopAsk: 'Stop this connection? Parcels will no longer be followed.',
   docTitle: 'Step 1: the shipping company\'s instructions', docHelp: 'Paste the text of its API instructions, or a link to them.', docText: 'Paste the instructions', docLink: 'Or a link (https)', docRead: 'Read the instructions',
   drafterMissing: 'Reading the instructions automatically is not available yet. Nothing was changed.',
+  chatTitle: 'Tell us about the shipping company', chatHelp: 'Send its instructions (paste the text or a link). We will ask one short question at a time.', chatNoKeys: 'Do not type keys or passwords here. They go in the separate key boxes later.',
+  chatPlaceholder: 'Type here', chatSend: 'Send', chatYou: 'You', chatUs: 'Sparkly', chatWorking: 'Thinking...', chatSummary: 'Please check this:', chatYes: 'Yes, that is right', chatNotYet: 'Not right? Type what to change above.',
+  chatUnavailable: 'The chat helper is not available yet. You can paste a ready-made setup below, or the instructions in the plain box.', chatFallback: 'Other ways: paste the instructions in a plain box or a ready-made setup',
   readyTitle: 'Or paste a ready-made setup', readyHelp: 'If you already have the setup text for this shipping company, paste it here.', readyBox: 'Setup text', readyUse: 'Use this setup', readyBad: 'That is not valid setup text. Nothing was sent.', readyBig: 'That setup text is too long. Nothing was sent.', problems: 'Problems found:',
   questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
   hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
@@ -23287,7 +23290,7 @@ const W1_SC_TEXT = {
     unconfirmed: 'No answer in time. Look at the connection before you try again.', failed: 'Something went wrong. Nothing was changed.'
   }
 };
-const W1_SC = { off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '' };
+const W1_SC = { off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null };
 
 async function w1ScCall(action, extra) {
   let token = null;
@@ -23331,7 +23334,7 @@ function w1ScCard() {
   return card;
 }
 function w1ScHide() { const c = document.getElementById('w1-sc-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SC.shown = false; w1ScForget(); }
-function w1ScForget() { W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; }
+function w1ScForget() { W1_SC.chat = null; W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; }
 function w1ScInput(parent, id, label, opts) {
   parent.appendChild(w1ScEl('div', label, 'font-size:12.5px;margin-top:8px;'));
   const n = document.createElement(opts && opts.area ? 'textarea' : 'input'); n.id = id; if (!(opts && opts.area)) n.type = (opts && opts.type) || 'text'; if (opts && opts.rows) n.rows = opts.rows;
@@ -23398,7 +23401,98 @@ function w1ScShow() {
   w1ScRenderTest(body);
 }
 
+// ---- The chat. One conversation per connection, kept in memory only. The seller's words are sent as plain text; keys and passwords never go through it (they have their
+// own secure boxes in the next steps). The door's conversation action is not final: the action name and the reply shape below are what the screen expects until F3a
+// reports the real ones, and tests use fake replies. A door that does not know the action answers bad_action and the chat says it is not available yet.
+const W1_SC_CONVERSE = 'converse';
+function w1ScChatState() { if (!W1_SC.chat) W1_SC.chat = { log: [], sent: 0, summary: null, token: null, unavailable: false }; return W1_SC.chat; }
+function w1ScChatPush(who, text) { const c = w1ScChatState(); if (text) c.log.push({ who: who, text: String(text).slice(0, 4000) }); }
+function w1ScChatDraw() {
+  const log = document.getElementById('w1-sc-chatlog'); if (!log) return;
+  while (log.firstChild) log.removeChild(log.firstChild);
+  const c = w1ScChatState();
+  c.log.forEach(function (m) {
+    const mine = m.who === 'you';
+    const b = w1ScEl('div', '', 'max-width:90%;margin:4px 0;padding:6px 10px;border-radius:12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word;' + (mine ? 'margin-left:auto;background:var(--border);' : 'border:1px solid var(--border);'));
+    b.appendChild(w1ScEl('div', mine ? W1_SC_TEXT.chatYou : W1_SC_TEXT.chatUs, 'font-size:11px;color:var(--text-muted);'));
+    b.appendChild(w1ScEl('div', m.text));
+    log.appendChild(b);
+  });
+  const sm = document.getElementById('w1-sc-summary');
+  if (sm) { while (sm.firstChild) sm.removeChild(sm.firstChild); if (c.summary) {
+    sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatSummary, 'font-weight:600;font-size:13px;'));
+    c.summary.forEach(function (l) { sm.appendChild(w1ScEl('div', l, 'font-size:13px;')); });
+    sm.appendChild(w1ScBtn(W1_SC_TEXT.chatYes, w1ScChatConfirm));
+    sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatNotYet, 'font-size:12px;color:var(--text-muted);'));
+  } }
+  const send = document.querySelector('[data-w1-sc="Send"]'); if (send) send.disabled = c.unavailable;
+  log.scrollTop = log.scrollHeight;
+}
+function w1ScRenderChat(body) {
+  const c = w1ScChatState();
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatNoKeys, 'font-size:12.5px;color:var(--danger);'));
+  const log = w1ScEl('div', '', 'border:1px solid var(--border);border-radius:10px;padding:6px;margin-top:6px;max-height:260px;overflow:auto;min-height:40px;');
+  log.id = 'w1-sc-chatlog'; log.setAttribute('role', 'log'); log.setAttribute('aria-live', 'polite'); body.appendChild(log);
+  const sm = w1ScEl('div', '', 'margin-top:6px;'); sm.id = 'w1-sc-summary'; body.appendChild(sm);
+  const inp = w1ScInput(body, 'w1-sc-chat-input', '', { area: true, rows: 3 }); inp.placeholder = W1_SC_TEXT.chatPlaceholder; inp.maxLength = 20000;
+  body.appendChild(w1ScBtn(W1_SC_TEXT.chatSend, w1ScChatSend));
+  w1ScChatDraw();
+}
+// What the door sends back (expected shape): { ok:true, reply:{ text, question? } | text, summary?:[text]|text, confirmToken?, hostReview?, missing?, state? }.
+function w1ScChatHandle(r) {
+  const c = w1ScChatState();
+  const rep = r.reply && typeof r.reply === 'object' ? r.reply : { text: typeof r.reply === 'string' ? r.reply : '' };
+  if (w1ScStr(rep.text)) w1ScChatPush('us', rep.text);
+  if (w1ScStr(rep.question)) w1ScChatPush('us', rep.question);
+  const sum = Array.isArray(r.summary) ? r.summary.filter(function (x) { return w1ScStr(x); }) : (w1ScStr(r.summary) ? [r.summary] : []);
+  c.summary = sum.length && typeof r.confirmToken === 'string' && r.confirmToken ? sum : null;
+  c.token = c.summary ? r.confirmToken : null;
+  if (r.hostReview && typeof r.hostReview === 'object') { w1ScAfterDraft(r); return; }
+  w1ScChatDraw();
+}
+function w1ScChatFail(r) {
+  const c = w1ScChatState();
+  if (r.code === 'bad_action' || r.code === 'drafter_missing' || r.code === 'not_supported' || r.code === 'spend_not_approved') { c.unavailable = true; w1ScChatPush('us', W1_SC_TEXT.chatUnavailable); }
+  else w1ScChatPush('us', w1ScErrorText(r));
+  w1ScChatDraw();
+}
+async function w1ScChatCall(extra) {
+  if (W1_SC.busy || !W1_SC.cur) return;
+  W1_SC.busy = true; w1ScMsg(W1_SC_TEXT.chatWorking, false);
+  let good = null; let failed = null;
+  try {
+    const r = await w1ScCall(W1_SC_CONVERSE, Object.assign({ connectionId: W1_SC.cur.id }, extra));
+    if (r.nologin) { w1ScMsg(W1_SC_TEXT.codes.not_logged_in, true); return; }
+    if (r.off) { W1_SC.off = true; w1ScHide(); return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; failed = r; return; }
+    w1ScMsg('', false); good = r;
+  } finally { W1_SC.busy = false; if (failed) { w1ScMsg('', false); w1ScChatFail(failed); } if (good) w1ScChatHandle(good); }
+}
+function w1ScChatSend() {
+  const inp = document.getElementById('w1-sc-chat-input'); const c = w1ScChatState();
+  if (!inp || c.unavailable || W1_SC.busy) return;
+  const text = String(inp.value || '').trim(); if (!text) return;
+  inp.value = '';
+  w1ScChatPush('you', text); w1ScChatDraw();
+  const extra = { message: text };
+  if (c.sent === 0) extra.document = /^https:\/\/\S+$/.test(text) ? { kind: 'link', url: text } : { kind: 'text', text: text };
+  extra.sellerLanguage = String((navigator && navigator.language) || '').slice(0, 12);
+  c.sent++; c.summary = null; c.token = null;
+  w1ScChatCall(extra);
+}
+function w1ScChatConfirm() {
+  const c = w1ScChatState(); if (!c.token) return;
+  const token = c.token; c.token = null; c.summary = null; w1ScChatDraw();
+  w1ScChatCall({ confirm: true, confirmToken: token });
+}
+
 function w1ScRenderDocument(body) {
+  w1ScRenderChat(body);
+  const fold = document.createElement('details'); fold.id = 'w1-sc-fold'; fold.style.cssText = 'margin-top:12px;';
+  fold.appendChild(w1ScEl('summary', W1_SC_TEXT.chatFallback, 'font-size:13px;cursor:pointer;'));
+  body = fold.appendChild(w1ScEl('div'));
   body.appendChild(w1ScEl('div', W1_SC_TEXT.docTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
   body.appendChild(w1ScEl('div', W1_SC_TEXT.docHelp, 'font-size:12.5px;color:var(--text-muted);'));
   w1ScInput(body, 'w1-sc-doc', W1_SC_TEXT.docText, { area: true, rows: 6 });
@@ -23413,6 +23507,7 @@ function w1ScRenderDocument(body) {
   body.appendChild(w1ScEl('div', W1_SC_TEXT.readyHelp, 'font-size:12.5px;color:var(--text-muted);'));
   w1ScInput(body, 'w1-sc-ready', W1_SC_TEXT.readyBox, { area: true, rows: 6 });
   body.appendChild(w1ScBtn(W1_SC_TEXT.readyUse, w1ScReady));
+  const host = document.getElementById('w1-sc-body'); if (host) host.appendChild(fold);
 }
 
 function w1ScRenderHosts(body, hr) {
