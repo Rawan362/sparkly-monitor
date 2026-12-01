@@ -192,3 +192,17 @@ test('429 pauses the screen for 30 seconds and it is not asked again', { skip },
   assert.equal(await visible(page), false);
   assert.equal(calls.length, 1);
 });
+
+test('the shipping actions screen can add its button to the parcel view through w1ShDetailExtra; without it nothing is added', { skip }, async () => {
+  const { page } = await openApp(FLOW(), []);
+  await page.evaluate(() => { window.w1ShDetailExtra = (body, s) => { const b = document.createElement('button'); b.setAttribute('data-extra', s.trackingNumber); body.appendChild(b); }; });
+  await load(page);
+  await tap(page, '[data-w1-sh="Open"]');
+  await page.waitForFunction(() => /Customer away/.test(document.getElementById('w1-sh-card').textContent));
+  assert.equal(await page.$$eval('[data-extra="TRK1"]', (l) => l.length), 1);
+  const { page: p2 } = await openApp(FLOW(), []);
+  await load(p2);
+  await tap(p2, '[data-w1-sh="Open"]');
+  await p2.waitForFunction(() => /Customer away/.test(document.getElementById('w1-sh-card').textContent));
+  assert.equal(await p2.$$eval('[data-extra]', (l) => l.length), 0);
+});

@@ -23376,6 +23376,8 @@ function w1ShRenderDetail(body, r) {
   w1ShLine(body, W1_SH_TEXT.route, W1_SH_TEXT.routes[s.route] || '');
   const fl = Array.isArray(s.flags) ? s.flags.map(function (f) { return W1_SH_FLAGS[f]; }).filter(Boolean) : [];
   if (fl.length) body.appendChild(w1ShEl('div', fl.join(', '), 'font-size:13px;color:var(--danger);margin-top:4px;'));
+  // The shipping actions screen (a separate screen) may add its button here; without it nothing is added.
+  if (typeof window.w1ShDetailExtra === 'function') { try { window.w1ShDetailExtra(body, s); } catch (e) { /* no extra button */ } }
   const ev = Array.isArray(r.events) ? r.events : [];
   body.appendChild(w1ShEl('div', W1_SH_TEXT.history, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
   if (!ev.length) body.appendChild(w1ShEl('div', W1_SH_TEXT.none, 'font-size:12.5px;color:var(--text-muted);'));
