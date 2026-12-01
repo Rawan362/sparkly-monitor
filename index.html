@@ -23265,6 +23265,7 @@ const W1_SC_TEXT = {
   newTitle: 'Connect a new shipping company', label: 'Name', route: 'Connected by', start: 'Start', continue: 'Continue', stop: 'Stop', stopAsk: 'Stop this connection? Parcels will no longer be followed.',
   docTitle: 'Step 1: the shipping company\'s instructions', docHelp: 'Paste the text of its API instructions, or a link to them.', docText: 'Paste the instructions', docLink: 'Or a link (https)', docRead: 'Read the instructions',
   drafterMissing: 'Reading the instructions automatically is not available yet. Nothing was changed.',
+  readyTitle: 'Or paste a ready-made setup', readyHelp: 'If you already have the setup text for this shipping company, paste it here.', readyBox: 'Setup text', readyUse: 'Use this setup', readyBad: 'That is not valid setup text. Nothing was sent.', readyBig: 'That setup text is too long. Nothing was sent.', problems: 'Problems found:',
   questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
   hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
   keysTitle: 'Step 3: your keys', keyHelp: 'Type each key here. It is saved encrypted and is never shown again.', saveKey: 'Save key', keySaved: 'Saved.',
@@ -23300,7 +23301,7 @@ async function w1ScCall(action, extra) {
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', engine: j.engine && typeof j.engine === 'object' ? j.engine : null };
+    if (j.ok === false) return { ok: false, code: code || 'failed', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [] };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -23309,7 +23310,8 @@ function w1ScErrorText(r) {
   if (c === 'tooMany') return W1_SC_TEXT.tooMany;
   if (c === 'network') return W1_SC_TEXT.network;
   if (c === 'test_failed' && r.engine && W1_SC_TEXT.engine[r.engine.code]) return W1_SC_TEXT.engine[r.engine.code];
-  return W1_SC_TEXT.codes[c] || W1_SC_TEXT.codes.failed;
+  const base = W1_SC_TEXT.codes[c] || W1_SC_TEXT.codes.failed;
+  return c === 'config_invalid' && r.errors && r.errors.length ? base + ' ' + W1_SC_TEXT.problems + ' ' + r.errors.join(', ') : base;
 }
 function w1ScEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
 function w1ScStr(v) { return typeof v === 'string' ? v : ''; }
@@ -23407,6 +23409,10 @@ function w1ScRenderDocument(body) {
     w1ScInput(body, 'w1-sc-notes', W1_SC_TEXT.notes, { area: true, rows: 3 });
   }
   body.appendChild(w1ScBtn(W1_SC_TEXT.docRead, w1ScDraft));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.readyTitle, 'font-weight:600;font-size:13.5px;margin-top:14px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.readyHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  w1ScInput(body, 'w1-sc-ready', W1_SC_TEXT.readyBox, { area: true, rows: 6 });
+  body.appendChild(w1ScBtn(W1_SC_TEXT.readyUse, w1ScReady));
 }
 
 function w1ScRenderHosts(body, hr) {
@@ -23523,6 +23529,17 @@ function w1ScDraft() {
   const extra = { connectionId: W1_SC.cur.id, document: doc };
   const notes = w1ScVal('w1-sc-notes').trim(); if (notes) extra.sellerNotes = notes;
   w1ScStep('draft', extra, w1ScAfterDraft);
+}
+// A ready-made setup the seller already has: checked as text here (it must be one JSON object), then sent once with saveDraft. The door validates it again and
+// answers with the addresses to confirm. Nothing about it is stored on this device.
+function w1ScReady() {
+  if (!W1_SC.cur) return;
+  const raw = w1ScVal('w1-sc-ready').trim(); if (!raw) return;
+  if (raw.length > 65536) { w1ScMsg(W1_SC_TEXT.readyBig, true); return; }
+  let cfg = null;
+  try { cfg = JSON.parse(raw); } catch (e) { cfg = null; }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) { w1ScMsg(W1_SC_TEXT.readyBad, true); return; }
+  w1ScStep('saveDraft', { connectionId: W1_SC.cur.id, config: cfg }, w1ScAfterDraft);
 }
 function w1ScSaveDraft() {
   const p = W1_SC.hostsToConfirm; if (!p || !W1_SC.cur) return;

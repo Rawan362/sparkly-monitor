@@ -275,3 +275,40 @@ test('door off (503, 404, 502, not_available, not_ready, refused connection), no
   await load(t.page); await toHosts(t.page);
   for (const c of c2) assert.ok(!('seller_id' in c) && !('chat_id' in c) && !('sellerId' in c));
 });
+
+test('a ready-made setup: checked as text first, then saveDraft once with the config; the addresses step follows; the setup text is not kept', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW(), calls);
+  await load(page);
+  await fill(page, 'w1-sc-label', 'New carrier'); await tap(page, '[data-w1-sc="Start"]'); await page.waitForSelector('#w1-sc-ready');
+  await fill(page, 'w1-sc-ready', 'not json');
+  await tap(page, '[data-w1-sc="Use this setup"]');
+  assert.match(await msg(page), /not valid setup text/);
+  await fill(page, 'w1-sc-ready', '[1,2]');
+  await tap(page, '[data-w1-sc="Use this setup"]');
+  assert.match(await msg(page), /not valid setup text/);
+  await fill(page, 'w1-sc-ready', 'x'.repeat(70000));
+  await tap(page, '[data-w1-sc="Use this setup"]');
+  assert.match(await msg(page), /too long/);
+  assert.equal(acts(calls, 'saveDraft').length, 0);
+  await fill(page, 'w1-sc-ready', '{"route":"api","carrierLabel":"<b>X</b>"}');
+  await page.evaluate(() => { const b = document.querySelector('[data-w1-sc="Use this setup"]'); b.click(); b.click(); });
+  await waitText(page, /check the addresses/);
+  assert.deepEqual(acts(calls, 'saveDraft'), [{ token: 'login-jwt', action: 'saveDraft', connectionId: 'cc', config: { route: 'api', carrierLabel: '<b>X</b>' } }]);
+  assert.equal(await page.$$eval('#w1-sc-card b', (l) => l.length), 0);
+  assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('carrierLabel')), false);
+});
+
+test('a refused setup shows the door\'s problem paths as plain text; a refusal, 429 or lost connection is never resent', { skip }, async () => {
+  for (const [door, re] of [[{ json: { ok: false, error: 'config_invalid', message: 'door words', errors: ['route', 'allowedHosts[0]'] } }, /Problems found: route, allowedHosts\[0\]/], [{ json: { ok: false, error: 'route_mismatch' } }, /does not fit this connection/], [{ status: 429 }, /Too many tries/], [{ abort: true }, /No answer\. Nothing was resent/]]) {
+    const calls = [];
+    const { page } = await openApp(FLOW({ saveDraft: door }), calls);
+    await load(page);
+    await fill(page, 'w1-sc-label', 'N'); await tap(page, '[data-w1-sc="Start"]'); await page.waitForSelector('#w1-sc-ready');
+    await fill(page, 'w1-sc-ready', '{"route":"api"}');
+    await tap(page, '[data-w1-sc="Use this setup"]');
+    await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-msg').textContent), re.source);
+    assert.equal(acts(calls, 'saveDraft').length, 1);
+    assert.doesNotMatch(await msg(page), /door words/);
+  }
+});
