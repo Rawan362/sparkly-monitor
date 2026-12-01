@@ -23326,7 +23326,7 @@ const W1_SC_TEXT = {
   drafterMissing: 'Reading the instructions automatically is not available yet. Nothing was changed.',
   chatTitle: 'Tell us about the shipping company', chatHelp: 'Send its instructions (paste the text or a link). We will ask one short question at a time.', chatNoKeys: 'Do not type keys or passwords here. They go in the separate key boxes later.',
   chatPlaceholder: 'Type here', chatSend: 'Send', chatYou: 'You', chatUs: 'Sparkly', chatWorking: 'Thinking...', chatSummary: 'Please check this:', chatYes: 'Yes, that is right', chatNotYet: 'Not right? Type what to change above.',
-  chatUnavailable: 'The chat helper is not available yet. You can paste a ready-made setup below, or the instructions in the plain box.', chatFallback: 'Other ways: paste the instructions in a plain box or a ready-made setup',
+  chatKeys: 'Keys we will ask for later, in their own boxes: ', chatTruncated: 'Only the first part of your instructions was read.', chatTooLong: 'That is a long chat. Please use the other ways below.', chatUnavailable: 'The chat helper is not available yet. You can paste a ready-made setup below, or the instructions in the plain box.', chatFallback: 'Other ways: paste the instructions in a plain box or a ready-made setup',
   readyTitle: 'Or paste a ready-made setup', readyHelp: 'If you already have the setup text for this shipping company, paste it here.', readyBox: 'Setup text', readyUse: 'Use this setup', readyBad: 'That is not valid setup text. Nothing was sent.', readyBig: 'That setup text is too long. Nothing was sent.', problems: 'Problems found:',
   questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
   hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
@@ -23346,7 +23346,7 @@ const W1_SC_TEXT = {
     not_supported: 'That is not supported.', needs_text_extraction: 'Paste the text of the instructions. Files that are not text cannot be read here.', empty: 'There is nothing to read. Paste the text first.',
     bad_link: 'That link cannot be used. Use an https link.', fetch_failed: 'The link could not be opened.', guard: 'The address was not allowed. Nothing was sent.', save_failed: 'Nothing could be saved. Try again.',
     not_declared: 'That key is not needed by this setup.', not_connected: 'This shipping company is not connected.', not_available_here: 'That is not available here.',
-    unconfirmed: 'No answer in time. Look at the connection before you try again.', failed: 'Something went wrong. Nothing was changed.'
+    unconfirmed: 'No answer in time. Look at the connection before you try again.', secret_in_chat: 'That looks like a key or a password, so it was not kept. Please do not type keys here. You will be asked for them in their own box, later.', failed: 'Something went wrong. Nothing was changed.'
   }
 };
 const W1_SC = { off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null };
@@ -23460,11 +23460,15 @@ function w1ScShow() {
   w1ScRenderTest(body);
 }
 
-// ---- The chat. One conversation per connection, kept in memory only. The seller's words are sent as plain text; keys and passwords never go through it (they have their
-// own secure boxes in the next steps). The door's conversation action is not final: the action name and the reply shape below are what the screen expects until F3a
-// reports the real ones, and tests use fake replies. A door that does not know the action answers bad_action and the chat says it is not available yet.
-const W1_SC_CONVERSE = 'converse';
-function w1ScChatState() { if (!W1_SC.chat) W1_SC.chat = { log: [], sent: 0, summary: null, token: null, unavailable: false }; return W1_SC.chat; }
+// ---- The chat. One conversation per connection, kept in memory only. The server keeps no chat: every turn sends the document text and the WHOLE conversation so far.
+// The seller's words are sent as plain text; keys and passwords never go through it (they have their own secure boxes in the next steps; a message that looks like a key
+// is refused by the door with secret_in_chat and is not kept here). Door action: `chat` on the connect door.
+// Request: { connectionId, document? (first turn) | documentText + linkHost? (later turns), turns: [{question, answer}] (up to 20), sellerLanguage }.
+// Answer: { step:'ask', question, documentText, linkHost?, truncated } or { step:'summary', summary:{carrier, route, canTrack, actions, hosts, credentials:[{name,label}], statusWords, lines}, config, hostsToConfirm, documentText, linkHost? }.
+// At the summary NOTHING is saved. After the seller's tap the existing saveDraft is called with { connectionId, config, documentText, confirmedHosts: hostsToConfirm }.
+const W1_SC_CHAT = 'chat';
+const W1_SC_MAX_TURNS = 20;
+function w1ScChatState() { if (!W1_SC.chat) W1_SC.chat = { log: [], turns: [], question: '', documentText: '', linkHost: '', summary: null, unavailable: false }; return W1_SC.chat; }
 function w1ScChatPush(who, text) { const c = w1ScChatState(); if (text) c.log.push({ who: who, text: String(text).slice(0, 4000) }); }
 function w1ScChatDraw() {
   const log = document.getElementById('w1-sc-chatlog'); if (!log) return;
@@ -23479,8 +23483,14 @@ function w1ScChatDraw() {
   });
   const sm = document.getElementById('w1-sc-summary');
   if (sm) { while (sm.firstChild) sm.removeChild(sm.firstChild); if (c.summary) {
+    const s = c.summary;
     sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatSummary, 'font-weight:600;font-size:13px;'));
-    c.summary.forEach(function (l) { sm.appendChild(w1ScEl('div', l, 'font-size:13px;')); });
+    s.lines.forEach(function (l) { sm.appendChild(w1ScEl('div', l, 'font-size:13px;')); });
+    if (s.keys.length) sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatKeys + s.keys.join(', '), 'font-size:13px;margin-top:4px;'));
+    if (s.hostsToConfirm.length) {
+      sm.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;'));
+      s.hostsToConfirm.forEach(function (h) { sm.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); });
+    }
     sm.appendChild(w1ScBtn(W1_SC_TEXT.chatYes, w1ScChatConfirm));
     sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatNotYet, 'font-size:12px;color:var(--text-muted);'));
   } }
@@ -23488,7 +23498,7 @@ function w1ScChatDraw() {
   log.scrollTop = log.scrollHeight;
 }
 function w1ScRenderChat(body) {
-  const c = w1ScChatState();
+  w1ScChatState();
   body.appendChild(w1ScEl('div', W1_SC_TEXT.chatTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
   body.appendChild(w1ScEl('div', W1_SC_TEXT.chatHelp, 'font-size:12.5px;color:var(--text-muted);'));
   body.appendChild(w1ScEl('div', W1_SC_TEXT.chatNoKeys, 'font-size:12.5px;color:var(--danger);'));
@@ -23499,52 +23509,75 @@ function w1ScRenderChat(body) {
   body.appendChild(w1ScBtn(W1_SC_TEXT.chatSend, w1ScChatSend));
   w1ScChatDraw();
 }
-// What the door sends back (expected shape): { ok:true, reply:{ text, question? } | text, summary?:[text]|text, confirmToken?, hostReview?, missing?, state? }.
-function w1ScChatHandle(r) {
+function w1ScStrList(v) { return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string' && x; }) : []; }
+function w1ScChatHandle(r, sent) {
   const c = w1ScChatState();
-  const rep = r.reply && typeof r.reply === 'object' ? r.reply : { text: typeof r.reply === 'string' ? r.reply : '' };
-  if (w1ScStr(rep.text)) w1ScChatPush('us', rep.text);
-  if (w1ScStr(rep.question)) w1ScChatPush('us', rep.question);
-  const sum = Array.isArray(r.summary) ? r.summary.filter(function (x) { return w1ScStr(x); }) : (w1ScStr(r.summary) ? [r.summary] : []);
-  c.summary = sum.length && typeof r.confirmToken === 'string' && r.confirmToken ? sum : null;
-  c.token = c.summary ? r.confirmToken : null;
-  if (r.hostReview && typeof r.hostReview === 'object') { w1ScAfterDraft(r); return; }
+  if (r.step === 'ask' && w1ScStr(r.question)) {
+    c.turns = sent.turns;                       // the turn is kept only now that the door accepted it
+    c.documentText = w1ScStr(r.documentText) || sent.documentText || ''; c.linkHost = w1ScStr(r.linkHost);
+    c.question = r.question; c.summary = null;
+    w1ScChatPush('us', r.question);
+    if (r.truncated === true) w1ScChatPush('us', W1_SC_TEXT.chatTruncated);
+  } else if (r.step === 'summary' && r.summary && typeof r.summary === 'object' && r.config && typeof r.config === 'object') {
+    c.turns = sent.turns;
+    c.documentText = w1ScStr(r.documentText) || sent.documentText || ''; c.linkHost = w1ScStr(r.linkHost); c.question = '';
+    const sm = r.summary;
+    c.summary = { lines: w1ScStrList(sm.lines), keys: (Array.isArray(sm.credentials) ? sm.credentials : []).map(function (k) { return k && typeof k === 'object' ? (w1ScStr(k.label) || w1ScStr(k.name)) : ''; }).filter(Boolean), hostsToConfirm: w1ScStrList(r.hostsToConfirm), config: r.config, hosts: w1ScStrList(r.hostsToConfirm) };
+    if (!c.summary.lines.length) c.summary.lines = [w1ScStr(sm.carrier) || '-'];
+  } else { w1ScChatPush('us', W1_SC_TEXT.codes.failed); }
   w1ScChatDraw();
 }
-function w1ScChatFail(r) {
+function w1ScChatFail(r, sentBubble) {
   const c = w1ScChatState();
-  if (r.code === 'bad_action' || r.code === 'drafter_missing' || r.code === 'not_supported' || r.code === 'spend_not_approved') { c.unavailable = true; w1ScChatPush('us', W1_SC_TEXT.chatUnavailable); }
+  if (r.code === 'secret_in_chat') {
+    // The message looked like a key or a password: it is not kept anywhere (neither in the log nor in the turns), and the seller is pointed to the key box.
+    const i = c.log.lastIndexOf(sentBubble); if (i >= 0) c.log.splice(i, 1);
+    c.log.push({ who: 'us', text: W1_SC_TEXT.codes.secret_in_chat });
+  } else if (r.code === 'bad_action' || r.code === 'drafter_missing' || r.code === 'not_supported' || r.code === 'spend_not_approved') { c.unavailable = true; w1ScChatPush('us', W1_SC_TEXT.chatUnavailable); }
   else w1ScChatPush('us', w1ScErrorText(r));
   w1ScChatDraw();
 }
-async function w1ScChatCall(extra) {
+async function w1ScChatCall(extra, sent, bubble) {
   if (W1_SC.busy || !W1_SC.cur) return;
   W1_SC.busy = true; w1ScMsg(W1_SC_TEXT.chatWorking, false);
   let good = null; let failed = null;
   try {
-    const r = await w1ScCall(W1_SC_CONVERSE, Object.assign({ connectionId: W1_SC.cur.id }, extra));
+    const r = await w1ScCall(W1_SC_CHAT, Object.assign({ connectionId: W1_SC.cur.id }, extra));
     if (r.nologin) { w1ScMsg(W1_SC_TEXT.codes.not_logged_in, true); return; }
     if (r.off) { W1_SC.off = true; w1ScHide(); return; }
     if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; failed = r; return; }
     w1ScMsg('', false); good = r;
-  } finally { W1_SC.busy = false; if (failed) { w1ScMsg('', false); w1ScChatFail(failed); } if (good) w1ScChatHandle(good); }
+  } finally { W1_SC.busy = false; if (failed) { w1ScMsg('', false); w1ScChatFail(failed, bubble); } if (good) w1ScChatHandle(good, sent); }
 }
 function w1ScChatSend() {
   const inp = document.getElementById('w1-sc-chat-input'); const c = w1ScChatState();
   if (!inp || c.unavailable || W1_SC.busy) return;
   const text = String(inp.value || '').trim(); if (!text) return;
+  const language = String((navigator && navigator.language) || '').slice(0, 12);
+  let extra; let sent;
+  if (!c.documentText && !c.turns.length && !c.question) {
+    // First turn: the seller's message is the carrier's document (a single https link, or the text).
+    extra = { document: /^https:\/\/\S+$/.test(text) ? { kind: 'link', url: text } : { kind: 'text', text: text }, sellerLanguage: language };
+    sent = { turns: [], documentText: '' };
+  } else {
+    if (c.turns.length >= W1_SC_MAX_TURNS) { w1ScChatPush('us', W1_SC_TEXT.chatTooLong); c.unavailable = true; w1ScChatDraw(); return; }
+    const turns = c.turns.concat([{ question: c.question || '', answer: text }]);
+    extra = { documentText: c.documentText, turns: turns, sellerLanguage: language };
+    if (c.linkHost) extra.linkHost = c.linkHost;
+    sent = { turns: turns, documentText: c.documentText };
+  }
   inp.value = '';
-  w1ScChatPush('you', text); w1ScChatDraw();
-  const extra = { message: text };
-  if (c.sent === 0) extra.document = /^https:\/\/\S+$/.test(text) ? { kind: 'link', url: text } : { kind: 'text', text: text };
-  extra.sellerLanguage = String((navigator && navigator.language) || '').slice(0, 12);
-  c.sent++; c.summary = null; c.token = null;
-  w1ScChatCall(extra);
+  c.summary = null;
+  const bubble = { who: 'you', text: text.slice(0, 4000) }; c.log.push(bubble); w1ScChatDraw();
+  w1ScChatCall(extra, sent, bubble);
 }
+// The seller's tap on the plain-words summary: only now anything is saved (a draft), then the address tap and the key boxes follow.
 function w1ScChatConfirm() {
-  const c = w1ScChatState(); if (!c.token) return;
-  const token = c.token; c.token = null; c.summary = null; w1ScChatDraw();
-  w1ScChatCall({ confirm: true, confirmToken: token });
+  const c = w1ScChatState(); const s = c.summary; if (!s || !W1_SC.cur) return;
+  c.summary = null; w1ScChatDraw();
+  const extra = { connectionId: W1_SC.cur.id, config: s.config, documentText: c.documentText };
+  if (s.hostsToConfirm.length) extra.confirmedHosts = s.hostsToConfirm;
+  w1ScStep('saveDraft', extra, w1ScAfterDraft);
 }
 
 function w1ScRenderDocument(body) {

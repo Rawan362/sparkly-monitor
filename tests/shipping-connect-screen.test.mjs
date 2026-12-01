@@ -313,8 +313,8 @@ test('a refused setup shows the door\'s problem paths as plain text; a refusal, 
   }
 });
 
-// ---- the chat (fake replies: the real conversation action is not final) ----
-const sentChat = (calls) => calls.filter((c) => c.action === 'converse');
+// ---- the chat: the door's real `chat` action (fake answers; no live call) ----
+const chatCalls = (calls) => calls.filter((c) => c.action === 'chat');
 async function toChat(page) {
   await fill(page, 'w1-sc-label', 'Chat carrier');
   await tap(page, '[data-w1-sc="Start"]');
@@ -322,54 +322,96 @@ async function toChat(page) {
 }
 const say = async (page, text) => { await fill(page, 'w1-sc-chat-input', text); await tap(page, '[data-w1-sc="Send"]'); };
 const log = (page) => page.$eval('#w1-sc-chatlog', (e) => e.textContent);
+const ASK1 = { ok: true, step: 'ask', question: 'What is the name of the shipping company?', documentText: 'DOC TEXT', linkHost: 'docs.carrier.test', truncated: false };
+const ASK2 = { ok: true, step: 'ask', question: 'Does it support cancelling?', documentText: 'DOC TEXT', linkHost: 'docs.carrier.test', truncated: true };
+const CFG = { route: 'api', carrierLabel: 'Fast Ship' };
+const SUMMARY = { ok: true, step: 'summary', summary: { carrier: 'Fast Ship', route: 'api', canTrack: true, actions: ['cancel'], hosts: ['api.carrier.test'], credentials: [{ name: 'apiKey', label: 'API key' }], statusWords: [], lines: ['The shipping company is Fast Ship.', 'It can follow parcels by tracking number.'] }, config: CFG, hostsToConfirm: ['cdn.other.test'], documentText: 'DOC TEXT', linkHost: 'docs.carrier.test' };
 
-test('chat: the first message is the document; one short question at a time; a plain summary needs one tap; keys never go through the chat', { skip }, async () => {
+test('chat: the first turn sends the document; each later turn sends back documentText, linkHost and the WHOLE conversation; nothing is saved at the summary', { skip }, async () => {
   const calls = [];
-  const replies = [
-    { json: { ok: true, reply: { text: 'Thank you. I read it.', question: 'What is the name of the shipping company?' } } },
-    { json: { ok: true, reply: { text: 'Got it.' }, summary: ['Name: Fast Ship', 'Looks up parcels by tracking number'], confirmToken: 'sum-tok' } },
-    { json: { ok: true, hostReview: HR, missing: ['apiKey'], state: 'needs_info', reply: { text: 'Now check the addresses.' } } }
-  ];
-  const { page, errors } = await openApp(FLOW({ converse: null }), calls);
-  const t = await openApp((b) => (b.action === 'converse' ? replies.shift() : FLOW()(b)), calls);
-  await load(t.page); await toChat(t.page);
-  assert.equal(await t.page.$eval('#w1-sc-chat-input', (e) => e.type || e.tagName.toLowerCase()), 'textarea');
-  assert.match(await text(t.page), /Do not type keys or passwords here/);
-  await say(t.page, 'Our API: GET /track?no={tracking}');
-  await t.page.waitForFunction(() => /What is the name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
-  assert.deepEqual(sentChat(calls)[0], { token: 'login-jwt', action: 'converse', connectionId: 'cc', message: 'Our API: GET /track?no={tracking}', document: { kind: 'text', text: 'Our API: GET /track?no={tracking}' }, sellerLanguage: sentChat(calls)[0].sellerLanguage });
-  await say(t.page, 'Fast Ship');
-  await t.page.waitForFunction(() => /Please check this/.test(document.getElementById('w1-sc-summary').textContent));
-  const second = sentChat(calls)[1];
-  assert.equal('document' in second, false); assert.equal(second.message, 'Fast Ship');
-  assert.match(await text(t.page), /Name: Fast Ship/);
-  assert.equal(sentChat(calls).length, 2);
-  await tap(t.page, '[data-w1-sc="Yes, that is right"]');
-  await waitText(t.page, /check the addresses/);
-  assert.deepEqual(sentChat(calls)[2], { token: 'login-jwt', action: 'converse', connectionId: 'cc', confirm: true, confirmToken: 'sum-tok' });
-  await tap(t.page, '[data-w1-sc="These addresses are right"]');
-  await t.page.waitForSelector('#w1-sc-key-0');
-  assert.equal(await t.page.$eval('#w1-sc-key-0', (e) => e.type), 'password');
-  assert.equal(await t.page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('Fast Ship')), false);
+  const replies = [{ json: ASK1 }, { json: ASK2 }, { json: SUMMARY }];
+  const { page, errors } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  assert.match(await text(page), /Do not type keys or passwords here/);
+  await say(page, 'Our API: GET /track?no={tracking}');
+  await page.waitForFunction(() => /name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+  const first = chatCalls(calls)[0];
+  assert.deepEqual({ ...first, sellerLanguage: undefined }, { token: 'login-jwt', action: 'chat', connectionId: 'cc', document: { kind: 'text', text: 'Our API: GET /track?no={tracking}' }, sellerLanguage: undefined });
+  assert.equal('turns' in first, false);
+  await say(page, 'Fast Ship');
+  await page.waitForFunction(() => /Does it support cancelling/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.match(await log(page), /Only the first part of your instructions was read/);
+  const second = chatCalls(calls)[1];
+  assert.deepEqual({ ...second, sellerLanguage: undefined }, { token: 'login-jwt', action: 'chat', connectionId: 'cc', documentText: 'DOC TEXT', linkHost: 'docs.carrier.test', turns: [{ question: 'What is the name of the shipping company?', answer: 'Fast Ship' }], sellerLanguage: undefined });
+  await say(page, 'Yes');
+  await page.waitForFunction(() => /Please check this/.test(document.getElementById('w1-sc-summary').textContent));
+  const third = chatCalls(calls)[2];
+  assert.deepEqual(third.turns, [{ question: 'What is the name of the shipping company?', answer: 'Fast Ship' }, { question: 'Does it support cancelling?', answer: 'Yes' }]);
+  const t = await text(page);
+  assert.match(t, /The shipping company is Fast Ship/); assert.match(t, /Keys we will ask for later, in their own boxes: API key/);
+  assert.match(t, /NOT in your instructions/); assert.match(t, /cdn\.other\.test/);
+  assert.equal(acts(calls, 'saveDraft').length, 0);
+  assert.equal(chatCalls(calls).length, 3);
   assert.deepEqual(errors, []);
 });
 
-test('chat: a link is sent as a link; bubbles are plain text; nothing is sent twice', { skip }, async () => {
+test('chat: the tap on the summary calls saveDraft once with the config, the document text and the hosts to confirm; then the address tap and the key box follow', { skip }, async () => {
   const calls = [];
-  const { page } = await openApp((b) => (b.action === 'converse' ? { json: { ok: true, reply: { text: 'Hello <b>there</b>' } } } : FLOW()(b)), calls);
+  const replies = [{ json: SUMMARY }];
+  const { page } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'doc');
+  await page.waitForFunction(() => /Please check this/.test(document.getElementById('w1-sc-summary').textContent));
+  await page.evaluate(() => { const b = document.querySelector('[data-w1-sc="Yes, that is right"]'); b.click(); b.click(); });
+  await waitText(page, /check the addresses/);
+  assert.deepEqual(acts(calls, 'saveDraft'), [{ token: 'login-jwt', action: 'saveDraft', connectionId: 'cc', config: CFG, documentText: 'DOC TEXT', confirmedHosts: ['cdn.other.test'] }]);
+  await tap(page, '[data-w1-sc="These addresses are right"]');
+  await page.waitForSelector('#w1-sc-key-0');
+  assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.type), 'password');
+  assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('Fast Ship')), false);
+});
+
+test('chat: secret_in_chat is a plain message pointing to the key box, the message is not kept in the log or the turns, and the next turn does not carry it', { skip }, async () => {
+  const calls = [];
+  const replies = [{ json: ASK1 }, { json: { ok: false, error: 'secret_in_chat', message: 'door words' } }, { json: ASK2 }];
+  const { page } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'doc');
+  await page.waitForFunction(() => /name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+  await say(page, 'my key is SECRET-VALUE-123');
+  await page.waitForFunction(() => /looks like a key or a password/.test(document.getElementById('w1-sc-chatlog').textContent));
+  const l = await log(page);
+  assert.doesNotMatch(l, /SECRET-VALUE-123/); assert.match(l, /own box, later/); assert.doesNotMatch(l, /door words/);
+  await say(page, 'Fast Ship');
+  await page.waitForFunction(() => /Does it support cancelling/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.deepEqual(chatCalls(calls)[2].turns, [{ question: 'What is the name of the shipping company?', answer: 'Fast Ship' }]);
+  assert.equal(JSON.stringify(chatCalls(calls)[2]).includes('SECRET-VALUE-123'), false);
+});
+
+test('chat: a link is sent as a link on the first turn; bubbles are plain text; a double click sends once', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp((b) => (b.action === 'chat' ? { json: { ...ASK1, question: 'Hello <b>there</b>' } } : FLOW()(b)), calls);
   await load(page); await toChat(page);
   await page.evaluate(() => { document.getElementById('w1-sc-chat-input').value = 'https://docs.carrier.test/api'; const b = document.querySelector('[data-w1-sc="Send"]'); b.click(); b.click(); });
   await page.waitForFunction(() => /Hello/.test(document.getElementById('w1-sc-chatlog').textContent));
-  assert.equal(sentChat(calls).length, 1);
-  assert.deepEqual(sentChat(calls)[0].document, { kind: 'link', url: 'https://docs.carrier.test/api' });
+  assert.equal(chatCalls(calls).length, 1);
+  assert.deepEqual(chatCalls(calls)[0].document, { kind: 'link', url: 'https://docs.carrier.test/api' });
   assert.equal(await page.$$eval('#w1-sc-chatlog b', (l) => l.length), 0);
   assert.match(await log(page), /Hello <b>there<\/b>/);
 });
 
-test('chat: when the door does not know the conversation yet the chat says so, stops, and the plain boxes and the ready-made setup still work', { skip }, async () => {
+test('chat: at 20 turns the chat stops and points to the other ways; when the door does not know the action the chat says so and the plain boxes and the ready-made setup still work', { skip }, async () => {
+  let calls = [];
+  let n = 0;
+  let t = await openApp((b) => (b.action === 'chat' ? { json: { ...ASK1, question: 'Q' + (++n) } } : FLOW()(b)), calls);
+  await load(t.page); await toChat(t.page);
+  for (let i = 0; i < 22; i++) { await say(t.page, 'a' + i); await t.page.waitForFunction((k) => document.getElementById('w1-sc-chatlog').textContent.includes('Q' + k), i + 1).catch(() => {}); }
+  await t.page.waitForFunction(() => /long chat/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.equal(chatCalls(calls).length, 21);
+  assert.equal(chatCalls(calls)[20].turns.length, 20);
   for (const door of [{ json: { ok: false, error: 'bad_action', message: 'x' } }, { json: { ok: false, error: 'drafter_missing' } }]) {
-    const calls = [];
-    const { page } = await openApp(FLOW({ converse: door }), calls);
+    calls = [];
+    const { page } = await openApp(FLOW({ chat: door }), calls);
     await load(page); await toChat(page);
     await say(page, 'hello');
     await page.waitForFunction(() => /chat helper is not available yet/.test(document.getElementById('w1-sc-chatlog').textContent));
@@ -378,17 +420,17 @@ test('chat: when the door does not know the conversation yet the chat says so, s
     await tap(page, '[data-w1-sc="Use this setup"]');
     await waitText(page, /check the addresses/);
     assert.equal(acts(calls, 'saveDraft').length, 1);
-    assert.equal(sentChat(calls).length, 1);
+    assert.equal(chatCalls(calls).length, 1);
   }
 });
 
-test('chat: 429, a refusal and a lost connection are shown in plain words and the message is never resent', { skip }, async () => {
+test('chat: 429, a refusal and a lost connection are shown in plain words and the turn is never resent', { skip }, async () => {
   for (const [door, re] of [[{ status: 429 }, /Too many tries/], [{ abort: true }, /No answer\. Nothing was resent/], [{ json: { ok: false, error: 'unconfirmed' } }, /No answer in time/]]) {
     const calls = [];
-    const { page } = await openApp(FLOW({ converse: door }), calls);
+    const { page } = await openApp(FLOW({ chat: door }), calls);
     await load(page); await toChat(page);
     await say(page, 'hi');
     await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-chatlog').textContent), re.source);
-    assert.equal(sentChat(calls).length, 1);
+    assert.equal(chatCalls(calls).length, 1);
   }
 });
