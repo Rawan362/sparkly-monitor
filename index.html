@@ -23381,6 +23381,8 @@ function w1ArList(body, r, action) {
     if (action === 'campaigns') item.appendChild(w1ArBtn(W1_AR_TEXT.adsets, function () { W1_AR.path.push({ action: 'adsets', extra: { parentId: id } }); w1ArShow(); }));
     else if (action === 'adsets') item.appendChild(w1ArBtn(W1_AR_TEXT.ads, function () { W1_AR.path.push({ action: 'ads', extra: { parentId: id } }); w1ArShow(); }));
     else item.appendChild(w1ArBtn(W1_AR_TEXT.open, function () { W1_AR.path.push({ action: 'ad_detail', extra: { adId: id } }); w1ArShow(); }));
+    // The Approved changes screen (a separate screen) may add its change buttons to the row; without it nothing is added.
+    if (typeof window.w1ArRowExtra === 'function') { try { window.w1ArRowExtra(item, x, action); } catch (e) { /* no change buttons on this row */ } }
     body.appendChild(item);
   });
 }

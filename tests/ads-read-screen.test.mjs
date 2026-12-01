@@ -227,3 +227,18 @@ test('no body ever carries a seller id or chat id', { skip }, async () => {
   await page.waitForFunction(() => /Camp/.test(document.getElementById('w1-ar-card').textContent));
   for (const c of calls) assert.ok(!('seller_id' in c) && !('chat_id' in c) && !('sellerId' in c));
 });
+
+test('the Approved changes screen can add its buttons to each row through w1ArRowExtra; without it nothing is added', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW, calls);
+  await page.evaluate(() => { window.w1ArRowExtra = (item, row, action) => { const b = document.createElement('button'); b.setAttribute('data-extra', row.id + ':' + action); item.appendChild(b); }; });
+  await show(page);
+  await tap(page, '[data-w1-ar="Campaigns"]');
+  await page.waitForFunction(() => /Camp/.test(document.getElementById('w1-ar-card').textContent));
+  assert.equal(await page.$$eval('[data-extra="111:campaigns"]', (l) => l.length), 1);
+  const { page: p2 } = await openApp(FLOW, []);
+  await show(p2);
+  await tap(p2, '[data-w1-ar="Campaigns"]');
+  await p2.waitForFunction(() => /Camp/.test(document.getElementById('w1-ar-card').textContent));
+  assert.equal(await p2.$$eval('[data-extra]', (l) => l.length), 0);
+});
