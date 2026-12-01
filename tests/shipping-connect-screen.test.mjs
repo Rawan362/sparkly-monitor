@@ -64,6 +64,7 @@ const FLOW = (over) => (b) => {
   }[b.action]) || { ok: false, error: 'bad_action', message: 'x' } };
 };
 
+let locAnswer = null; const locCalls = [];
 async function openApp(answer, calls, token) {
   const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
   page.on('dialog', (d) => d.accept());
@@ -79,6 +80,7 @@ async function openApp(answer, calls, token) {
       if (a.abort) return route.abort('connectionrefused');
       return route.fulfill({ status: a.status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(a.json || {}) });
     }
+    if (/\/webhook\/seller-location$/.test(u) && locAnswer) { locCalls.push(JSON.parse(route.request().postData() || '{}')); return route.fulfill({ status: locAnswer.status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(locAnswer.json || {}) }); }
     return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: '[]' });
   });
   const errors = [];
@@ -432,5 +434,55 @@ test('chat: 429, a refusal and a lost connection are shown in plain words and th
     await say(page, 'hi');
     await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-chatlog').textContent), re.source);
     assert.equal(chatCalls(calls).length, 1);
+  }
+});
+
+// ---- the catalog: only the shipping companies of the seller's country, and "My carrier isn't here" ----
+const CARRIERS = { ok: true, country: 'IQ', carriers: [{ id: 'c-fast', name: 'Fast <b>Ship</b>', route: 'api' }, { id: 'c-mcp', name: 'Mcp Express', route: 'mcp' }] };
+const withCatalog = (extra) => (b) => (b.action === 'carriers' ? { json: CARRIERS } : FLOW(extra)(b));
+
+test('catalog: the seller\'s country is read from the location door, the catalog is asked for that country, only those companies are shown (as plain text) and the new-connection form waits behind "My carrier isn\'t here"', { skip }, async () => {
+  const calls = [];
+  locAnswer = { json: { ok: true, location: { address: 'x', city: 'y', country: 'IQ' } } };
+  try {
+    const { page, errors } = await openApp(withCatalog(), calls);
+    await load(page);
+    assert.deepEqual(calls.filter((c) => c.action === 'carriers'), [{ token: 'login-jwt', action: 'carriers', country: 'IQ' }]);
+    assert.deepEqual(locCalls.pop(), { token: 'login-jwt', action: 'get' });
+    const t = await text(page);
+    assert.match(t, /Shipping companies in IQ/); assert.match(t, /Fast <b>Ship<\/b>/); assert.match(t, /Mcp Express/);
+    assert.equal(await page.$$eval('#w1-sc-card b', (l) => l.length), 0);
+    assert.equal(await page.$$eval('#w1-sc-label', (l) => l.length), 0, 'no form yet');
+    await tap(page, '#w1-sc-nothere');
+    await page.waitForSelector('#w1-sc-label');
+    assert.match(await text(page), /link to its instructions, or by chatting with us/);
+    await fill(page, 'w1-sc-label', 'Other carrier'); await tap(page, '[data-w1-sc="Start"]');
+    await page.waitForSelector('#w1-sc-chat-input');
+    assert.deepEqual(acts(calls, 'start'), [{ token: 'login-jwt', action: 'start', label: 'Other carrier', route: 'api' }]);
+    assert.deepEqual(errors, []);
+  } finally { locAnswer = null; }
+});
+
+test('catalog: choosing a company starts that connection once with its catalog id and goes on to the usual steps', { skip }, async () => {
+  const calls = [];
+  locAnswer = { json: { ok: true, location: { country: 'IQ' } } };
+  try {
+    const { page } = await openApp(withCatalog(), calls);
+    await load(page);
+    await page.evaluate(() => { const b = [...document.querySelectorAll('[data-w1-sc]')].find((x) => x.textContent === 'Mcp Express'); b.click(); b.click(); });
+    await page.waitForSelector('#w1-sc-chat-input');
+    assert.deepEqual(acts(calls, 'start'), [{ token: 'login-jwt', action: 'start', label: 'Mcp Express', route: 'mcp', catalogId: 'c-mcp' }]);
+  } finally { locAnswer = null; }
+});
+
+test('catalog: no catalog (no country saved, the location door off, the door does not know the action, an empty or odd list) shows the form straight away, as before', { skip }, async () => {
+  for (const [loc, flow] of [[null, withCatalog()], [{ json: { ok: true, location: null } }, withCatalog()], [{ status: 503, json: { code: 'not_ready' } }, withCatalog()], [{ json: { ok: true, location: { country: 'IQ' } } }, FLOW()], [{ json: { ok: true, location: { country: 'IQ' } } }, (b) => (b.action === 'carriers' ? { json: { ok: true, carriers: [] } } : FLOW()(b))], [{ json: { ok: true, location: { country: 'IQ' } } }, (b) => (b.action === 'carriers' ? { json: { ok: true, carriers: [{ name: 5 }, null, { id: 'x' }] } } : FLOW()(b))], [{ json: { ok: true, location: { country: 'iraq' } } }, withCatalog()]]) {
+    locAnswer = loc;
+    try {
+      const { page } = await openApp(flow, []);
+      await load(page);
+      assert.equal(await page.$$eval('#w1-sc-label', (l) => l.length), 1);
+      assert.equal(await page.$$eval('#w1-sc-nothere', (l) => l.length), 0);
+    } finally { locAnswer = null; }
   }
 });

@@ -23321,7 +23321,7 @@ const W1_SC_TEXT = {
   title: 'Shipping companies', none: 'No shipping company is connected yet.', refresh: 'Refresh', back: 'Back', working: 'Working...',
   states: { draft: 'Not finished', needs_info: 'Needs more information', ready_to_test: 'Ready to test', awaiting_confirm: 'Waiting for your confirmation', connected: 'Connected', failed: 'Failed', disabled: 'Stopped' },
   routes: { api: 'API', mcp: 'MCP link', file: 'Spreadsheet' },
-  newTitle: 'Connect a new shipping company', label: 'Name', route: 'Connected by', start: 'Start', continue: 'Continue', stop: 'Stop', stopAsk: 'Stop this connection? Parcels will no longer be followed.',
+  newTitle: 'Connect a new shipping company', carriersTitle: 'Shipping companies in ', carriersPick: 'Choose yours:', notHere: 'My carrier isn\'t here', notHereHelp: 'You can connect it with a link to its instructions, or by chatting with us.', label: 'Name', route: 'Connected by', start: 'Start', continue: 'Continue', stop: 'Stop', stopAsk: 'Stop this connection? Parcels will no longer be followed.',
   docTitle: 'Step 1: the shipping company\'s instructions', docHelp: 'Paste the text of its API instructions, or a link to them.', docText: 'Paste the instructions', docLink: 'Or a link (https)', docRead: 'Read the instructions',
   drafterMissing: 'Reading the instructions automatically is not available yet. Nothing was changed.',
   chatTitle: 'Tell us about the shipping company', chatHelp: 'Send its instructions (paste the text or a link). We will ask one short question at a time.', chatNoKeys: 'Do not type keys or passwords here. They go in the separate key boxes later.',
@@ -23349,7 +23349,7 @@ const W1_SC_TEXT = {
     unconfirmed: 'No answer in time. Look at the connection before you try again.', secret_in_chat: 'That looks like a key or a password, so it was not kept. Please do not type keys here. You will be asked for them in their own box, later.', failed: 'Something went wrong. Nothing was changed.'
   }
 };
-const W1_SC = { off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null };
+const W1_SC = { off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false };
 
 async function w1ScCall(action, extra) {
   let token = null;
@@ -23435,12 +23435,24 @@ function w1ScRenderList(body) {
   });
   const nb = w1ScEl('div', '', 'border-top:1px solid var(--border);margin-top:8px;padding-top:8px;');
   nb.appendChild(w1ScEl('div', W1_SC_TEXT.newTitle, 'font-weight:600;font-size:13.5px;'));
-  w1ScInput(nb, 'w1-sc-label', W1_SC_TEXT.label);
-  nb.appendChild(w1ScEl('div', W1_SC_TEXT.route, 'font-size:12.5px;margin-top:8px;'));
-  const sel = document.createElement('select'); sel.id = 'w1-sc-route'; sel.style.cssText = 'padding:8px;border-radius:8px;';
-  ['api', 'mcp'].forEach(function (r) { const o = document.createElement('option'); o.value = r; o.textContent = W1_SC_TEXT.routes[r]; sel.appendChild(o); });
-  nb.appendChild(sel);
-  nb.appendChild(w1ScBtn(W1_SC_TEXT.start, w1ScStart));
+  // Only the shipping companies of the seller's country (the catalog), with a button for the others. Without a catalog (the door has none, the country is not known, anything odd)
+  // the form for a link or a chat is shown straight away, as before.
+  const catalog = W1_SC.carriers.length > 0;
+  if (catalog) {
+    const cn = w1ScCountryName(W1_SC.country);
+    nb.appendChild(w1ScEl('div', W1_SC_TEXT.carriersTitle + (cn || W1_SC.country) + '. ' + W1_SC_TEXT.carriersPick, 'font-size:12.5px;color:var(--text-muted);margin-top:4px;'));
+    W1_SC.carriers.forEach(function (c) { nb.appendChild(w1ScBtn(c.name, function () { w1ScStartCarrier(c); })); });
+    const nh = w1ScBtn(W1_SC_TEXT.notHere, function () { W1_SC.showForm = true; w1ScShow(); }); nh.id = 'w1-sc-nothere'; nb.appendChild(nh);
+  }
+  if (!catalog || W1_SC.showForm) {
+    if (catalog) nb.appendChild(w1ScEl('div', W1_SC_TEXT.notHereHelp, 'font-size:12.5px;color:var(--text-muted);margin-top:8px;'));
+    w1ScInput(nb, 'w1-sc-label', W1_SC_TEXT.label);
+    nb.appendChild(w1ScEl('div', W1_SC_TEXT.route, 'font-size:12.5px;margin-top:8px;'));
+    const sel = document.createElement('select'); sel.id = 'w1-sc-route'; sel.style.cssText = 'padding:8px;border-radius:8px;';
+    ['api', 'mcp'].forEach(function (r) { const o = document.createElement('option'); o.value = r; o.textContent = W1_SC_TEXT.routes[r]; sel.appendChild(o); });
+    nb.appendChild(sel);
+    nb.appendChild(w1ScBtn(W1_SC_TEXT.start, w1ScStart));
+  }
   body.appendChild(nb);
 }
 
@@ -23693,11 +23705,17 @@ function w1ScSetConn(patch) { if (W1_SC.cur) W1_SC.cur = Object.assign({}, W1_SC
 function w1ScStart() {
   const label = w1ScVal('w1-sc-label').trim(); const route = w1ScVal('w1-sc-route') || 'api';
   if (!label) return;
-  w1ScStep('start', { label: label, route: route }, function (r) {
-    const c = r.connection && typeof r.connection === 'object' ? r.connection : null; if (!c || !c.id) { w1ScMsg(W1_SC_TEXT.codes.failed, true); return; }
-    W1_SC.cur = { id: c.id, label: w1ScStr(c.label) || label, route: c.route || route, state: c.state || 'draft', hostsConfirmed: false };
-    w1ScShow();
-  });
+  w1ScStep('start', { label: label, route: route }, function (r) { w1ScAfterStart(r, label, route); });
+}
+function w1ScAfterStart(r, label, route) {
+  const c = r.connection && typeof r.connection === 'object' ? r.connection : null; if (!c || !c.id) { w1ScMsg(W1_SC_TEXT.codes.failed, true); return; }
+  W1_SC.cur = { id: c.id, label: w1ScStr(c.label) || label, route: c.route || route, state: c.state || 'draft', hostsConfirmed: false };
+  w1ScShow();
+}
+// A shipping company from the catalog of the seller's country (the catalog id is sent so the door can use what it knows about that company).
+function w1ScStartCarrier(c) {
+  if (!c || !c.name) return;
+  w1ScStep('start', { label: c.name, route: c.route || 'api', catalogId: c.id }, function (r) { w1ScAfterStart(r, c.name, c.route || 'api'); });
 }
 function w1ScDocument() {
   const text = w1ScVal('w1-sc-doc').trim(); const link = w1ScVal('w1-sc-link').trim();
@@ -23788,6 +23806,35 @@ function w1ScAddParcels() {
   });
 }
 
+// The seller's country (from the Seller Location door, expected shape until F3a reports the real one: `get` -> { ok, location:{ country: ISO code } }) and the catalog of that country
+// (Connect door, expected action `carriers` { country } -> { ok, country, carriers:[{ id, name, route }] }). Anything else (a door that does not know it, an empty list, no country)
+// means no catalog: the form for a link or a chat is shown as before.
+const W1_SC_LOC_URL = 'https://sparklly.site/webhook/seller-location';
+function w1ScCountryName(code) { try { if (typeof w1LocCountryName === 'function') return w1LocCountryName(code); } catch (e) { /* the code is shown */ } return ''; }
+async function w1ScLoadCatalog() {
+  W1_SC.carriers = []; W1_SC.country = ''; W1_SC.showForm = false;
+  try {
+    const l = await w1ScPostTo(W1_SC_LOC_URL, 'get');
+    const code = l.ok === true && l.location && typeof l.location.country === 'string' && /^[A-Z]{2}$/.test(l.location.country) ? l.location.country : '';
+    if (!code) return;
+    const r = await w1ScCall('carriers', { country: code });
+    if (r.ok !== true || !Array.isArray(r.carriers)) return;
+    const list = r.carriers.filter(function (c) { return c && typeof c === 'object' && typeof c.name === 'string' && c.name && typeof c.id === 'string' && c.id; })
+      .map(function (c) { return { id: c.id, name: c.name.slice(0, 80), route: c.route === 'mcp' ? 'mcp' : 'api' }; }).slice(0, 60);
+    if (list.length) { W1_SC.country = code; W1_SC.carriers = list; }
+  } catch (e) { W1_SC.carriers = []; }
+}
+async function w1ScPostTo(url, action) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false };
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: action }) });
+    if (!r.ok) return { ok: false };
+    const j = await r.json(); return j && typeof j === 'object' ? j : { ok: false };
+  } catch (e) { return { ok: false }; }
+}
+
 // The list. The card is drawn only from a real answer.
 async function w1ScLoad() {
   if (W1_SC.off || W1_SC.busy || Date.now() < W1_SC.pausedUntil) return;
@@ -23798,6 +23845,7 @@ async function w1ScLoad() {
     if (r.nologin) { w1ScHide(); return; }
     if (r.ok !== true || !Array.isArray(r.connections)) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; if (W1_SC.shown) w1ScMsg(w1ScErrorText(r), true); else w1ScHide(); return; }
     W1_SC.conns = r.connections.filter(function (c) { return c && typeof c === 'object' && typeof c.id === 'string'; });
+    await w1ScLoadCatalog();
     w1ScForget(); W1_SC.shown = true; w1ScShow();
   } finally { W1_SC.busy = false; }
 }
