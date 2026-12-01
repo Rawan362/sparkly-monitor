@@ -23214,5 +23214,248 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-shipping-reads-screen:js:start -->
+<script>
+// "Shipments" (Business settings): the seller's parcels from the shipping carrier connections, read only: counts by status, problem flags,
+// cash on delivery per currency, the list, and one parcel with its history. It talks only to the Shipping Reads door
+// (POST /webhook/shipping-reads, backend PR 355 and PR 377; the seller always comes from the login, no seller id is sent). The card is created and
+// shown only after the door has answered the summary with real counts, so while the door is off (503/404/502, not_available, not_ready, refused
+// connection, no login, the tables are not there, any odd answer) nothing appears and nothing is changed. Reads only: no write, no table,
+// no older path.
+const W1_SH_URL = 'https://sparklly.site/webhook/shipping-reads';
+const W1_SH_STATUS = {
+  created: 'Created', picked_up: 'Picked up', in_transit: 'On the way', out_for_delivery: 'Out for delivery', delivered: 'Delivered',
+  failed_attempt: 'Delivery failed', refused: 'Refused', returned: 'Returned', on_hold: 'On hold', unknown: 'Not explained yet'
+};
+const W1_SH_ORDER = ['created', 'picked_up', 'in_transit', 'out_for_delivery', 'on_hold', 'failed_attempt', 'refused', 'returned', 'delivered', 'unknown'];
+const W1_SH_FLAGS = { refused: 'Refused', stuck: 'Stuck', delayed: 'Delayed', needs_adjustment: 'Needs adjustment' };
+const W1_SH_TEXT = {
+  title: 'Shipments', parcelsTitle: 'Parcels', refresh: 'Refresh', back: 'Back', open: 'Open', more: 'Show more', allOpen: 'All open parcels', all: 'All parcels',
+  none: 'No parcels to show.', byStatus: 'Parcels by status', problems: 'Problems', cod: 'Cash on delivery', toCollect: 'To collect', collected: 'Collected', parcels: 'parcels',
+  badAmounts: 'Some amounts could not be read and are not counted.', truncated: 'Only the newest parcels are counted.',
+  tracking: 'Tracking number', status: 'Status', carrierSaid: 'The carrier said', where: 'Last place', updated: 'Updated', expected: 'Expected', reason: 'Reason',
+  history: 'History', order: 'Order', route: 'Connected by', routes: { api: 'API', mcp: 'MCP link', file: 'Spreadsheet' }, connections: 'Carrier connections', connected: 'Connected',
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
+  failed: 'Something went wrong. Nothing was changed.', badInput: 'That could not be opened.'
+};
+const W1_SH = { off: false, busy: false, shown: false, filter: 'open', pausedUntil: 0, detail: null, before: null, rows: [] };
+
+async function w1ShCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_SH_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed' };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1ShErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_SH_TEXT.tooMany;
+  if (c === 'network') return W1_SH_TEXT.network;
+  if (c === 'bad_input' || c === 'not_found' || c === 'ambiguous') return W1_SH_TEXT.badInput;
+  return W1_SH_TEXT.failed;
+}
+function w1ShEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1ShStr(v) { return typeof v === 'string' ? v : ''; }
+function w1ShBtn(text, fn) {
+  const b = w1ShEl('button', text, 'padding:7px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-sh', text); b.addEventListener('click', fn); return b;
+}
+function w1ShMsg(text, isError) { const m = document.getElementById('w1-sh-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1ShCard() {
+  let card = document.getElementById('w1-sh-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1ShEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-sh-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1ShHide() { const c = document.getElementById('w1-sh-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SH.shown = false; W1_SH.detail = null; }
+function w1ShWhen(v) { const d = new Date(v); return isNaN(d.getTime()) ? '' : d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+function w1ShStatusWord(s) { return W1_SH_STATUS[s] || W1_SH_STATUS.unknown; }
+function w1ShLine(box, label, value) {
+  if (!value) return;
+  const row = w1ShEl('div', '', 'display:flex;justify-content:space-between;gap:10px;font-size:13px;margin:2px 0;');
+  row.appendChild(w1ShEl('span', label, 'color:var(--text-muted);')); row.appendChild(w1ShEl('span', value)); box.appendChild(row);
+}
+function w1ShCodText(c) {
+  if (!c || typeof c !== 'object') return '';
+  const a = w1ShStr(c.amount); if (!a) return '';
+  return a + ' ' + w1ShStr(c.currency) + (c.collected === true ? ' (collected)' : '');
+}
+
+function w1ShFrame() {
+  const card = w1ShCard(); if (!card) return null;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1ShEl('div', W1_SH_TEXT.title, 'font-weight:600;margin-bottom:6px;'));
+  const bar = w1ShEl('div', '', 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;');
+  if (W1_SH.detail) {
+    bar.appendChild(w1ShBtn(W1_SH_TEXT.back, function () { W1_SH.detail = null; w1ShLoad(); }));
+  } else {
+    const sel = document.createElement('select'); sel.id = 'w1-sh-filter'; sel.style.cssText = 'padding:6px;border-radius:8px;';
+    [['open', W1_SH_TEXT.allOpen], ['all', W1_SH_TEXT.all]].concat(W1_SH_ORDER.map(function (s) { return [s, w1ShStatusWord(s)]; })).forEach(function (o) {
+      const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; if (o[0] === W1_SH.filter) op.selected = true; sel.appendChild(op);
+    });
+    sel.addEventListener('change', function () { W1_SH.filter = sel.value; W1_SH.before = null; W1_SH.rows = []; w1ShLoad(); });
+    bar.appendChild(sel);
+  }
+  bar.appendChild(w1ShBtn(W1_SH_TEXT.refresh, function () { W1_SH.before = null; W1_SH.rows = []; w1ShLoad(); }));
+  card.appendChild(bar);
+  const msg = w1ShEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-sh-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const body = w1ShEl('div'); body.id = 'w1-sh-body'; card.appendChild(body);
+  return body;
+}
+
+function w1ShRenderSummary(body, s, conns) {
+  const bs = s.byStatus && typeof s.byStatus === 'object' ? s.byStatus : {};
+  body.appendChild(w1ShEl('div', W1_SH_TEXT.byStatus, 'font-weight:600;font-size:13.5px;margin-top:6px;'));
+  const parts = [];
+  W1_SH_ORDER.forEach(function (k) { if (Number(bs[k]) > 0) parts.push(w1ShStatusWord(k) + ': ' + Number(bs[k])); });
+  body.appendChild(w1ShEl('div', parts.length ? parts.join('  |  ') : W1_SH_TEXT.none, 'font-size:13px;'));
+  const fl = s.flagged && typeof s.flagged === 'object' ? s.flagged : {};
+  const fp = []; Object.keys(W1_SH_FLAGS).forEach(function (k) { if (Number(fl[k]) > 0) fp.push(W1_SH_FLAGS[k] + ': ' + Number(fl[k])); });
+  if (fp.length) { body.appendChild(w1ShEl('div', W1_SH_TEXT.problems, 'font-weight:600;font-size:13.5px;margin-top:8px;')); body.appendChild(w1ShEl('div', fp.join('  |  '), 'font-size:13px;color:var(--danger);')); }
+  const cod = Array.isArray(s.cod) ? s.cod : [];
+  if (cod.length) {
+    body.appendChild(w1ShEl('div', W1_SH_TEXT.cod, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+    cod.forEach(function (c) {
+      if (!c || typeof c !== 'object') return;
+      const cur = w1ShStr(c.currency);
+      w1ShLine(body, W1_SH_TEXT.toCollect + ' (' + cur + ')', w1ShStr(c.toCollect) + ' (' + (Number(c.toCollectCount) || 0) + ' ' + W1_SH_TEXT.parcels + ')');
+      w1ShLine(body, W1_SH_TEXT.collected + ' (' + cur + ')', w1ShStr(c.collected) + ' (' + (Number(c.collectedCount) || 0) + ' ' + W1_SH_TEXT.parcels + ')');
+    });
+  }
+  if (Number(s.badAmounts) > 0) body.appendChild(w1ShEl('div', W1_SH_TEXT.badAmounts, 'font-size:12px;color:var(--text-muted);'));
+  if (s.truncated === true) body.appendChild(w1ShEl('div', W1_SH_TEXT.truncated, 'font-size:12px;color:var(--text-muted);'));
+  const cl = Array.isArray(conns) ? conns : [];
+  if (cl.length) {
+    body.appendChild(w1ShEl('div', W1_SH_TEXT.connections, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+    cl.forEach(function (c) { if (c && typeof c === 'object') body.appendChild(w1ShEl('div', (w1ShStr(c.label) || '-') + '  |  ' + (W1_SH_TEXT.routes[c.route] || '') + '  |  ' + (w1ShStr(c.state) || ''), 'font-size:12.5px;color:var(--text-muted);')); });
+  }
+}
+
+function w1ShRenderList(body, rows, truncated) {
+  if (!rows.length) { body.appendChild(w1ShEl('div', W1_SH_TEXT.none, 'font-size:13px;margin-top:8px;')); return; }
+  rows.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    const it = w1ShEl('div', '', 'border-top:1px solid var(--border);padding:8px 0;');
+    it.appendChild(w1ShEl('div', w1ShStr(x.trackingNumber) || W1_SH_TEXT.tracking + ' -', 'font-weight:600;font-size:14px;'));
+    const fl = Array.isArray(x.flags) ? x.flags.map(function (f) { return W1_SH_FLAGS[f]; }).filter(Boolean) : [];
+    it.appendChild(w1ShEl('div', w1ShStatusWord(x.status) + (fl.length ? '  |  ' + fl.join(', ') : ''), 'font-size:13px;' + (fl.length ? 'color:var(--danger);' : '')));
+    if (w1ShStr(x.location)) it.appendChild(w1ShEl('div', W1_SH_TEXT.where + ': ' + x.location, 'font-size:12.5px;color:var(--text-muted);'));
+    const c = w1ShCodText(x.cod); if (c) it.appendChild(w1ShEl('div', W1_SH_TEXT.cod + ': ' + c, 'font-size:12.5px;color:var(--text-muted);'));
+    const when = w1ShWhen(x.updatedAt || x.lastUpdateAt); if (when) it.appendChild(w1ShEl('div', W1_SH_TEXT.updated + ': ' + when, 'font-size:12px;color:var(--text-muted);'));
+    const id = w1ShStr(x.shipmentId);
+    if (id) it.appendChild(w1ShBtn(W1_SH_TEXT.open, function () { W1_SH.detail = id; w1ShLoad(); }));
+    body.appendChild(it);
+  });
+  if (truncated) body.appendChild(w1ShBtn(W1_SH_TEXT.more, function () { w1ShMore(); }));
+}
+
+function w1ShRenderDetail(body, r) {
+  const s = r.shipment && typeof r.shipment === 'object' ? r.shipment : {};
+  body.appendChild(w1ShEl('div', w1ShStr(s.trackingNumber) || '-', 'font-weight:600;margin-top:6px;'));
+  w1ShLine(body, W1_SH_TEXT.status, w1ShStatusWord(s.status));
+  w1ShLine(body, W1_SH_TEXT.carrierSaid, w1ShStr(s.rawStatus));
+  w1ShLine(body, W1_SH_TEXT.where, w1ShStr(s.location));
+  w1ShLine(body, W1_SH_TEXT.updated, w1ShWhen(s.lastUpdateAt || s.updatedAt));
+  w1ShLine(body, W1_SH_TEXT.expected, w1ShWhen(s.expectedAt));
+  w1ShLine(body, W1_SH_TEXT.reason, w1ShStr(s.reason));
+  w1ShLine(body, W1_SH_TEXT.cod, w1ShCodText(s.cod));
+  w1ShLine(body, W1_SH_TEXT.route, W1_SH_TEXT.routes[s.route] || '');
+  const fl = Array.isArray(s.flags) ? s.flags.map(function (f) { return W1_SH_FLAGS[f]; }).filter(Boolean) : [];
+  if (fl.length) body.appendChild(w1ShEl('div', fl.join(', '), 'font-size:13px;color:var(--danger);margin-top:4px;'));
+  const ev = Array.isArray(r.events) ? r.events : [];
+  body.appendChild(w1ShEl('div', W1_SH_TEXT.history, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
+  if (!ev.length) body.appendChild(w1ShEl('div', W1_SH_TEXT.none, 'font-size:12.5px;color:var(--text-muted);'));
+  ev.forEach(function (e) {
+    if (!e || typeof e !== 'object') return;
+    const when = w1ShWhen(e.occurredAt);
+    body.appendChild(w1ShEl('div', w1ShStatusWord(e.status) + (w1ShStr(e.rawStatus) ? ' (' + e.rawStatus + ')' : '') + (w1ShStr(e.location) ? '  |  ' + e.location : '') + (when ? '  |  ' + when : ''), 'font-size:12.5px;border-top:1px solid var(--border);padding:4px 0;'));
+  });
+}
+
+function w1ShListBody() {
+  const f = W1_SH.filter; const b = { limit: 50 };
+  if (f === 'open') b.open = true; else if (f !== 'all') b.status = f;
+  if (W1_SH.before) b.before = W1_SH.before;
+  return b;
+}
+
+// Reads the view on top: one parcel, or the counts and the list. The card is drawn only from real answers.
+async function w1ShLoad() {
+  if (W1_SH.off || W1_SH.busy || Date.now() < W1_SH.pausedUntil) return;
+  W1_SH.busy = true;
+  try {
+    if (W1_SH.detail) {
+      const d = await w1ShCall('detail', { shipment_id: W1_SH.detail });
+      if (d.off) { W1_SH.off = true; w1ShHide(); return; }
+      if (d.nologin) { w1ShHide(); return; }
+      if (d.ok !== true) { W1_SH.detail = null; if (W1_SH.shown) w1ShMsg(w1ShErrorText(d), true); else w1ShHide(); return; }
+      const body = w1ShFrame(); if (!body) return;
+      w1ShRenderDetail(body, d); W1_SH.shown = true; return;
+    }
+    const s = await w1ShCall('summary');
+    if (s.off) { W1_SH.off = true; w1ShHide(); return; }
+    if (s.nologin) { w1ShHide(); return; }
+    if (s.ok !== true) {
+      if (s.code === 'tooMany') W1_SH.pausedUntil = Date.now() + 30000;
+      if (W1_SH.shown) w1ShMsg(w1ShErrorText(s), true); else w1ShHide();
+      return;
+    }
+    const l = await w1ShCall('list', w1ShListBody());
+    const c = await w1ShCall('connections');
+    const body = w1ShFrame(); if (!body) return;
+    W1_SH.rows = l.ok === true && Array.isArray(l.shipments) ? l.shipments : [];
+    W1_SH.before = l.ok === true && l.truncated === true && W1_SH.rows.length ? (W1_SH.rows[W1_SH.rows.length - 1].updatedAt || null) : null;
+    w1ShRenderSummary(body, s, c.ok === true ? c.connections : []);
+    body.appendChild(w1ShEl('div', W1_SH_TEXT.parcelsTitle, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
+    if (l.ok !== true) w1ShMsg(w1ShErrorText(l), true);
+    w1ShRenderList(body, W1_SH.rows, !!W1_SH.before);
+    W1_SH.shown = true;
+  } finally { W1_SH.busy = false; }
+}
+
+// "Show more": the next page of the list, older than the last parcel shown. Only the list is read again.
+async function w1ShMore() {
+  if (W1_SH.busy || !W1_SH.before) return;
+  W1_SH.busy = true;
+  try {
+    const l = await w1ShCall('list', w1ShListBody());
+    if (l.ok !== true) { if (l.code === 'tooMany') W1_SH.pausedUntil = Date.now() + 30000; w1ShMsg(w1ShErrorText(l), true); return; }
+    const more = Array.isArray(l.shipments) ? l.shipments : [];
+    W1_SH.rows = W1_SH.rows.concat(more);
+    W1_SH.before = l.truncated === true && more.length ? (more[more.length - 1].updatedAt || null) : null;
+    const body = document.getElementById('w1-sh-body');
+    if (body) {
+      body.querySelectorAll('[data-w1-sh="Show more"]').forEach(function (b) { b.remove(); });
+      if (more.length) w1ShRenderList(body, more, !!W1_SH.before);
+    }
+  } finally { W1_SH.busy = false; }
+}
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_SH.shown) { W1_SH.detail = null; w1ShLoad(); } } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-shipping-reads-screen:js:end -->
 </body>
 </html>
