@@ -5707,7 +5707,8 @@ async function sb(path) {
 async function logSystemError(source, message, context) {
   debugLog(source + ': ' + message); // also keep in the local session log
   try {
-    await fetch(SUPABASE_URL + '/rest/v1/system_errors', {
+    // The Seller Client Logs door first (the seller is taken from the login when there is one); the older direct insert runs when it is not available.
+    if (!(await w1ClSend('systemError', { source: source, message: String(message).slice(0, 500), context: context || null }))) await fetch(SUPABASE_URL + '/rest/v1/system_errors', {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID || null, source, error_message: String(message).slice(0, 500), context: context || null })
@@ -6425,17 +6426,26 @@ async function w3DeliveryMarks(filters) {
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return null;
+  let r;
   try {
-    const r = await fetch(SELLER_DELIVERY_MARKS_URL, {
+    r = await fetch(SELLER_DELIVERY_MARKS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ token: token, action: 'marks' }, filters || {}))
     });
-    if (!r.ok) { if (r.status === 429 || r.status === 503) w3MarksPausedUntil = Date.now() + 30000; return null; }
-    const j = await r.json();
-    if (j && j.ok === true && j.connected !== false && Array.isArray(j.marks)) return j.marks;
-    return null;
-  } catch (e) { return null; }
+  } catch (e) { return null; }   // a network problem: the older direct read runs
+  if (r.status === 429 || r.status === 503) w3MarksPausedUntil = Date.now() + 30000;
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) return null;
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true && j.connected !== false && Array.isArray(j.marks)) return j.marks;
+  // Not a mark list. A REAL refusal (an object with ok false and an error word, except not_available) never falls back: it is thrown, and
+  // every caller treats it like a failed read (the ticks stay as they are). Anything else is a contract mismatch, a seller with no connected
+  // number or not_available: the older direct read runs.
+  if (!j || typeof j !== 'object' || Array.isArray(j) || j.ok !== false) return null;
+  const code = j.error || j.code;
+  if (typeof code !== 'string' || !code || code === 'not_available') return null;
+  throw new Error('Delivery marks refused: ' + code);
 }
 // <w3-delivery-marks:js:end>
 
@@ -6911,25 +6921,54 @@ function avatarColor(phone) {
 // <w3-chats-read-door:js:start>
 // The chat screens read the Seller Chats Read door (POST /webhook/seller-chats-read, actions chatList, chatPoll, thread, older) with the
 // person's own login instead of reading conversations, client_status, customers and call_recordings with the public key.
-// w3ChatsRead returns the door's answer (an object with ok true) or null when the door cannot answer (no login, 404/502/503/429, a refused
-// call such as not_available, a network problem): the caller then uses its older direct reads, so the chats keep working.
+// w3ChatsRead answers one of three things:
+//   - the door's answer (an object with ok true);
+//   - null: the door cannot be used, so the caller runs its older direct reads (no login on this device, HTTP 404/502/503/429, the door
+//     saying not_available, a network problem). After a 429 or a 503 the door is left alone for 30 seconds;
+//   - { ok: false, code }: the door REFUSED: an answer that is an object with ok false and an error word (for example not_logged_in,
+//     no_seller, read_failed). That never falls back: the screen keeps what it shows, and for not_logged_in the person is asked to sign
+//     in again. Any other answer that is not { ok: true } is a CONTRACT MISMATCH (not an object, an object without ok false and an error
+//     word, not JSON, or an unexpected HTTP status without a refusal): it is not a refusal, so the caller falls back (null).
 const SELLER_CHATS_READ_URL = 'https://sparklly.site/webhook/seller-chats-read';
 let w3ChatsPausedUntil = 0;
+let w3ChatsNoticeAt = 0;
 async function w3ChatsRead(action, extra) {
   if (Date.now() < w3ChatsPausedUntil) return null;
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return null;
+  let r;
   try {
-    const r = await fetch(SELLER_CHATS_READ_URL, {
+    r = await fetch(SELLER_CHATS_READ_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {}))
     });
-    if (!r.ok) { if (r.status === 429 || r.status === 503) w3ChatsPausedUntil = Date.now() + 30000; return null; }
-    const j = await r.json();
-    return j && j.ok === true ? j : null;
   } catch (e) { return null; }
+  if (r.status === 429 || r.status === 503) w3ChatsPausedUntil = Date.now() + 30000;
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) return null;
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true) return j;
+  if (!j || typeof j !== 'object' || Array.isArray(j) || j.ok !== false) return null;   // contract mismatch: fall back
+  const code = j.error || j.code;
+  if (typeof code !== 'string' || !code) return null;   // contract mismatch: fall back
+  if (code === 'not_available') return null;
+  return { ok: false, code: code };
+}
+// A refusal: keep what is on screen. For a login problem, a small note asks the person to sign in again (at most once a minute).
+function w3ChatsRefused(door) {
+  try { debugLog('chats read door refused: ' + (door && door.code)); } catch (e) {}
+  if (!door || door.code !== 'not_logged_in' || Date.now() - w3ChatsNoticeAt < 60000) return;
+  w3ChatsNoticeAt = Date.now();
+  try {
+    const el = document.createElement('div');
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:9000;max-width:92vw;background:var(--panel);border:1px solid var(--border);border-radius:20px;padding:8px 14px;font-size:13.5px;box-shadow:0 4px 16px rgba(0,0,0,.18);';
+    el.textContent = 'Please sign out and sign in again.';
+    document.body.appendChild(el);
+    setTimeout(function() { try { el.remove(); } catch (e) {} }, 8000);
+  } catch (e) {}
 }
 // The call items of the open chat, from the door's call rows (id, duration_seconds, ended_at): the same cards fetchCallRecordingCards makes.
 function w3CallCardsFromRows(found) {
@@ -6944,7 +6983,9 @@ async function loadConversations() {
   // Seller Chats Read door first. changed === false: the list is as it was, nothing is rebuilt (it is still drawn, so "3m ago" keeps moving).
   // Any other case where the door cannot answer: the four direct reads below run exactly as before (W3-FALLBACK-REMOVE).
   const door = await w3ChatsRead('chatList', w3ChatListCursor ? { since: w3ChatListCursor } : {});
-  const keepList = !!(door && door.changed === false);
+  const refused = !!(door && door.ok === false);   // a refusal never falls back: the list stays as it is
+  if (refused) w3ChatsRefused(door);
+  const keepList = !!(door && (door.changed === false || refused));
   if (!keepList) {
   const useDoor = !!(door && Array.isArray(door.conversations) && Array.isArray(door.clientStatus) && Array.isArray(door.customers));
   w3ChatListCursor = useDoor && typeof door.cursor === 'string' ? door.cursor : null;
@@ -7889,9 +7930,60 @@ window.cancelReplyMode = function() {
   if (bar) bar.classList.remove('show');
 };
 
+// <w4-marks-door:js:start>
+// The star and pin marks on chat messages go through the Seller Chats door (POST /webhook/seller-chats, actions toggleStar and togglePin) with the
+// person's own login instead of reading and writing the message row with the public key. The door finds the seller from the login and flips ONE
+// mark of ONE message of that seller: it answers the new state. The seller is never sent.
+// w4MarkToggle answers one of three things:
+//   { fallback: true }                     the door could not take it and did nothing (no login on this device, a refused connection or a network
+//                                          problem, 503/404/502, the door's "not_available", or a table or id the door would refuse): the older direct path runs.
+//   { ok: true, body }                     the door did it.
+//   { ok: false, code, message, relogin }  the door refused, or a 429 ("try again in a moment"). NEVER falls back: a write is never repeated by itself.
+// After a 503 the door is left alone for 30 seconds (the older direct path is used meanwhile).
+const W4_MARK_TABLES = ['conversations', 'seller_web_chat_log'];
+const W4_MARK_PAUSE_MS = 30000;
+const W4_MARK_TEXT = {
+  relogin: 'Please sign out and sign in again, then try once more.',
+  slowDown: 'Please try again in a moment.',
+  failed: 'We could not save the change. Nothing was changed.'
+};
+let w4MarkPausedUntil = 0;
+async function w4MarkToggle(action, table, id) {
+  if (W4_MARK_TABLES.indexOf(table) < 0 || !/^[A-Za-z0-9-]{1,64}$/.test(String(id))) return { fallback: true };
+  if (Date.now() < w4MarkPausedUntil) return { fallback: true };
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { fallback: true };
+  let r;
+  try {
+    r = await fetch(SELLER_CHATS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: action, table: table, id: id }) });
+  } catch (e) { return { fallback: true }; }
+  if (r.status === 503) { w4MarkPausedUntil = Date.now() + W4_MARK_PAUSE_MS; return { fallback: true }; }
+  if (r.status === 429) return { ok: false, code: 'rate_limited', message: W4_MARK_TEXT.slowDown };
+  if (r.status === 404 || r.status === 502) return { fallback: true };
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true) return { ok: true, body: j };
+  const code = j && (j.error || j.code);
+  if (code === 'not_available') return { fallback: true };
+  if (code === 'not_logged_in') return { ok: false, code: code, message: W4_MARK_TEXT.relogin, relogin: true };
+  return { ok: false, code: code || 'failed', message: (j && typeof j.message === 'string' && j.message) ? j.message : W4_MARK_TEXT.failed };
+}
+// After a refusal the person is told (a message that is simply gone, no_message, only reloads the chat). The chat is reloaded either way.
+function w4MarkRefused(r) { if (r.code !== 'no_message') alert(r.message); }
+// <w4-marks-door:js:end>
+
 window.toggleStarMessage = async function(id, table) {
   closeMessageActionMenu();
   try {
+    // Door first (Seller Chats: toggleStar); the older read and PATCH when the door cannot take it. A refusal is shown and never retried directly.
+    const w4r = await w4MarkToggle('toggleStar', table, id);
+    if (!w4r.fallback) {
+      if (!w4r.ok) w4MarkRefused(w4r);
+      if (ahmadChatOpen) renderAhmadChatPanel(true);
+      else if (activePhone) loadThread(activePhone, true);
+      return;
+    }
     const rows = await sb(table + '?id=eq.' + id + '&select=starred');
     const current = rows && rows[0] ? rows[0].starred : false;
     await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
@@ -7907,6 +7999,14 @@ window.toggleStarMessage = async function(id, table) {
 window.togglePinMessage = async function(id, table) {
   closeMessageActionMenu();
   try {
+    // Door first (Seller Chats: togglePin); the older read and PATCH when the door cannot take it. A refusal is shown and never retried directly.
+    const w4r = await w4MarkToggle('togglePin', table, id);
+    if (!w4r.fallback) {
+      if (!w4r.ok) w4MarkRefused(w4r);
+      if (ahmadChatOpen) renderAhmadChatPanel(true);
+      else if (activePhone) loadThread(activePhone, true);
+      return;
+    }
     const rows = await sb(table + '?id=eq.' + id + '&select=pinned');
     const current = rows && rows[0] ? rows[0].pinned : false;
     await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
@@ -8523,6 +8623,7 @@ window.loadOlderThreadMessages = async function(phone) {
   try {
     // Seller Chats Read door first (action older: the 100 rows before this time and their call items); older direct reads as the fallback.
     const doorOlder = await w3ChatsRead('older', { phone: String(phone), before: String(oldest) });
+    if (doorOlder && doorOlder.ok === false) { w3ChatsRefused(doorOlder); throw new Error('Chat read refused: ' + doorOlder.code); }   // a refusal never falls back
     const useDoorOlder = !!(doorOlder && Array.isArray(doorOlder.rows));
     const older = useDoorOlder ? doorOlder.rows.slice() : await sb(
       'conversations?phone_number=eq.' + phone + '&seller_id=eq.' + SELLER_CHAT_ID +
@@ -8817,6 +8918,7 @@ async function fastPollOpenChat() {
     // older direct reads run as before (W3-FALLBACK-REMOVE).
     const door = await w3ChatsRead('chatPoll', { phone: String(phone) });
     if (phone !== activePhone) return;
+    if (door && door.ok === false) { w3ChatsRefused(door); return; }   // a refusal never falls back: nothing is refreshed
     let newest;
     if (door && typeof door.cursor === 'string') newest = door.cursor;
     else {
@@ -8891,6 +8993,7 @@ async function loadThread(phone, silent) {
   // Seller Chats Read door first (action thread: the newest 200 rows, the typing time and the call items). When the door cannot answer,
   // the three older direct reads below run as before (W3-FALLBACK-REMOVE).
   const doorThread = await w3ChatsRead('thread', { phone: String(phone) });
+  if (doorThread && doorThread.ok === false) { w3ChatsRefused(doorThread); throw new Error('Chat read refused: ' + doorThread.code); }   // a refusal never falls back
   const useDoorThread = !!(doorThread && Array.isArray(doorThread.rows));
   let rows = useDoorThread ? doorThread.rows.slice() : await sb(
     // Same fix as the Ahmad chat: fetch the NEWEST 200 (descending), not
@@ -9584,7 +9687,8 @@ window.sendAhmadMessage = async function() {
   textarea.focus(); // the old renderAhmadChatPanel() rebuild was destroying and recreating this element, losing focus every time — this fixes that
 
   try {
-    await fetch(SUPABASE_URL + '/rest/v1/seller_web_chat_log', {
+    // The Seller Small Writes door first (the seller comes from the login); the older direct write runs when it is not available.
+    if ((await w1SwTry('assistantMessage', { message: message })) === null) await fetch(SUPABASE_URL + '/rest/v1/seller_web_chat_log', {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID, role: 'seller', message })
@@ -9689,9 +9793,12 @@ window.toggleRecording = async function(phone) {
     // Technical note for troubleshooting voice notes: what this device's microphone really records.
     try {
       const ts = stream.getAudioTracks()[0] && stream.getAudioTracks()[0].getSettings ? stream.getAudioTracks()[0].getSettings() : {};
-      fetch(SUPABASE_URL + '/rest/v1/debug_log', { method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-        body: JSON.stringify({ source: 'mic-settings', data: { channelCount: ts.channelCount, sampleRate: ts.sampleRate, echoCancellation: ts.echoCancellation, noiseSuppression: ts.noiseSuppression, ua: (navigator.userAgent || '').slice(0, 140) } }) }).catch(() => {});
+      const micNote = { channelCount: ts.channelCount, sampleRate: ts.sampleRate, echoCancellation: ts.echoCancellation, noiseSuppression: ts.noiseSuppression, ua: (navigator.userAgent || '').slice(0, 140) };
+      w1ClSend('debugLog', { source: 'mic-settings', data: micNote }).then(function(done) {
+        if (!done) return fetch(SUPABASE_URL + '/rest/v1/debug_log', { method: 'POST',
+          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify({ source: 'mic-settings', data: micNote }) });
+      }).catch(() => {});
     } catch (e) {}
 
     const candidates = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/mpeg'];
@@ -10222,12 +10329,44 @@ window.doLoginWithEmail = async function() {
   }
 };
 
+// <w3-admin-read-door:js:start>
+// The login's admin check reads the Seller Admin Reads door (POST /webhook/seller-admin-reads, action isAdmin, backend PR 321 NOTES.md) with the
+// person's own login token instead of reading admin_users with the public key. The door answers a plain yes or no for the person who is logged in.
+// w3AdminCheck answers one of four things:
+//   - true: the door says this login is an administrator (never trusted from anything but the door's own yes);
+//   - false: the door says no. CONTRACT MISMATCH, listed in the pull request: the door matches the admin list by email while the web app matches
+//     by auth_user_id (1-MAIN and T2 are settling which). Until that is settled, a "no" is confirmed by the older direct check, so a real
+//     administrator can never be turned into a seller by the door's way of matching (the caller does that check);
+//   - null: the door cannot be used (HTTP 429/503/404/502, not_available, a network problem, no token): the caller runs the older direct check;
+//   - throws: the door REFUSED (not_logged_in, read_failed, ...). That never falls back; the sign-in screen shows its usual "try again".
+const SELLER_ADMIN_READS_URL = 'https://sparklly.site/webhook/seller-admin-reads';
+let w3AdminPausedUntil = 0;
+async function w3AdminCheck(token) {
+  if (Date.now() < w3AdminPausedUntil || !token) return null;
+  let r;
+  try {
+    r = await fetch(SELLER_ADMIN_READS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: 'isAdmin' }) });
+  } catch (e) { return null; }
+  if (r.status === 429 || r.status === 503) w3AdminPausedUntil = Date.now() + 30000;
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) return null;
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j.ok !== 'boolean') return null;   // not an answer of this door at all: treated as "cannot answer", never as a refusal
+  if (j.ok === true && typeof j.admin === 'boolean') return j.admin;
+  const code = (j && (j.error || j.code)) || 'bad_answer';
+  if (code === 'not_available') return null;
+  throw new Error('Admin check refused: ' + code);
+}
+// <w3-admin-read-door:js:end>
+
 // What happens after a successful sign-in (also used after a password reset): admin or seller, then the app.
 async function w1LoginAfterAuth(authData, email) {
     // Admin accounts are checked first and are completely separate from
     // seller accounts — an admin login has no chat_id/seller profile at all,
     // it goes straight to the platform-wide admin chat instead.
-    const adminRows = await fetch(SUPABASE_URL + '/rest/v1/admin_users?auth_user_id=eq.' + authData.user.id + '&select=id', {
+    // Seller Admin Reads door first. Only the door's "yes" is taken as it is; "no" or "cannot answer" run the older direct check (below).
+    const doorAdmin = await w3AdminCheck(authData.access_token);
+    const adminRows = doorAdmin === true ? [{}] : await fetch(SUPABASE_URL + '/rest/v1/admin_users?auth_user_id=eq.' + authData.user.id + '&select=id', {   // W3-FALLBACK-REMOVE
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     }).then(r => r.json());
     if (adminRows && adminRows.length > 0) {
@@ -10448,7 +10587,7 @@ function currencyCodeToSymbol(code) {
 async function ensureSellerCurrency() {
   if (cachedSellerCurrency !== null) return cachedSellerCurrency;
   try {
-    const res = await fetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=currency_label', {
+    const res = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=currency_label', {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     });
     const data = await res.json();
@@ -11074,7 +11213,7 @@ function fitInvoiceDoc() {
 window.addEventListener('resize', fitInvoiceDoc);
 
 async function fetchInvoiceConfig() {
-  const configRes = await fetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=invoice_business_name,invoice_layout,currency_label,alt_currency_label,alt_currency_rate,alt_currency_operation,show_alt_currency_in_pos,invoice_logo_url,invoice_phone,invoice_email,invoice_address,invoice_footer', {
+  const configRes = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=invoice_business_name,invoice_layout,currency_label,alt_currency_label,alt_currency_rate,alt_currency_operation,show_alt_currency_in_pos,invoice_logo_url,invoice_phone,invoice_email,invoice_address,invoice_footer', {
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
   }).then(r => r.json());
   const config = (configRes && configRes[0]) || {};
@@ -11471,7 +11610,7 @@ window.openOrderCreateForm = async function() {
   posCurrencySymbol = _currency ? currencyCodeToSymbol(_currency) : '';
 
   try {
-    const sellingRes = await fetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=selling_type,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation', {
+    const sellingRes = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=selling_type,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation', {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     });
     const sellingData = await sellingRes.json();
@@ -12305,16 +12444,25 @@ async function w3DotsFetch() {
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return null;
+  let r;
   try {
-    const r = await fetch(SELLER_COUNTS_URL, {
+    r = await fetch(SELLER_COUNTS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: token, action: 'dots' })
     });
-    if (!r.ok) { if (r.status === 429 || r.status === 503) w3DotsPausedUntil = Date.now() + 30000; return null; }
-    const j = await r.json();
-    return j && j.ok === true ? { orders: j.orders, inbox: j.inbox, notifications: j.notifications } : null;
-  } catch (e) { return null; }
+  } catch (e) { return null; }   // a network problem: the older direct reads run
+  if (r.status === 429 || r.status === 503) w3DotsPausedUntil = Date.now() + 30000;
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) return null;
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true) return { orders: j.orders, inbox: j.inbox, notifications: j.notifications };
+  // A REAL refusal (an object with ok false and an error word, except not_available) never falls back: the dots stay as they are this tick.
+  // Anything else is a contract mismatch or not_available: the older direct reads run.
+  if (!j || typeof j !== 'object' || Array.isArray(j) || j.ok !== false) return null;
+  const code = j.error || j.code;
+  if (typeof code !== 'string' || !code || code === 'not_available') return null;
+  return { refused: true, code: code };
 }
 async function w3DotsGet(allowShared) {
   if (Date.now() < w3DotsPausedUntil) return null;
@@ -12331,6 +12479,7 @@ async function checkOrdersBox(allowShared) {
   try {
     let n;
     const d = await w3DotsGet(allowShared === true);
+    if (d && d.refused) return;   // a real refusal never falls back: change nothing this tick
     if (d && typeof d.orders === 'number') n = d.orders;
     else if (d && d.orders === null) return;   // the door could not read this one: change nothing this tick
     else {
@@ -12401,7 +12550,7 @@ async function loadOrdersBox() {
     const [itemRows, custRows, cfgRows, prodRows] = await Promise.all([
       sb('order_items?order_id=in.(' + ids.join(',') + ')&select=order_id,product_name,quantity,unit_price,line_total').catch(() => []),
       phones.length ? sb('customers?seller_id=eq.' + seller + '&phone=in.(' + phones.map(encodeURIComponent).join(',') + ')&select=phone,name').catch(() => []) : Promise.resolve([]),
-      sb('seller_sales_config?chat_id=eq.' + seller + '&select=allows_delivery,allows_pickup&limit=1').catch(() => []),
+      w1SrSb('seller_sales_config?chat_id=eq.' + seller + '&select=allows_delivery,allows_pickup&limit=1').catch(() => []),
       sb('seller_products?chat_id=eq.' + seller + '&is_active=eq.true&select=order_flow_type&limit=50').catch(() => []),
     ]);
 
@@ -13088,7 +13237,7 @@ async function loadAlerts() {
   try {
     // Overdue pending orders (2+ days) — mirrors the same threshold n8n uses
     const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-    const overdueRes = await fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.PENDING&created_at=lte.' + twoDaysAgo + '&select=phone,product_name,order_total,created_at&limit=10', {
+    const overdueRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.PENDING&created_at=lte.' + twoDaysAgo + '&select=phone,product_name,order_total,created_at&limit=10', {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     });
     const overdue = await overdueRes.json() || [];
@@ -13101,7 +13250,7 @@ async function loadAlerts() {
   try {
     // Silent WARM customers (14+ days) — mirrors the same threshold n8n uses
     const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-    const silentRes = await fetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&last_reply_date=lte.' + fourteenDaysAgo + '&list_status=eq.WARM&select=phone,name,total_orders&limit=10', {
+    const silentRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&last_reply_date=lte.' + fourteenDaysAgo + '&list_status=eq.WARM&select=phone,name,total_orders&limit=10', {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     });
     const silent = await silentRes.json() || [];
@@ -13115,7 +13264,7 @@ async function loadAlerts() {
     // Cash not yet collected — only ever appears if this seller has actually
     // used mark_cod themselves; nothing auto-populates this anymore, so a
     // fully-prepaid business will never see this alert at all.
-    const codRes = await fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.DELIVERED&cod_collected=eq.false&select=phone,product_name,order_total&limit=10', {
+    const codRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.DELIVERED&cod_collected=eq.false&select=phone,product_name,order_total&limit=10', {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     });
     const codPending = await codRes.json() || [];
@@ -13128,7 +13277,7 @@ async function loadAlerts() {
 
   try {
     // Low stock — only for products that actually have stock tracking turned on
-    const stockRes = await fetch(SUPABASE_URL + '/rest/v1/seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&track_stock=eq.true&select=product_name,stock_quantity,low_stock_threshold', {
+    const stockRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&track_stock=eq.true&select=product_name,stock_quantity,low_stock_threshold', {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     });
     const tracked = await stockRes.json() || [];
@@ -13212,6 +13361,7 @@ async function checkInboxDot(allowShared) {
   try {
     let hasPending;
     const d = await w3DotsGet(allowShared === true);
+    if (d && d.refused) return;   // a real refusal never falls back: change nothing this tick
     if (d && typeof d.inbox === 'boolean') hasPending = d.inbox;
     else if (d && d.inbox === null) return;   // the door could not read this one: change nothing this tick
     else {
@@ -13231,6 +13381,7 @@ async function checkNotificationsDot(allowShared) {
   try {
     let hasUnread;
     const d = await w3DotsGet(allowShared === true);
+    if (d && d.refused) return;   // a real refusal never falls back: change nothing this tick
     if (d && typeof d.notifications === 'boolean') hasUnread = d.notifications;
     else if (d && d.notifications === null) return;   // the door could not read this one: change nothing this tick
     else {
@@ -13791,6 +13942,8 @@ window.agentNewGroup = async function() {
   const name = (prompt('Name of the new group (for example: Wholesale customers):') || '').trim();
   if (!name) return;
   try {
+    const w1Group = await w1SwTry('newGroup', { name: name });
+    if (w1Group !== null) { await agentLoadGroups(w1Group.groupId); return; }
     const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
     const r = await fetch(SUPABASE_URL + '/rest/v1/customer_groups', { method: 'POST', headers, body: JSON.stringify({ seller_id: SELLER_CHAT_ID, name }) });
     if (!r.ok) throw new Error('Could not create the group (' + r.status + ')');
@@ -13806,6 +13959,7 @@ async function agentPrepareGroup(q) {
   const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' };
   const extra = String(document.getElementById('inbox-agent-group-numbers').value || '').split(/[\s,;]+/).map(x => x.replace(/\D/g, '')).filter(x => x.length >= 6);
   const phones = Array.from(new Set([String(q.phone_number).replace(/^\+/, '')].concat(extra)));
+  if ((await w1SwTry('addGroupMembers', { groupId: gid, phones: phones })) !== null) return gid;   // the door adds them to this seller's own group; the older direct write below runs when it is not available
   const r = await fetch(SUPABASE_URL + '/rest/v1/customer_group_members?on_conflict=group_id,phone_number', { method: 'POST', headers, body: JSON.stringify(phones.map(p => ({ group_id: gid, seller_id: SELLER_CHAT_ID, phone_number: p }))) });
   if (!r.ok) throw new Error('Could not add customers to the group (' + r.status + ')');
   return gid;
@@ -14407,11 +14561,11 @@ window.renameBcConversationPrompt = async function() {
   const newTitle = prompt('Rename conversation', currentTitle);
   if (!newTitle || !newTitle.trim()) return;
   try {
-    await fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + convId, {
+    await w1BcRun('chats', 'rename', { conversationId: convId, title: newTitle.trim() }, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + convId, {
       method: 'PATCH',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ title: newTitle.trim() })
-    });
+    }); }, 'Chat renamed.');
     await loadBusinessChatConversationList();
   } catch (e) {
     debugLog('renameBcConversationPrompt failed: ' + (e && e.message));
@@ -14425,11 +14579,11 @@ window.toggleBcConversationPin = async function() {
   const item = document.querySelector('.bc-conv-item[data-id="' + convId + '"]');
   const currentlyPinned = item && item.dataset.pinned === 'true';
   try {
-    await fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + convId, {
+    await w1BcRun('chats', 'setPinned', { conversationId: convId, pinned: !currentlyPinned }, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + convId, {
       method: 'PATCH',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ pinned: !currentlyPinned })
-    });
+    }); }, !currentlyPinned ? 'Chat pinned.' : 'Chat unpinned.');
     await loadBusinessChatConversationList();
   } catch (e) {
     debugLog('toggleBcConversationPin failed: ' + (e && e.message));
@@ -14492,13 +14646,19 @@ function closeBcSidebarOnMobile() {
 
 window.startNewBusinessChat = async function() {
   try {
+    // The Seller Business Chats door first (an empty chat for this seller, titled "New Chat"); the older direct insert runs when it is not available.
+    let w1Created;
+    try { w1Created = await w1BcTry('chats', 'create', {}); } catch (e) { w1BcNote(e && e.message ? e.message : W1_BC_TEXT.failed, true); return; }
+    let newConv;
+    if (w1Created !== null) { newConv = w1Created.conversation; } else {
     const res = await fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations', {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation' },
       body: JSON.stringify({ chat_id: SELLER_CHAT_ID, title: 'New Chat' })
     });
     const rows = await res.json();
-    const newConv = rows && rows[0];
+    newConv = rows && rows[0];
+    }
     if (!newConv) return;
     activeConversationId = newConv.id;
     bcHistory = [];
@@ -14554,10 +14714,10 @@ window.openExistingBusinessConversation = async function(conversationId) {
 
 window.deleteBusinessConversation = async function(conversationId) {
   try {
-    await fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + conversationId, {
+    await w1BcDelete(conversationId, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + conversationId, {
       method: 'DELETE',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
-    });
+    }); });
     if (activeConversationId === conversationId) {
       await loadBusinessChatConversationList();
       const list = document.querySelectorAll('.bc-conv-item');
@@ -14696,10 +14856,10 @@ window.retryAiMessage = async function(wrapEl) {
     // see the old answer and the retry will look like it did nothing.
     if (activeConversationId && staleTimestamp) {
       try {
-        await fetch(SUPABASE_URL + '/rest/v1/business_chat_messages?conversation_id=eq.' + activeConversationId + '&created_at=gte.' + encodeURIComponent(staleTimestamp), {
+        await w1BcDeleteFrom(activeConversationId, staleTimestamp, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_messages?conversation_id=eq.' + activeConversationId + '&created_at=gte.' + encodeURIComponent(staleTimestamp), {
           method: 'DELETE',
           headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
-        });
+        }); });
       } catch (e) {}
     }
     await sendBusinessChatTurn(userText);
@@ -14731,10 +14891,10 @@ window.editUserMessage = async function(wrapEl) {
     // after it from Supabase too, for a saved conversation.
     if (activeConversationId && editedTimestamp) {
       try {
-        await fetch(SUPABASE_URL + '/rest/v1/business_chat_messages?conversation_id=eq.' + activeConversationId + '&created_at=gte.' + encodeURIComponent(editedTimestamp), {
+        await w1BcDeleteFrom(activeConversationId, editedTimestamp, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_messages?conversation_id=eq.' + activeConversationId + '&created_at=gte.' + encodeURIComponent(editedTimestamp), {
           method: 'DELETE',
           headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
-        });
+        }); });
       } catch (e) {}
     }
     document.getElementById('bc-input').value = text;
@@ -14979,7 +15139,7 @@ async function loadDebts() {
     // Every order ever placed for this seller — debt is simply what's left
     // unpaid (order_total minus amount_received), summed per customer.
     // Pure client-side aggregation since this is a REST endpoint, not SQL.
-    const ordersRes = await fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=neq.CANCELLED&select=phone,order_total,amount_received', {
+    const ordersRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=neq.CANCELLED&select=phone,order_total,amount_received', {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     });
     const orders = await ordersRes.json() || [];
@@ -15012,7 +15172,7 @@ async function loadDebts() {
     // number for anyone who was never saved with a name.
     cachedDebtorNames = {};
     try {
-      const custRes = await fetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=phone,name', {
+      const custRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=phone,name', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       });
       (await custRes.json() || []).forEach(c => { cachedDebtorNames[c.phone] = c.name; });
@@ -15091,10 +15251,10 @@ async function renderDebtDetail() {
 
   try {
     const [ordersRes, paymentsRes] = await Promise.all([
-      fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&phone=eq.' + encodeURIComponent(phone) + '&order_status=neq.CANCELLED&select=id,order_total,amount_received,created_at,product_name&order=created_at.asc', {
+      w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&phone=eq.' + encodeURIComponent(phone) + '&order_status=neq.CANCELLED&select=id,order_total,amount_received,created_at,product_name&order=created_at.asc', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json()),
-      fetch(SUPABASE_URL + '/rest/v1/debt_payments?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&phone=eq.' + encodeURIComponent(phone) + '&select=amount,payment_date&order=payment_date.desc', {
+      w1RdFetch(SUPABASE_URL + '/rest/v1/debt_payments?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&phone=eq.' + encodeURIComponent(phone) + '&select=amount,payment_date&order=payment_date.desc', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json())
     ]);
@@ -15176,7 +15336,7 @@ window.recordDebtPayment = async function() {
   try {
     // Log the payment itself as a permanent record — "on this date, this
     // much was paid" — independent of how it gets allocated below.
-    await fetch(SUPABASE_URL + '/rest/v1/debt_payments', {
+    if ((await w1SwTry('logDebtPayment', { phone: phone, amount: amount })) === null) await fetch(SUPABASE_URL + '/rest/v1/debt_payments', {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID, phone, amount, payment_date: new Date().toISOString() })
@@ -15221,13 +15381,13 @@ async function loadReports() {
     const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
 
     const [thisWeekRes, lastWeekRes, allTimeRes] = await Promise.all([
-      fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + weekAgo + '&select=order_total,order_status,product_name,bump_accepted,bump_value,upsell_accepted,upsell_value', {
+      w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + weekAgo + '&select=order_total,order_status,product_name,bump_accepted,bump_value,upsell_accepted,upsell_value', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json()),
-      fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + twoWeeksAgo + '&created_at=lte.' + weekAgo + '&select=order_total', {
+      w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + twoWeeksAgo + '&created_at=lte.' + weekAgo + '&select=order_total', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json()),
-      fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=order_total,order_status', {
+      w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=order_total,order_status', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json())
     ]);
@@ -15256,7 +15416,7 @@ async function loadReports() {
     const avgOrder = allTime.length > 0 ? Math.round(allTimeRevenue / allTime.length) : 0;
 
     const fourteenDaysAgo = twoWeeksAgo;
-    const silentRes = await fetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&last_reply_date=lte.' + fourteenDaysAgo + '&select=phone&limit=200', {
+    const silentRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&last_reply_date=lte.' + fourteenDaysAgo + '&select=phone&limit=200', {
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
     });
     const silentCount = ((await silentRes.json()) || []).length;
@@ -15355,16 +15515,16 @@ async function loadBizSettings() {
       if (lbl && me && me.hasSeller === true && loadingFor === SELLER_CHAT_ID) lbl.textContent = 'These settings are for: ' + (me.businessName || 'your account');
     }).catch(() => {});
     const [settingsRes, configRes, posRes, adConfigRes] = await Promise.all([
-      fetch(SUPABASE_URL + '/rest/v1/bot_settings?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=key,value', {
+      w1SrFetch(SUPABASE_URL + '/rest/v1/bot_settings?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=key,value', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json()),
-      fetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=ai_name,alt_currency_operation,currency_label,alt_currency_label,alt_currency_rate,selling_type,show_alt_currency_in_pos,invoice_layout,invoice_business_name,invoice_logo_url,invoice_phone,invoice_email,invoice_address,invoice_footer,shipping_free_over_qty,shipping_free_over_amount,wa_about,wa_address,wa_description,wa_email,wa_website_1,wa_website_2,wa_vertical,voice_reply_mode,voice_tone_instructions,default_language,call_greeting', {
+      w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=ai_name,alt_currency_operation,currency_label,alt_currency_label,alt_currency_rate,selling_type,show_alt_currency_in_pos,invoice_layout,invoice_business_name,invoice_logo_url,invoice_phone,invoice_email,invoice_address,invoice_footer,shipping_free_over_qty,shipping_free_over_amount,wa_about,wa_address,wa_description,wa_email,wa_website_1,wa_website_2,wa_vertical,voice_reply_mode,voice_tone_instructions,default_language,call_greeting', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json()),
-      fetch(SUPABASE_URL + '/rest/v1/pos_settings?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=*', {
+      w1SrFetch(SUPABASE_URL + '/rest/v1/pos_settings?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=*', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json()),
-      fetch(SUPABASE_URL + '/rest/v1/seller_ad_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=ad_account_id', {
+      w1SrFetch(SUPABASE_URL + '/rest/v1/seller_ad_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=ad_account_id', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
       }).then(r => r.json())
     ]);
@@ -15752,7 +15912,7 @@ function setReplyDelayUi(sec) {
 async function loadReplyDelay() {
   // separate, tolerant request: the rest of the settings must still load if this column is not there yet
   try {
-    const r = await fetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=reply_delay_seconds&limit=1', { headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY } });
+    const r = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=reply_delay_seconds&limit=1', { headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY } });
     if (!r.ok) return;
     const rows = await r.json();
     const v = rows && rows[0] ? Number(rows[0].reply_delay_seconds) : NaN;
@@ -16045,13 +16205,59 @@ async function engineLoadModels() {
 }
 function enginePurposeName(id) { return (ENGINE_PURPOSES[id] || [id])[0]; }
 
+// <w3-engine-read-door:js:start>
+// The Engine screen reads the Seller Engine Reads door (POST /webhook/seller-engine-reads, action read, backend PRs 320 and 342 NOTES.md) with the
+// person's own login instead of reading seller_engine, ai_model_prices and ai_usage with the public key. The door finds the seller from the login
+// (no seller id is sent) and never returns the engine key. w3EngineRead answers one of three things:
+//   - the door's answer (an object with ok true and rows);
+//   - null: the door cannot be used, so the caller runs its older direct read (no login on this device, HTTP 429/503/404/502, the door saying
+//     not_available, a network problem). After a 429 or a 503 the door is left alone for 30 seconds;
+//   - { ok: false, code }: the door REFUSED (not_logged_in, bad_column, read_failed, ...). That never falls back.
+const SELLER_ENGINE_READS_URL = 'https://sparklly.site/webhook/seller-engine-reads';
+const W3_ENGINE_RELOGIN = 'Please sign out and sign in again, then try once more.';
+let w3EnginePausedUntil = 0;
+async function w3EngineRead(read) {
+  if (Date.now() < w3EnginePausedUntil) return null;
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return null;
+  let r;
+  try {
+    r = await fetch(SELLER_ENGINE_READS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ token: token, action: 'read' }, read))
+    });
+  } catch (e) { return null; }
+  if (r.status === 429 || r.status === 503) w3EnginePausedUntil = Date.now() + 30000;
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) return null;
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true && Array.isArray(j.rows)) return j;
+  const code = (j && (j.error || j.code)) || 'bad_answer';
+  if (code === 'not_available') return null;
+  return { ok: false, code: String(code) };
+}
+// A refusal ends the read like a failed read: the screen's own error shows (the sign-in words for a login problem).
+function w3EngineRefusal(door) {
+  return new Error(door && door.code === 'not_logged_in' ? W3_ENGINE_RELOGIN : 'the engine data could not be read (' + (door && door.code) + ')');
+}
+// <w3-engine-read-door:js:end>
+
 async function loadEngine() {
   const box = document.getElementById('engine-content');
   box.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:30px 4px;color:var(--text-muted);font-size:13.5px;"><div class="spinner"></div>Loading your engine...</div>';
   try {
+    // Seller Engine Reads door first (the seller comes from the login); the older direct reads when it cannot answer; a refusal never falls back.
+    const [doorEng, doorPrices] = await Promise.all([
+      w3EngineRead({ table: 'seller_engine', select: ['chat_model', 'customer_model', 'call_model'], limit: 1 }),
+      w3EngineRead({ table: 'ai_model_prices' })
+    ]);
+    if (doorEng && doorEng.ok === false) throw w3EngineRefusal(doorEng);
+    if (doorPrices && doorPrices.ok === false) throw w3EngineRefusal(doorPrices);
     const [eng, prices] = await Promise.all([
-      sb('seller_engine?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=chat_model,customer_model,call_model&limit=1'),
-      sb('ai_model_prices?select=*')
+      doorEng ? doorEng.rows : sb('seller_engine?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=chat_model,customer_model,call_model&limit=1'),   // W3-FALLBACK-REMOVE
+      doorPrices ? doorPrices.rows : sb('ai_model_prices?select=*')   // W3-FALLBACK-REMOVE
     ]);
     if (eng && eng[0]) {
       if (eng[0].chat_model) engineState.models.chat = eng[0].chat_model;
@@ -16072,7 +16278,10 @@ async function loadEngine() {
 async function engineLoadUsage() {
   const days = engineState.period === 'today' ? 1 : parseInt(engineState.period, 10) || 7;
   const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (days - 1));
-  engineState.rows = await sb('ai_usage?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + encodeURIComponent(start.toISOString()) + '&select=created_at,model,purpose,channel,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens&order=created_at.desc&limit=5000') || [];
+  const doorU = await w3EngineRead({ table: 'ai_usage', select: ['created_at', 'model', 'purpose', 'channel', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'],
+    filters: [{ column: 'created_at', op: 'gte', value: start.toISOString() }], order: [{ column: 'created_at', dir: 'desc' }], limit: 5000 });   // Seller Engine Reads door first
+  if (doorU && doorU.ok === false) throw w3EngineRefusal(doorU);
+  engineState.rows = doorU ? doorU.rows : await sb('ai_usage?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + encodeURIComponent(start.toISOString()) + '&select=created_at,model,purpose,channel,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens&order=created_at.desc&limit=5000') || [];
 }
 
 
@@ -16272,14 +16481,15 @@ window.engineChoose = async function(kind, id) {
   const col = { chat: 'chat_model', customer: 'customer_model', call: 'call_model' }[kind];
   const where = { chat: 'your AI chat', customer: 'customer messages (text, voice notes) and Test Mode', call: 'phone calls' }[kind];
   try {
-    const res = await fetch(SUPABASE_URL + '/rest/v1/seller_engine?on_conflict=seller_id', {
+    const w1Engine = await w1SwTry('chooseEngine', { kind: kind, model: id });
+    const res = w1Engine !== null ? { ok: true, status: 200 } : await fetch(SUPABASE_URL + '/rest/v1/seller_engine?on_conflict=seller_id', {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID, [col]: id, updated_at: new Date().toISOString() })
     });
     if (!res.ok) throw new Error('save failed ' + res.status);
     const n = document.getElementById('engine-saved-' + kind); if (n) n.textContent = 'Saved. ' + where.charAt(0).toUpperCase() + where.slice(1) + ' now use ' + engineModelName(id) + (kind === 'call' ? ' (from the next call).' : ' (from the next message).');
-  } catch (e) { const n = document.getElementById('engine-saved-' + kind); if (n) n.textContent = 'Could not save, try again.'; }
+  } catch (e) { const n = document.getElementById('engine-saved-' + kind); if (n) n.textContent = (e && e.w1Door) ? e.message : 'Could not save, try again.'; }
 };
 window.engineSetFilter = async function(key, val) {
   engineState[key] = val;
@@ -17476,7 +17686,7 @@ async function sendOnboardingTurn(userText) {
 let AI_NAME = null; // null = seller hasn't named their assistant yet
 async function loadAiName() {
   try {
-    const rows = await sb('seller_sales_config?chat_id=eq.' + SELLER_CHAT_ID + '&select=ai_name&limit=1');
+    const rows = await w1SrSb('seller_sales_config?chat_id=eq.' + SELLER_CHAT_ID + '&select=ai_name&limit=1');
     AI_NAME = (rows && rows[0] && rows[0].ai_name) || null;
   } catch (e) { AI_NAME = null; }
   const navLabel = document.getElementById('nav-ai-label');
@@ -17886,7 +18096,7 @@ if ('serviceWorker' in navigator) {
     if (check) check.disabled = true;
     try {
       try {
-        const rows = await sb('seller_sales_config?chat_id=eq.' + SELLER_CHAT_ID + '&select=default_language&limit=1');
+        const rows = await w1SrSb('seller_sales_config?chat_id=eq.' + SELLER_CHAT_ID + '&select=default_language&limit=1');
         _nct.sellerLang = (rows && rows[0] && rows[0].default_language) || '';
       } catch (e) { _nct.sellerLang = ''; }
       await nctLoadList(false);
@@ -19271,6 +19481,351 @@ window.closeAdsScreen = function() {
 };
 </script>
 <!-- w1-ads-screen:js:end -->
+<!-- w1-settings-reads:js:start -->
+<script>
+// The Business settings reads (the assistant keys, the sales settings, the point-of-sale settings and the ad account id) and the other reads of
+// seller_sales_config (currency, invoice details, reply delay, the AI name, the default language, delivery and pickup) go through the Seller Bot
+// Settings door (POST /webhook/seller-bot-settings, action "read") instead of reading bot_settings, seller_sales_config, pos_settings and
+// seller_ad_config straight with the public key. The door answers only the seller of the person's own login, and for bot_settings only the keys the
+// screen knows. w1SrFetch is a drop-in for the fetch these screens already use (and w1SrSb for the sb helper): it turns the screen's own PostgREST
+// address into a door request (the owner filter is the door's) and answers like the older read (ok, status, json), so the screens are unchanged.
+// Door first. The older direct read runs when the door is down or not available (503, 404, 502, 429 too many calls, the connection fails, an answer
+// that is not understood, a contract mismatch such as bad_column or read_failed; the door is then left alone for 30 seconds) or when this device has
+// no login, and for any address this translator does not understand. A refusal of the login by the door is not read the older way.
+const W1_SR = { pausedUntil: 0 };
+const W1_SR_PAUSE_MS = 30000;
+const W1_SR_TABLES = { bot_settings: { max: 200 }, seller_sales_config: { max: 5 }, pos_settings: { max: 5 }, seller_ad_config: { max: 5 } };
+const W1_SR_OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'is'];
+// A PostgREST address -> a door request, or null when this translator does not understand it (the older read then runs).
+function w1SrParse(url) {
+  const m = /\/rest\/v1\/([a-z_]+)\?(.*)$/.exec(String(url));
+  if (!m || !W1_SR_TABLES[m[1]]) return null;
+  const table = m[1];
+  const req = { action: 'read', table: table, filters: [] };
+  let limit = null;
+  for (const part of m[2].split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    if (eq < 0) return null;
+    const key = decodeURIComponent(part.slice(0, eq)); const raw = part.slice(eq + 1);
+    if (key === 'select') {
+      const cols = decodeURIComponent(raw).split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+      if (cols.some(function(c) { return !/^[a-z_][a-z0-9_]*$/.test(c) && c !== '*'; })) return null;
+      if (cols.length && cols.indexOf('*') < 0) req.select = cols;
+    } else if (key === 'order') {
+      req.order = decodeURIComponent(raw).split(',').map(function(x) { const p = x.split('.'); return { column: p[0], dir: p[1] === 'desc' ? 'desc' : 'asc' }; });
+      if (req.order.some(function(o) { return !/^[a-z_][a-z0-9_]*$/.test(o.column); })) return null;
+    } else if (key === 'limit') {
+      limit = Number(raw); if (!Number.isFinite(limit) || limit < 1) return null;
+    } else if (key === 'chat_id') {
+      if (!/^eq\./.test(raw)) return null;   // the owner filter is the door's: not sent
+    } else {
+      if (!/^[a-z_][a-z0-9_]*$/.test(key)) return null;
+      const d = raw.indexOf('.');
+      const op = d < 0 ? '' : raw.slice(0, d); const val = d < 0 ? '' : decodeURIComponent(raw.slice(d + 1));
+      if (W1_SR_OPS.indexOf(op) < 0) return null;
+      if (op === 'in') { const inner = /^\((.*)\)$/.exec(val); if (!inner) return null; req.filters.push({ column: key, op: 'in', value: inner[1].split(',').map(function(x) { return x.replace(/^"|"$/g, ''); }) }); }
+      else if (op === 'is') { const v = val === 'null' ? null : (val === 'true' ? true : (val === 'false' ? false : undefined)); if (v === undefined) return null; req.filters.push({ column: key, op: 'is', value: v }); }
+      else req.filters.push({ column: key, op: op, value: val });
+    }
+  }
+  req.limit = Math.min(limit || W1_SR_TABLES[table].max, W1_SR_TABLES[table].max);
+  return req;
+}
+// The answer rows, or null when the older direct read must run. Throws an Error only for a refused login.
+async function w1SrTry(url) {
+  if (Date.now() < W1_SR.pausedUntil) return null;
+  const req = w1SrParse(url);
+  if (!req) return null;
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return null;   // no login on this device (for example a device linked with a code the older way): the older read runs
+  let r;
+  try {
+    r = await fetch(SELLER_BOT_SETTINGS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, req)) });
+  } catch (e) { W1_SR.pausedUntil = Date.now() + W1_SR_PAUSE_MS; return null; }
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) { W1_SR.pausedUntil = Date.now() + W1_SR_PAUSE_MS; return null; }
+  let j;
+  try { j = await r.json(); } catch (e) { W1_SR.pausedUntil = Date.now() + W1_SR_PAUSE_MS; return null; }
+  if (!j || j.ok !== true) {
+    const code = j && (j.error || j.code);
+    if (code === 'not_logged_in' || code === 'no_seller' || code === 'lookup_failed') throw new Error('Please sign out and sign in again, then try once more.');
+    W1_SR.pausedUntil = Date.now() + W1_SR_PAUSE_MS; return null;   // not available, a request the door does not take, or a read problem
+  }
+  return Array.isArray(j.rows) ? j.rows : null;
+}
+// A drop-in for fetch(url, init) on these four tables.
+async function w1SrFetch(url, init) {
+  const rows = await w1SrTry(url);
+  if (rows === null) return fetch(url, init);
+  return { ok: true, status: 200, json: async function() { return rows; }, text: async function() { return JSON.stringify(rows); } };
+}
+// A drop-in for sb('table?...').
+async function w1SrSb(path) {
+  const rows = await w1SrTry(SUPABASE_URL + '/rest/v1/' + path);
+  return rows === null ? sb(path) : rows;
+}
+</script>
+<!-- w1-settings-reads:js:end -->
+<!-- w1-debts-reads:js:start -->
+<script>
+// The Debts, Alerts (low stock, overdue, silent customers, cash on delivery) and Reports reads go through the Seller Debts Reads door (POST
+// /webhook/seller-debts-reads, action "read") instead of reading orders, customers, debt_payments and seller_products straight with the public key.
+// The door answers only the seller of the person's own login. w1RdFetch is a drop-in for the fetch these screens already use: it turns the screen's own
+// PostgREST address into a door request (the table, the columns, the filters, the order and the limit; the owner filter is the door's), and answers
+// like a fetch answer (ok, status, json), so the screens are unchanged. Door first. The older direct read runs when the door is down or not available
+// (503, 404, 502, 429 too many calls, the connection fails, an answer that is not understood or a request the door does not take; the door is then left
+// alone for 30 seconds) or when this device has no login, and for any address this translator does not understand. A refusal of the login by the
+// door is not read the older way. A read with no limit asks for the door's largest limit for the table (the older read stopped at 1000 rows).
+const SELLER_DEBTS_READS_URL = 'https://sparklly.site/webhook/seller-debts-reads';
+const W1_RD = { pausedUntil: 0 };
+const W1_RD_PAUSE_MS = 30000;
+const W1_RD_TABLES = { orders: { owner: 'seller_id', max: 5000 }, customers: { owner: 'seller_id', max: 2000 }, debt_payments: { owner: 'seller_id', max: 5000 }, seller_products: { owner: 'chat_id', max: 2000 } };
+const W1_RD_OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'is'];
+// A PostgREST address -> a door request, or null when this translator does not understand it (the older read then runs).
+function w1RdParse(url) {
+  const m = /\/rest\/v1\/([a-z_]+)\?(.*)$/.exec(String(url));
+  if (!m || !W1_RD_TABLES[m[1]]) return null;
+  const table = m[1]; const spec = W1_RD_TABLES[table];
+  const req = { action: 'read', table: table, filters: [] };
+  let limit = null;
+  for (const part of m[2].split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    if (eq < 0) return null;
+    const key = decodeURIComponent(part.slice(0, eq)); const raw = part.slice(eq + 1);
+    if (key === 'select') {
+      const cols = decodeURIComponent(raw).split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+      if (cols.some(function(c) { return !/^[a-z_][a-z0-9_]*$/.test(c) && c !== '*'; })) return null;
+      if (cols.length && cols.indexOf('*') < 0) req.select = cols;
+    } else if (key === 'order') {
+      req.order = decodeURIComponent(raw).split(',').map(function(x) { const p = x.split('.'); return { column: p[0], dir: p[1] === 'desc' ? 'desc' : 'asc' }; });
+      if (req.order.some(function(o) { return !/^[a-z_][a-z0-9_]*$/.test(o.column); })) return null;
+    } else if (key === 'limit') {
+      limit = Number(raw); if (!Number.isFinite(limit) || limit < 1) return null;
+    } else if (key === spec.owner) {
+      if (!/^eq\./.test(raw)) return null;   // the owner filter is the door's: not sent
+    } else {
+      if (!/^[a-z_][a-z0-9_]*$/.test(key)) return null;
+      const d = raw.indexOf('.');
+      const op = d < 0 ? '' : raw.slice(0, d); const val = d < 0 ? '' : decodeURIComponent(raw.slice(d + 1));
+      if (W1_RD_OPS.indexOf(op) < 0) return null;
+      if (op === 'in') { const inner = /^\((.*)\)$/.exec(val); if (!inner) return null; req.filters.push({ column: key, op: 'in', value: inner[1].split(',').map(function(x) { return x.replace(/^"|"$/g, ''); }) }); }
+      else if (op === 'is') { req.filters.push({ column: key, op: 'is', value: val === 'null' ? null : (val === 'true' ? true : (val === 'false' ? false : undefined)) }); if (req.filters[req.filters.length - 1].value === undefined) return null; }
+      else req.filters.push({ column: key, op: op, value: val });
+    }
+  }
+  req.limit = Math.min(limit || spec.max, spec.max);
+  return req;
+}
+// The answer rows, or null when the older direct read must run. Throws an Error only for a refused login.
+async function w1RdTry(url) {
+  if (Date.now() < W1_RD.pausedUntil) return null;
+  const req = w1RdParse(url);
+  if (!req) return null;
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return null;   // no login on this device (for example a device linked with a code the older way): the older read runs
+  let r;
+  try {
+    r = await fetch(SELLER_DEBTS_READS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, req)) });
+  } catch (e) { W1_RD.pausedUntil = Date.now() + W1_RD_PAUSE_MS; return null; }
+  if (r.status === 429 || r.status === 503 || r.status === 404 || r.status === 502) { W1_RD.pausedUntil = Date.now() + W1_RD_PAUSE_MS; return null; }
+  let j;
+  try { j = await r.json(); } catch (e) { W1_RD.pausedUntil = Date.now() + W1_RD_PAUSE_MS; return null; }
+  if (!j || j.ok !== true) {
+    const code = j && (j.error || j.code);
+    if (code === 'not_logged_in' || code === 'no_seller' || code === 'lookup_failed') throw new Error('Please sign out and sign in again, then try once more.');
+    W1_RD.pausedUntil = Date.now() + W1_RD_PAUSE_MS; return null;   // not available, a request the door does not take, or a read problem
+  }
+  return Array.isArray(j.rows) ? j.rows : null;
+}
+// A drop-in for fetch(url, init) on these four tables.
+async function w1RdFetch(url, init) {
+  const rows = await w1RdTry(url);
+  if (rows === null) return fetch(url, init);
+  return { ok: true, status: 200, json: async function() { return rows; }, text: async function() { return JSON.stringify(rows); } };
+}
+</script>
+<!-- w1-debts-reads:js:end -->
+<!-- w1-client-logs:js:start -->
+<script>
+// The two diagnostic inserts the app sends (an error line from logSystemError, and the microphone note of the voice recorder) go through the Seller
+// Client Logs door (POST /webhook/seller-client-logs) instead of writing straight to system_errors and debug_log with the public key (any text, any
+// size, any seller id). The login token is optional: with one the door records that seller, without one the line is still saved (a log line must never
+// be lost to a login problem). Fire and forget: nothing here ever shows a message or breaks the app. The older direct insert runs when the door is down
+// or not available (503, 404, 502, "not available", or the connection fails; the door is then left alone for 30 seconds). A 429 or a "too many lines"
+// answer drops the line on purpose (the limit is the point) and a refused line (too big or odd) is not stored the older way either.
+const SELLER_CLIENT_LOGS_URL = 'https://sparklly.site/webhook/seller-client-logs';
+const W1_CL = { pausedUntil: 0 };
+const W1_CL_PAUSE_MS = 30000;
+// true when the door handled the line (or dropped it on purpose), false when the older direct insert must run. Never throws.
+async function w1ClSend(action, fields) {
+  try {
+    if (Date.now() < W1_CL.pausedUntil) return false;
+    let token = null;
+    try { token = await getValidAuthToken(); } catch (e) { token = null; }
+    const body = Object.assign({ action: action }, fields || {});
+    if (token) body.token = token;
+    let r;
+    try {
+      r = await fetch(SELLER_CLIENT_LOGS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
+    } catch (e) { W1_CL.pausedUntil = Date.now() + W1_CL_PAUSE_MS; return false; }
+    if (r.status === 429) { W1_CL.pausedUntil = Date.now() + W1_CL_PAUSE_MS; return true; }
+    if (r.status === 503 || r.status === 404 || r.status === 502) { W1_CL.pausedUntil = Date.now() + W1_CL_PAUSE_MS; return false; }
+    let j = null;
+    try { j = await r.json(); } catch (e) { return true; }
+    if (j && j.ok === false && j.error === 'not_available') { W1_CL.pausedUntil = Date.now() + W1_CL_PAUSE_MS; return false; }
+    return true;
+  } catch (e) { return false; }
+}
+</script>
+<!-- w1-client-logs:js:end -->
+<!-- w1-business-chat-door:js:start -->
+<script>
+// The Business chat writes go through two doors instead of writing straight to business_chat_conversations and business_chat_messages with the
+// public key (a chat or its messages were changed by the chat id alone): the Seller Business Chats door (POST /webhook/seller-business-chats:
+// rename, pin, a new chat, delete a chat) and the Seller Business Messages door (POST /webhook/seller-business-messages: the messages that "Retry"
+// and "Edit" cut away). The doors find the seller from the login, keep an undo copy first, and a delete is checked first (what would go, and a
+// digest) and then applied. Door first. The older direct writes run when a door is down or not available (503, 404, 502, "not available", or the
+// connection fails; that door is then left alone for 30 seconds) or when this device has no login. A 429 shows "try again in a moment" and is not sent
+// the older way; a door refusal never falls back. An Undo button follows a rename, a pin, a delete, and the messages cut by Retry or Edit.
+const SELLER_BUSINESS_CHATS_URL = 'https://sparklly.site/webhook/seller-business-chats';
+const SELLER_BUSINESS_MESSAGES_URL = 'https://sparklly.site/webhook/seller-business-messages';
+const W1_BC_TEXT = {
+  relogin: 'Please sign out and sign in again, then try once more.',
+  busy: 'Too many tries. Please try again in a moment.',
+  failed: 'We could not save the change. Nothing was changed.',
+  undo: 'Undo', undone: 'The change was undone.', deleted: 'Chat deleted.', cut: 'Messages removed.'
+};
+const W1_BC = { paused: { chats: 0, messages: 0 }, timer: null, undoId: '', undoDoor: 'chats' };
+const W1_BC_PAUSE_MS = 30000;
+// Door first: the answer, or null when the older direct path must run. Throws an Error with plain words for a refusal and a 429.
+async function w1BcTry(door, action, extra) {
+  if (Date.now() < W1_BC.paused[door]) return null;
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return null;   // no login on this device (for example a device linked with a code the older way): the older path runs
+  let r;
+  try {
+    r = await fetch(door === 'chats' ? SELLER_BUSINESS_CHATS_URL : SELLER_BUSINESS_MESSAGES_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+  } catch (e) { W1_BC.paused[door] = Date.now() + W1_BC_PAUSE_MS; return null; }
+  if (r.status === 429) { W1_BC.paused[door] = Date.now() + W1_BC_PAUSE_MS; throw new Error(W1_BC_TEXT.busy); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) { W1_BC.paused[door] = Date.now() + W1_BC_PAUSE_MS; return null; }
+  let j;
+  try { j = await r.json(); } catch (e) { throw new Error(W1_BC_TEXT.failed); }
+  if (!j || j.ok !== true) {
+    const code = j && (j.error || j.code);
+    if (code === 'not_available') { W1_BC.paused[door] = Date.now() + W1_BC_PAUSE_MS; return null; }
+    throw new Error(code === 'not_logged_in' ? W1_BC_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_BC_TEXT.failed));
+  }
+  return j;
+}
+// One chat-list write: the door, or `direct()`. A refusal shows a short note and stops the screen's own reload.
+async function w1BcRun(door, action, extra, direct, offerText) {
+  let r;
+  try { r = await w1BcTry(door, action, extra); } catch (e) { w1BcNote(e && e.message ? e.message : W1_BC_TEXT.failed, true); throw e; }
+  if (r === null) return direct();
+  if (offerText && r.undoId && !r.unchanged) w1BcNote(offerText, false, r.undoId, door);
+  return r;
+}
+// Delete a chat: check (how many messages, and a digest), then apply with the digest.
+async function w1BcDelete(conversationId, direct) {
+  let chk;
+  try { chk = await w1BcTry('chats', 'deleteCheck', { conversationId: conversationId }); } catch (e) { w1BcNote(e && e.message ? e.message : W1_BC_TEXT.failed, true); throw e; }
+  if (chk === null) return direct();
+  let ap;
+  try { ap = await w1BcTry('chats', 'deleteApply', { conversationId: conversationId, digest: chk.digest }); } catch (e) { w1BcNote(e && e.message ? e.message : W1_BC_TEXT.failed, true); throw e; }
+  if (ap === null) return direct();
+  if (ap.undoId) w1BcNote(W1_BC_TEXT.deleted, false, ap.undoId, 'chats');
+  return ap;
+}
+// The messages from one point in time on (Retry cuts the stale answer and what follows, Edit cuts the message and what follows). The screen has
+// already asked for the retry or the edit, so the check and the apply follow each other. A problem never stops the retry or the edit itself.
+async function w1BcDeleteFrom(conversationId, from, direct) {
+  let chk;
+  try { chk = await w1BcTry('messages', 'deleteFromCheck', { conversationId: conversationId, from: from }); } catch (e) { w1BcNote(e && e.message ? e.message : W1_BC_TEXT.failed, true); return null; }
+  if (chk === null) return direct();
+  let ap;
+  try { ap = await w1BcTry('messages', 'deleteFromApply', { conversationId: conversationId, from: from, digest: chk.digest }); } catch (e) { w1BcNote(e && e.message ? e.message : W1_BC_TEXT.failed, true); return null; }
+  if (ap === null) return direct();
+  if (ap.undoId) w1BcNote(W1_BC_TEXT.cut, false, ap.undoId, 'messages');
+  return ap;
+}
+function w1BcNote(text, isError, undoId, door) {
+  let bar = document.getElementById('w1-bc-note');
+  if (!bar) {
+    bar = document.createElement('div'); bar.id = 'w1-bc-note'; bar.setAttribute('role', 'status');
+    bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:9000;max-width:92vw;background:var(--panel);border:1px solid var(--border);border-radius:20px;padding:6px 8px 6px 14px;display:none;align-items:center;gap:10px;font-size:13.5px;box-shadow:0 4px 16px rgba(0,0,0,.18);';
+    const msg = document.createElement('span'); msg.id = 'w1-bc-note-msg';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.id = 'w1-bc-undo-btn'; btn.textContent = W1_BC_TEXT.undo;
+    btn.style.cssText = 'border:1px solid var(--border);background:var(--panel-2);color:var(--text);border-radius:14px;padding:5px 12px;font-size:13px;cursor:pointer;';
+    btn.onclick = function() { w1BcUndo(); };
+    bar.appendChild(msg); bar.appendChild(btn); document.body.appendChild(bar);
+  }
+  document.getElementById('w1-bc-note-msg').textContent = text;
+  document.getElementById('w1-bc-note-msg').style.color = isError ? 'var(--danger)' : '';
+  W1_BC.undoId = undoId || ''; W1_BC.undoDoor = door || 'chats';
+  document.getElementById('w1-bc-undo-btn').style.display = undoId ? '' : 'none';
+  bar.style.display = 'flex';
+  clearTimeout(W1_BC.timer);
+  W1_BC.timer = setTimeout(function() { bar.style.display = 'none'; W1_BC.undoId = ''; }, isError ? 6000 : 10000);
+}
+async function w1BcUndo() {
+  const id = W1_BC.undoId, door = W1_BC.undoDoor; if (!id) return;
+  W1_BC.undoId = '';
+  document.getElementById('w1-bc-undo-btn').style.display = 'none';
+  const msg = document.getElementById('w1-bc-note-msg');
+  try { const r = await w1BcTry(door, 'undo', { undoId: id }); if (r === null) throw new Error(W1_BC_TEXT.failed); msg.textContent = W1_BC_TEXT.undone; msg.style.color = ''; }
+  catch (e) { msg.textContent = e && e.message ? e.message : W1_BC_TEXT.failed; msg.style.color = 'var(--danger)'; }
+  clearTimeout(W1_BC.timer);
+  W1_BC.timer = setTimeout(function() { document.getElementById('w1-bc-note').style.display = 'none'; }, 6000);
+  try { if (typeof loadBusinessChatConversationList === 'function') await loadBusinessChatConversationList(); } catch (e) {}
+  try { if (activeConversationId && typeof openExistingBusinessConversation === 'function') await openExistingBusinessConversation(activeConversationId); } catch (e) {}
+}
+</script>
+<!-- w1-business-chat-door:js:end -->
+<!-- w1-small-writes:js:start -->
+<script>
+// Four small writes go through the Seller Small Writes door (POST /webhook/seller-small-writes) instead of writing straight to the tables with the
+// public key: the assistant chat line (assistantMessage), a new customer group (newGroup) and its members (addGroupMembers), the debt payment log row
+// (logDebtPayment) and the engine choice (chooseEngine). The door finds the seller from the login and writes only that seller's rows.
+// Door first. The older direct write runs when the door is down or not available: 503, 404, 502, "not available", or the connection fails; the door is
+// then left alone for 30 seconds. A 429 (too many tries) is NOT sent the older way: the screen says "try again in a moment" (and the door is left
+// alone for 30 seconds). A door refusal or a login problem never falls back. The order allocation of a debt payment stays on the orders door.
+const SELLER_SMALL_WRITES_URL = 'https://sparklly.site/webhook/seller-small-writes';
+const W1_SW_TEXT = {
+  relogin: 'Please sign out and sign in again, then try once more.',
+  busy: 'Too many tries. Please try again in a moment.',
+  failed: 'We could not save the change. Nothing was changed.'
+};
+const W1_SW_PAUSE_MS = 30000;
+const W1_SW = { pausedUntil: 0 };
+function w1SwErr(text) { const e = new Error(text); e.w1Door = true; return e; }
+// Door first: the answer, or null when the older direct path must run (door down or not available, or paused). Throws an Error with plain words for
+// a refusal by the door and a 429 (no login on this device is the older path, like a door that is down).
+async function w1SwTry(action, extra) {
+  if (Date.now() < W1_SW.pausedUntil) return null;
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return null;   // no login on this device (for example a device linked with a code the older way): the older path runs
+  let r;
+  try {
+    r = await fetch(SELLER_SMALL_WRITES_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+  } catch (e) { W1_SW.pausedUntil = Date.now() + W1_SW_PAUSE_MS; return null; }
+  if (r.status === 429) { W1_SW.pausedUntil = Date.now() + W1_SW_PAUSE_MS; throw w1SwErr(W1_SW_TEXT.busy); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) { W1_SW.pausedUntil = Date.now() + W1_SW_PAUSE_MS; return null; }
+  let j;
+  try { j = await r.json(); } catch (e) { throw w1SwErr(W1_SW_TEXT.failed); }
+  if (!j || j.ok !== true) {
+    const code = j && (j.error || j.code);
+    if (code === 'not_available') { W1_SW.pausedUntil = Date.now() + W1_SW_PAUSE_MS; return null; }
+    throw w1SwErr(code === 'not_logged_in' ? W1_SW_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_SW_TEXT.failed));
+  }
+  return j;
+}
+</script>
+<!-- w1-small-writes:js:end -->
 <!-- w1-notifications-door:js:start -->
 <script>
 // The Notifications panel writes (mark read or unread, mark all read, delete one, delete selected, and the "open" buttons that mark a notice read)
