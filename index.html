@@ -23314,9 +23314,11 @@ window.forwardMessageTo = async function(phone) {
 <script>
 // The location flow (build chat W1): the seller's address, city and country, asked in one pop-up. The new sign-up order is: (1) this location pop-up, (2) the business name pop-up
 // (the one that already exists), (3) the app. A seller who already exists, the owner included, sees this pop-up once, at the next login, before the app starts. Settings has a card to
-// change the location (and the country) later. The door is the Seller Location door (POST /webhook/seller-location, expected shape until F3a reports the real one:
-// action `get` -> { ok, location: { address, city, country } | null }, action `save` { address, city, country: ISO code } -> { ok, location }; the seller always comes from the login, no
-// seller id is sent). Everything fails open: a door that is off (503/404/502, not_available, not_ready, refused connection), no login token (a device linked by code), or any odd answer
+// change the location (and the country) later. The door is the Seller Location door (POST /webhook/seller-location, backend PR 398; the seller always comes from the login, no seller id is sent):
+// `get` -> { ok, hasLocation, needsLocation, location:{ address, city, country, countryName } | null } (needsLocation true: ask once, existing sellers and the owner too); `countries` (login only) -> the list the
+// door accepts; `save` { address, city, country } (all required, address up to 200, city up to 100, country from the list); `changeCountry` { country } (settings: only the country changes); refusals
+// { ok:false, error:'bad_input', field, reason:'required'|'too_long'|'bad_chars'|'unknown_country' }; a 503 means "not available yet".
+// Everything fails open: a door that is off (503/404/502, not_available, not_ready, refused connection), no login token (a device linked by code), or any odd answer
 // makes the app behave exactly as before. The sign-up and login changes also sit behind the switch W1_LOC.on, which is OFF in this code: it is turned on in a one-line change
 // after the door is live. The settings card needs no switch (it appears only after the door answers).
 const W1_LOC_URL = 'https://sparklly.site/webhook/seller-location';
@@ -23441,7 +23443,6 @@ const W1_LOC_COUNTRIES = [
   ['KI', 'Kiribati'],
   ['KP', 'Korea (North)'],
   ['KR', 'Korea (South)'],
-  ['XK', 'Kosovo'],
   ['KW', 'Kuwait'],
   ['KG', 'Kyrgyzstan'],
   ['LA', 'Laos'],
@@ -23578,10 +23579,14 @@ const W1_LOC_TEXT = {
   needAddress: 'Please type your address.', needCity: 'Please type your city.', needCountry: 'Please choose your country from the list.',
   settingsTitle: 'Your location', settingsChange: 'Change', settingsNone: 'Not set yet.',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
+  tooLongAddress: 'The address is too long (200 characters at most).', tooLongCity: 'The city is too long (100 characters at most).', badChars: 'Please use plain text without line breaks.',
+  changedMeanwhile: 'Your location changed meanwhile or could not be confirmed. Close this, look at it again, then try once more.',
   codes: { not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', bad_input: 'Please check the address, the city and the country and try again.', failed: 'Something went wrong. Nothing was saved. Try again.' }
 };
-const W1_LOC = { on: false, off: false, busy: false, address: '', city: '', country: '', loaded: false, pending: null, pausedUntil: 0 };
-function w1LocCountryName(code) { const c = W1_LOC_COUNTRIES.find(function (x) { return x[0] === code; }); return c ? c[1] : ''; }
+const W1_LOC = { list: null, on: false, off: false, busy: false, address: '', city: '', country: '', loaded: false, pending: null, pausedUntil: 0 };
+// The list the pop-up uses: the door's own `countries` answer when it has been read (so the seller can only pick what the door accepts), otherwise the list in this file.
+function w1LocList() { return W1_LOC.list && W1_LOC.list.length ? W1_LOC.list : W1_LOC_COUNTRIES; }
+function w1LocCountryName(code) { const c = w1LocList().find(function (x) { return x[0] === code; }); return c ? c[1] : ''; }
 
 async function w1LocCall(token, action, extra) {
   if (!token) return { ok: false, nologin: true };
@@ -23593,12 +23598,23 @@ async function w1LocCall(token, action, extra) {
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed' };
+    if (j.ok === false) return { ok: false, code: code || 'failed', field: typeof j.field === 'string' ? j.field : '', reason: typeof j.reason === 'string' ? j.reason : '' };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
 async function w1LocToken() { try { return await getValidAuthToken(); } catch (e) { return null; } }
-function w1LocErrorText(r) { const c = r && r.code; if (c === 'tooMany') return W1_LOC_TEXT.tooMany; if (c === 'network') return W1_LOC_TEXT.network; return W1_LOC_TEXT.codes[c] || W1_LOC_TEXT.codes.failed; }
+function w1LocErrorText(r) {
+  const c = r && r.code;
+  if (c === 'bad_input' && r.reason) {
+    if (r.reason === 'required') return r.field === 'city' ? W1_LOC_TEXT.needCity : (r.field === 'country' ? W1_LOC_TEXT.needCountry : W1_LOC_TEXT.needAddress);
+    if (r.reason === 'too_long') return r.field === 'city' ? W1_LOC_TEXT.tooLongCity : W1_LOC_TEXT.tooLongAddress;
+    if (r.reason === 'bad_chars') return W1_LOC_TEXT.badChars;
+    if (r.reason === 'unknown_country') return W1_LOC_TEXT.needCountry;
+  }
+  if (c === 'changed' || c === 'unconfirmed') return W1_LOC_TEXT.changedMeanwhile;
+  return w1LocErrorBase(r);
+}
+function w1LocErrorBase(r) { const c = r && r.code; if (c === 'tooMany') return W1_LOC_TEXT.tooMany; if (c === 'network') return W1_LOC_TEXT.network; return W1_LOC_TEXT.codes[c] || W1_LOC_TEXT.codes.failed; }
 function w1LocRemember(loc) {
   if (!loc || typeof loc !== 'object') return;
   W1_LOC.address = typeof loc.address === 'string' ? loc.address : ''; W1_LOC.city = typeof loc.city === 'string' ? loc.city : '';
@@ -23632,7 +23648,7 @@ function w1LocPopup(opts) {
   const draw = function () {
     while (list.firstChild) list.removeChild(list.firstChild);
     const q = String(cs.value || '').trim().toLowerCase();
-    const hits = W1_LOC_COUNTRIES.filter(function (c) { return !q || c[1].toLowerCase().indexOf(q) >= 0 || c[0].toLowerCase() === q; });
+    const hits = w1LocList().filter(function (c) { return !q || c[1].toLowerCase().indexOf(q) >= 0 || c[0].toLowerCase() === q; });
     if (!hits.length) { list.appendChild(w1LocEl('div', W1_LOC_TEXT.noMatch, 'padding:8px;font-size:13px;color:var(--text-muted);')); return; }
     hits.forEach(function (c) {
       const o = w1LocEl('button', c[1], 'display:block;width:100%;text-align:start;padding:7px 10px;border:0;background:' + (c[0] === chosen ? 'var(--border)' : 'transparent') + ';color:var(--text);font-size:13.5px;cursor:pointer;');
@@ -23649,7 +23665,10 @@ function w1LocPopup(opts) {
   go.addEventListener('click', async function () {
     const values = { address: String(addr.value || '').trim(), city: String(city.value || '').trim(), country: chosen };
     if (values.address.length < 3) { err.textContent = W1_LOC_TEXT.needAddress; return; }
+    if (values.address.length > 200) { err.textContent = W1_LOC_TEXT.tooLongAddress; return; }
     if (values.city.length < 2) { err.textContent = W1_LOC_TEXT.needCity; return; }
+    if (values.city.length > 100) { err.textContent = W1_LOC_TEXT.tooLongCity; return; }
+    if (/[\x00-\x1f\x7f]/.test(values.address + values.city)) { err.textContent = W1_LOC_TEXT.badChars; return; }
     if (!/^[A-Z]{2}$/.test(values.country) || !w1LocCountryName(values.country)) { err.textContent = W1_LOC_TEXT.needCountry; return; }
     err.textContent = W1_LOC_TEXT.working; go.disabled = true;
     let msg = null;
@@ -23669,9 +23688,31 @@ async function w1LocGet(token) {
   const r = await w1LocCall(token, 'get');
   if (r.off || r.nologin) return { skip: true };
   if (r.ok !== true) return { skip: true, code: r.code };
-  if (r.location && typeof r.location === 'object') { w1LocRemember(r.location); return { loc: r.location }; }
-  if (r.location === null) return { none: true };   // the door says plainly: no location saved yet
+  // The door's answer: { ok, hasLocation, needsLocation, location:{ address, city, country, countryName } | null }. needsLocation true is the door saying "ask once".
+  if (r.hasLocation === true && r.location && typeof r.location === 'object') { w1LocRemember(r.location); return { loc: r.location }; }
+  if (r.needsLocation === true) return { none: true };
   return { skip: true, code: 'odd' };                // anything else is not understood: act as before
+}
+// The door's own list of countries (login only). Anything unusable keeps the list in this file.
+async function w1LocLoadCountries(token) {
+  if (W1_LOC.list || !token) return;
+  try {
+    const r = await w1LocCall(token, 'countries');
+    if (r.ok !== true || !Array.isArray(r.countries)) return;
+    const list = r.countries.filter(function (c) { return c && typeof c.code === 'string' && /^[A-Z]{2}$/.test(c.code) && typeof c.name === 'string' && c.name; }).map(function (c) { return [c.code, c.name]; });
+    if (list.length >= 100) W1_LOC.list = list;
+  } catch (e) { /* the list in this file stays */ }
+}
+// Settings: only the country changed -> `changeCountry` (address and city stay); anything else -> `save`. Returns an error text or null.
+async function w1LocChange(token, values) {
+  if (values.address === W1_LOC.address && values.city === W1_LOC.city && values.country !== W1_LOC.country) {
+    const r = await w1LocCall(token, 'changeCountry', { country: values.country });
+    if (r.nologin) return W1_LOC_TEXT.codes.not_logged_in;
+    if (r.off) return W1_LOC_TEXT.codes.failed;
+    if (r.ok === true) { w1LocRemember(r.location && typeof r.location === 'object' ? r.location : { address: values.address, city: values.city, country: values.country }); return null; }
+    if (r.code !== 'no_location') { if (r.code === 'tooMany') W1_LOC.pausedUntil = Date.now() + 30000; return w1LocErrorText(r); }
+  }
+  return w1LocSave(token, values);
 }
 // Sends the location once. Returns an error text or null.
 async function w1LocSave(token, values) {
@@ -23692,6 +23733,7 @@ function w1LocCollectForNew(authData) {
     // The door is on when it answers at all with something other than off (a login with no seller row may answer no_seller).
     if (probe.off || probe.nologin || !(probe.ok === true || ['no_seller', 'not_found', 'bad_input'].indexOf(probe.code) >= 0)) { if (probe.off) W1_LOC.off = true; resolve(null); return; }
     const landing = document.getElementById('landing'); if (landing) landing.remove();
+    await w1LocLoadCountries(authData.access_token);
     w1LocPopup({ mode: 'first', onSubmit: async function (values) { W1_LOC.pending = values; resolve(values); return null; } });
   });
 }
@@ -23706,6 +23748,7 @@ async function w1LocGate(proceed) {
     const g = await w1LocGet(token);
     if (g.skip) { if (g.code === undefined) W1_LOC.off = true; proceed(); return; }
     if (g.loc) { proceed(); return; }
+    await w1LocLoadCountries(token);
     w1LocPopup({ mode: 'first', onSubmit: async function (values) { const msg = await w1LocSave(token, values); if (!msg) { W1_LOC.pending = null; proceed(); } return msg; } });
   } catch (e) { proceed(); }
 }
@@ -23733,9 +23776,10 @@ function w1LocDrawCard() {
   const line = has ? [W1_LOC.address, W1_LOC.city, w1LocCountryName(W1_LOC.country)].filter(Boolean).join(', ') : W1_LOC_TEXT.settingsNone;
   const l = w1LocEl('div', line, 'font-size:13.5px;margin:4px 0;'); l.id = 'w1-locset-line'; card.appendChild(l);
   const b = w1LocEl('button', W1_LOC_TEXT.settingsChange, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;cursor:pointer;'); b.type = 'button'; b.id = 'w1-locset-change';
-  b.addEventListener('click', function () {
+  b.addEventListener('click', async function () {
+    await w1LocLoadCountries(await w1LocToken());
     w1LocPopup({ mode: 'change', values: { address: W1_LOC.address, city: W1_LOC.city, country: W1_LOC.country }, onSubmit: async function (values) {
-      const token = await w1LocToken(); const msg = await w1LocSave(token, values); if (!msg) w1LocDrawCard(); return msg;
+      const token = await w1LocToken(); const msg = await w1LocChange(token, values); if (!msg) w1LocDrawCard(); return msg;
     } });
   });
   card.appendChild(b);

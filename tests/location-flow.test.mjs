@@ -23,7 +23,7 @@ test('the location block is plain ASCII, has the switch OFF, a country list of a
   assert.ok(s > 0 && e > s);
   const block = html.slice(s, e);
   for (const t of [block, fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')]) assert.equal([...t].filter((c) => c.charCodeAt(0) > 127).length, 0);
-  assert.match(block, /const W1_LOC = \{ on: false,/);
+  assert.match(block, /const W1_LOC = \{ list: null, on: false,/);
   const codes = [...block.matchAll(/\['([A-Z]{2})', '/g)].map((m) => m[1]);
   assert.ok(codes.length >= 245, 'countries: ' + codes.length);
   assert.equal(new Set(codes).size, codes.length);
@@ -49,10 +49,12 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 const USER = { id: '11111111-2222-3333-4444-555555555555', identities: [{}] };
 const SIGNED = () => ({ access_token: 'new-login-jwt', refresh_token: 'rt', user: USER });
-const LOC = { address: 'Street 1', city: 'Baghdad', country: 'IQ' };
+const LOC = { address: 'Street 1', city: 'Baghdad', country: 'IQ', countryName: 'Iraq' };
+const GET_LOC = (loc) => ({ json: { ok: true, hasLocation: true, needsLocation: false, location: loc } });
+const GET_NONE = { json: { ok: true, hasLocation: false, needsLocation: true, location: null } };
 // `loc(body, n)` answers the location door; `own(body)` answers the own-row door.
 async function openApp(opts) {
-  const o = Object.assign({ loc: () => ({ json: { ok: true, location: LOC } }), own: () => ({ json: { ok: true, hasSeller: true, chatId: 'web_x' } }), auth: {}, on: true, token: 'login-jwt' }, opts || {});
+  const o = Object.assign({ loc: () => GET_LOC(LOC), own: () => ({ json: { ok: true, hasSeller: true, chatId: 'web_x' } }), auth: {}, on: true, token: 'login-jwt' }, opts || {});
   const calls = { loc: [], own: [] };
   const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
@@ -110,11 +112,11 @@ test('switch OFF (as shipped): the sign-up form still asks for the business name
 });
 
 test('switch ON, a seller who already exists with no location: one pop-up before the app; required fields; the country is searched and picked from the list; one save; then the app', { skip }, async () => {
-  const { page, calls, errors } = await openApp({ loc: (b) => (b.action === 'get' ? { json: { ok: true, location: null } } : { json: { ok: true, location: { address: b.address, city: b.city, country: b.country } } }) });
+  const { page, calls, errors } = await openApp({ loc: (b) => (b.action === 'get' ? GET_NONE : { json: { ok: true, location: { address: b.address, city: b.city, country: b.country } } }) });
   await page.evaluate(() => startApp());
   await page.waitForSelector('#w1-loc-overlay');
   assert.equal(await started(page), 0, 'the app waits for the pop-up');
-  assert.deepEqual(calls.loc, [{ token: 'login-jwt', action: 'get' }]);
+  assert.deepEqual(calls.loc.filter((c) => c.action === 'get'), [{ token: 'login-jwt', action: 'get' }]);
   await submit(page); assert.match(await errText(page), /type your address/);
   await fill(page, 'w1-loc-address', 'Street 1, Block 2'); await submit(page); assert.match(await errText(page), /type your city/);
   await fill(page, 'w1-loc-city', 'Baghdad'); await submit(page); assert.match(await errText(page), /choose your country from the list/);
@@ -133,7 +135,7 @@ test('switch ON, a seller who already exists with no location: one pop-up before
 });
 
 test('the list has every country: a search finds a name anywhere in it, and a two letter code finds the code', { skip }, async () => {
-  const { page } = await openApp({ loc: () => ({ json: { ok: true, location: null } }) });
+  const { page } = await openApp({ loc: () => (GET_NONE) });
   await page.evaluate(() => startApp()); await page.waitForSelector('#w1-loc-overlay');
   assert.ok((await page.$$eval('#w1-loc-list [data-code]', (l) => l.length)) >= 245);
   await fill(page, 'w1-loc-country', 'united');
@@ -169,7 +171,7 @@ test('fail open: door off (503, 404, 502, not_available, not_ready, refused conn
 
 test('a save the door refuses stays on the pop-up with plain words and is not repeated by itself; 429 too', { skip }, async () => {
   for (const [save, re] of [[{ json: { ok: false, error: 'bad_input', message: 'door words' } }, /check the address/], [{ status: 429 }, /Too many tries/], [{ json: { ok: false, error: 'failed' } }, /Nothing was saved/]]) {
-    const { page, calls } = await openApp({ loc: (b) => (b.action === 'get' ? { json: { ok: true, location: null } } : save) });
+    const { page, calls } = await openApp({ loc: (b) => (b.action === 'get' ? GET_NONE : save) });
     await page.evaluate(() => startApp()); await page.waitForSelector('#w1-loc-overlay');
     await fillAll(page, { address: 'Street 1', city: 'Baghdad', name: 'Iraq', country: 'IQ' });
     await submit(page);
@@ -220,7 +222,7 @@ test('switch ON, a sign-up whose email is not confirmed yet: told to confirm; no
 });
 
 test('Settings: the location card shows the saved place only after the door answered; Change opens the pop-up filled in; a new country is saved once; Cancel sends nothing; door off shows nothing', { skip }, async () => {
-  const { page, calls } = await openApp({ on: false, loc: (b) => (b.action === 'get' ? { json: { ok: true, location: LOC } } : { json: { ok: true, location: { address: b.address, city: b.city, country: b.country } } }) });
+  const { page, calls } = await openApp({ on: false, loc: (b) => (b.action === 'get' ? GET_LOC(LOC) : { json: { ok: true, location: { address: b.address, city: b.city, country: b.country } } }) });
   assert.equal(await page.$$eval('#w1-locset-card', (l) => l.length), 0);
   await page.evaluate(() => w1LocSettingsLoad());
   await page.waitForSelector('#w1-locset-line', { state: 'attached' });
@@ -237,9 +239,57 @@ test('Settings: the location card shows the saved place only after the door answ
   await fill(page, 'w1-loc-country', 'Turkey'); await pick(page, 'TR');
   await submit(page);
   await page.waitForFunction(() => /Turkey/.test(document.getElementById('w1-locset-line').textContent));
-  assert.deepEqual(calls.loc.filter((c) => c.action === 'save'), [{ token: 'login-jwt', action: 'save', address: 'Street 1', city: 'Baghdad', country: 'TR' }]);
+  assert.deepEqual(calls.loc.filter((c) => c.action === 'changeCountry'), [{ token: 'login-jwt', action: 'changeCountry', country: 'TR' }]);
+  assert.equal(calls.loc.filter((c) => c.action === 'save').length, 0, 'only the country changed: address and city are not sent');
   const off = await openApp({ on: false, loc: () => ({ status: 503, json: { code: 'not_ready' } }) });
   await off.page.evaluate(() => w1LocSettingsLoad());
   await off.page.waitForTimeout(300);
   assert.equal(await off.page.$$eval('#w1-locset-card', (l) => l.length), 0);
+});
+
+test('the door\'s own list of countries is used when it answers (so only what the door accepts can be picked); Kosovo is not in the list of this file', { skip }, async () => {
+  assert.ok(!/\['XK', /.test(html));
+  const loc = (b) => (b.action === 'get' ? GET_NONE : b.action === 'countries' ? { json: { ok: true, count: 3, countries: [{ code: 'IQ', name: 'Iraq' }, { code: 'EG', name: 'Egypt' }, ...Array.from({ length: 120 }, (_, i) => ({ code: String.fromCharCode(65 + (i % 26)) + String.fromCharCode(65 + Math.floor(i / 26)), name: 'Zed ' + i })).filter((c) => !['IQ', 'EG'].includes(c.code))] } } : { json: { ok: true, location: {} } });
+  const { page, calls } = await openApp({ loc });
+  await page.evaluate(() => startApp()); await page.waitForSelector('#w1-loc-overlay');
+  assert.deepEqual(calls.loc.map((c) => c.action).slice(0, 2), ['get', 'countries']);
+  await fill(page, 'w1-loc-country', 'france');
+  assert.match(await page.$eval('#w1-loc-list', (e) => e.textContent), /No country matches/);
+  await fill(page, 'w1-loc-country', 'egypt');
+  assert.equal(await page.$$eval('#w1-loc-list [data-code]', (l) => l.length), 1);
+});
+
+test('a refusal with field and reason is worded for that field; too long and line breaks are refused on the screen with no call; changed and unconfirmed say to look again', { skip }, async () => {
+  for (const [save, re] of [[{ json: { ok: false, error: 'bad_input', field: 'city', reason: 'too_long', message: 'door words' } }, /city is too long/], [{ json: { ok: false, error: 'bad_input', field: 'address', reason: 'bad_chars' } }, /plain text without line breaks/], [{ json: { ok: false, error: 'bad_input', field: 'country', reason: 'unknown_country' } }, /choose your country/], [{ json: { ok: false, error: 'changed' } }, /changed meanwhile/], [{ json: { ok: false, error: 'unconfirmed' } }, /could not be confirmed/]]) {
+    const { page, calls } = await openApp({ loc: (b) => (b.action === 'get' ? GET_NONE : save) });
+    await page.evaluate(() => startApp()); await page.waitForSelector('#w1-loc-overlay');
+    await fillAll(page, { address: 'Street 1', city: 'Baghdad', name: 'Iraq', country: 'IQ' });
+    await submit(page);
+    await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-loc-error').textContent), re.source);
+    assert.equal(calls.loc.filter((c) => c.action === 'save').length, 1);
+    assert.doesNotMatch(await errText(page), /door words/);
+  }
+  const { page, calls } = await openApp({ loc: () => GET_NONE });
+  await page.evaluate(() => startApp()); await page.waitForSelector('#w1-loc-overlay');
+  await fillAll(page, { address: 'x'.repeat(201), city: 'Baghdad', name: 'Iraq', country: 'IQ' }); await submit(page);
+  assert.match(await errText(page), /address is too long/);
+  await fillAll(page, { address: 'Street 1', city: 'y'.repeat(101), name: 'Iraq', country: 'IQ' }); await submit(page);
+  assert.match(await errText(page), /city is too long/);
+  await fillAll(page, { address: 'Street\u00001', city: 'Baghdad', name: 'Iraq', country: 'IQ' }); await submit(page);
+  assert.match(await errText(page), /plain text without line breaks/);
+  assert.equal(calls.loc.filter((c) => c.action === 'save').length, 0);
+});
+
+test('settings: a change of the address or the city sends save; a country change with no saved location falls back to save; only the country sends changeCountry', { skip }, async () => {
+  const { page, calls } = await openApp({ on: false, loc: (b) => (b.action === 'get' ? GET_LOC(LOC) : b.action === 'changeCountry' ? { json: { ok: false, error: 'no_location', needsLocation: true, message: 'x' } } : b.action === 'save' ? GET_LOC({ address: b.address, city: b.city, country: b.country, countryName: 'x' }) : { json: { ok: false, error: 'bad_action' } }) });
+  await page.evaluate(() => w1LocSettingsLoad()); await page.waitForSelector('#w1-locset-line', { state: 'attached' });
+  await page.evaluate(() => document.getElementById('w1-locset-change').click()); await page.waitForSelector('#w1-loc-overlay');
+  await fill(page, 'w1-loc-city', 'Basra'); await submit(page);
+  await page.waitForFunction(() => /Basra/.test(document.getElementById('w1-locset-line').textContent));
+  assert.deepEqual(calls.loc.filter((c) => c.action === 'save'), [{ token: 'login-jwt', action: 'save', address: 'Street 1', city: 'Basra', country: 'IQ' }]);
+  await page.evaluate(() => document.getElementById('w1-locset-change').click()); await page.waitForSelector('#w1-loc-overlay');
+  await fill(page, 'w1-loc-country', 'Turkey'); await pick(page, 'TR'); await submit(page);
+  await page.waitForFunction(() => /Turkey/.test(document.getElementById('w1-locset-line').textContent));
+  assert.equal(calls.loc.filter((c) => c.action === 'changeCountry').length, 1);
+  assert.equal(calls.loc.filter((c) => c.action === 'save').length, 2, 'no_location falls back to save');
 });
