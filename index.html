@@ -23305,5 +23305,159 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-ads-rate-screen:js:start -->
+<script>
+// "Your rate" (Business settings, Ads section): the exchange rate between the seller's ad account currency and the currency of their orders, so the conversions sent to Meta carry a
+// value. The seller sees both currencies, types the rate (for example 1 USD = 1,320 IQD) and sees when it was last updated. A clear warning shows when no rate is set; a milder one
+// when the rate is older than 7 days. It talks only to the Seller Ads Conversions door (POST /webhook/seller-ads-conversions; the seller always comes from the login, no seller id is
+// sent). Expected shape until F2 reports the real field and action names: action `rate` -> { ok, rate: { orderCurrency, adCurrency, value (order currency units for 1 ad currency unit,
+// a number or null), updatedAt (ISO time or null) } }; action `set_rate` { value } -> { ok, rate }. The card is created and shown only after the door has answered `rate`, so while the
+// door is off (503/404/502, not_available, not_ready, refused connection, no login, any odd answer) nothing appears and nothing is changed. Saving is one call, never resent. No table.
+const W1_RT_URL = 'https://sparklly.site/webhook/seller-ads-conversions';
+const W1_RT_GET = 'rate';
+const W1_RT_SET = 'set_rate';
+const W1_RT_STALE_DAYS = 7;
+const W1_RT_TEXT = {
+  title: 'Your rate', intro: 'Facebook counts your ads in your ad account currency, your orders are in another currency. Type how much of your order currency equals one unit of your ad account currency.',
+  orderCur: 'Your order currency', adCur: 'Your ad account currency', unknownCur: 'not known yet', rateLabel: 'Your rate', save: 'Save rate', saved: 'Rate saved.',
+  lastUpdated: 'Last updated: ', never: 'Never set', today: 'today', ago: ' days ago', yesterday: 'yesterday',
+  warnNone: 'Your conversions are sent without a value until you add your rate.', warnOld: 'Your rate is more than 7 days old. Please check that it still matches today\'s rate.',
+  sameCur: 'Your orders and your ad account use the same currency, so no rate is needed.', needCurrencies: 'We cannot see both currencies yet, so a rate cannot be set now.',
+  badNumber: 'Type a rate above zero, for example 1320.', tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Check the rate before you try again.',
+  codes: { login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.', notConnected: 'Facebook Ads is not connected.', readOnly: 'This needs a Manage connection to Facebook Ads.', badValue: 'That rate is not valid. Nothing was changed.', failed: 'Something went wrong. Nothing was changed.' }
+};
+const W1_RT = { off: false, busy: false, shown: false, rate: null, pausedUntil: 0 };
+
+async function w1RtCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_RT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed' };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1RtErrorText(r) { const c = r && r.code; if (c === 'tooMany') return W1_RT_TEXT.tooMany; if (c === 'network') return W1_RT_TEXT.network; return W1_RT_TEXT.codes[c] || W1_RT_TEXT.codes.failed; }
+function w1RtEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1RtCur(v) { return typeof v === 'string' && /^[A-Z]{3}$/.test(v) ? v : ''; }
+// What the screen understands of the door's rate: both currencies (or ''), the value (a positive number or null) and the time (a valid date or null). Anything else is "not set".
+function w1RtClean(r) {
+  const x = r && typeof r === 'object' ? r : {};
+  const v = typeof x.value === 'number' && isFinite(x.value) && x.value > 0 ? x.value : null;
+  const t = typeof x.updatedAt === 'string' && !isNaN(new Date(x.updatedAt).getTime()) ? x.updatedAt : null;
+  return { orderCurrency: w1RtCur(x.orderCurrency), adCurrency: w1RtCur(x.adCurrency), value: v, updatedAt: v === null ? null : t };
+}
+// "1,320", "1 320", "1.320,5", "1320.5" -> a number; anything that is not a plain positive number gives null.
+function w1RtParse(text) {
+  let s = String(text === undefined || text === null ? '' : text).trim().replace(/[\s']/g, '');
+  if (!s || !/^[0-9][0-9.,]*$/.test(s)) return null;
+  const lastDot = s.lastIndexOf('.'); const lastComma = s.lastIndexOf(',');
+  if (lastDot >= 0 && lastComma >= 0) { const dec = lastDot > lastComma ? '.' : ','; const thou = dec === '.' ? ',' : '.'; s = s.split(thou).join('').replace(dec, '.'); }
+  else if (lastComma >= 0) { s = /^[0-9]{1,3}(,[0-9]{3})+$/.test(s) ? s.split(',').join('') : s.replace(',', '.'); }
+  else if (lastDot >= 0) { s = /^[0-9]{1,3}(\.[0-9]{3})+$/.test(s) ? s.split('.').join('') : s; }
+  const n = Number(s);
+  return isFinite(n) && n > 0 && n <= 1e9 ? n : null;
+}
+function w1RtFmt(n) { return Number(n).toLocaleString(undefined, { maximumFractionDigits: 6 }); }
+function w1RtAge(iso) {
+  const d = new Date(iso); if (isNaN(d.getTime())) return null;
+  return Math.floor((Date.now() - d.getTime()) / 86400000);
+}
+function w1RtCard() {
+  let card = document.getElementById('w1-rt-card'); if (card) return card;
+  const anchor = document.getElementById('biz-save-hint'); if (!anchor || !anchor.parentNode) return null;
+  card = w1RtEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;'); card.id = 'w1-rt-card';
+  anchor.parentNode.insertBefore(card, anchor); return card;
+}
+function w1RtHide() { const c = document.getElementById('w1-rt-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_RT.shown = false; }
+function w1RtMsg(text, isError) { const m = document.getElementById('w1-rt-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+
+function w1RtRender(rate) {
+  const card = w1RtCard(); if (!card) return false;
+  W1_RT.rate = rate;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1RtEl('div', W1_RT_TEXT.title, 'font-weight:600;'));
+  card.appendChild(w1RtEl('div', W1_RT_TEXT.intro, 'font-size:12.5px;color:var(--text-muted);margin:4px 0 6px;'));
+  const row = function (label, value, id) { const r = w1RtEl('div', '', 'display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin:2px 0;'); r.appendChild(w1RtEl('span', label, 'color:var(--text-muted);')); const v = w1RtEl('span', value, 'font-weight:600;'); if (id) v.id = id; r.appendChild(v); card.appendChild(r); };
+  row(W1_RT_TEXT.orderCur, rate.orderCurrency || W1_RT_TEXT.unknownCur, 'w1-rt-order');
+  row(W1_RT_TEXT.adCur, rate.adCurrency || W1_RT_TEXT.unknownCur, 'w1-rt-ad');
+  const both = !!(rate.orderCurrency && rate.adCurrency); const same = both && rate.orderCurrency === rate.adCurrency;
+  // The warnings: clear when no rate is set (and one is needed), milder when it is older than 7 days.
+  const warn = function (id, text, strong) {
+    const w = w1RtEl('div', text, 'border-radius:8px;padding:8px;margin:8px 0;font-size:13px;' + (strong ? 'border:2px solid var(--danger);font-weight:700;color:var(--danger);' : 'border:1px solid var(--border);color:var(--text);'));
+    w.id = id; w.setAttribute('role', strong ? 'alert' : 'note'); card.appendChild(w);
+  };
+  if (same) card.appendChild(w1RtEl('div', W1_RT_TEXT.sameCur, 'font-size:13px;margin:6px 0;'));
+  else if (!both) card.appendChild(w1RtEl('div', W1_RT_TEXT.needCurrencies, 'font-size:13px;margin:6px 0;'));
+  else {
+    if (rate.value === null) warn('w1-rt-warn-none', W1_RT_TEXT.warnNone, true);
+    else { const age = rate.updatedAt ? w1RtAge(rate.updatedAt) : null; if (age !== null && age > W1_RT_STALE_DAYS) warn('w1-rt-warn-old', W1_RT_TEXT.warnOld, false); }
+    const line = w1RtEl('div', '', 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:14px;');
+    line.appendChild(document.createTextNode('1 ' + rate.adCurrency + ' = '));
+    const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'w1-rt-input'; inp.inputMode = 'decimal'; inp.autocomplete = 'off'; inp.setAttribute('aria-label', W1_RT_TEXT.rateLabel); inp.value = rate.value === null ? '' : w1RtFmt(rate.value);
+    inp.style.cssText = 'width:130px;padding:8px;border-radius:8px;border:1px solid var(--border);';
+    line.appendChild(inp); line.appendChild(document.createTextNode(' ' + rate.orderCurrency)); card.appendChild(line);
+    const save = w1RtEl('button', W1_RT_TEXT.save, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin-top:8px;cursor:pointer;'); save.type = 'button'; save.id = 'w1-rt-save';
+    save.addEventListener('click', function () { w1RtSave(inp); }); card.appendChild(save);
+  }
+  let when = W1_RT_TEXT.never;
+  if (rate.updatedAt) { const age = w1RtAge(rate.updatedAt); const d = new Date(rate.updatedAt).toLocaleDateString(); when = d + (age === null ? '' : age <= 0 ? ' (' + W1_RT_TEXT.today + ')' : age === 1 ? ' (' + W1_RT_TEXT.yesterday + ')' : ' (' + age + W1_RT_TEXT.ago + ')'); }
+  const lu = w1RtEl('div', W1_RT_TEXT.lastUpdated + when, 'font-size:12.5px;color:var(--text-muted);margin-top:6px;'); lu.id = 'w1-rt-updated'; card.appendChild(lu);
+  const msg = w1RtEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-rt-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  W1_RT.shown = true;
+  return true;
+}
+
+// One save, never resent. The answer's rate (not what was typed) is what the card shows afterwards.
+async function w1RtSave(inp) {
+  if (W1_RT.busy) return;
+  const v = w1RtParse(inp.value);
+  if (v === null) { w1RtMsg(W1_RT_TEXT.badNumber, true); return; }
+  W1_RT.busy = true;
+  try {
+    const r = await w1RtCall(W1_RT_SET, { value: v });
+    if (r.nologin) { w1RtMsg(W1_RT_TEXT.codes.login, true); return; }
+    if (r.off) { W1_RT.off = true; w1RtHide(); return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_RT.pausedUntil = Date.now() + 30000; w1RtMsg(w1RtErrorText(r), true); return; }
+    const before = W1_RT.rate || {};
+    const fresh = w1RtClean(r.rate);
+    const next = { orderCurrency: fresh.orderCurrency || before.orderCurrency || '', adCurrency: fresh.adCurrency || before.adCurrency || '', value: fresh.value, updatedAt: fresh.updatedAt };
+    if (next.value === null) { w1RtMsg(W1_RT_TEXT.codes.failed, true); return; }
+    w1RtRender(next); w1RtMsg(W1_RT_TEXT.saved, false);
+  } finally { W1_RT.busy = false; }
+}
+
+async function w1RtLoad() {
+  if (W1_RT.off || W1_RT.busy || Date.now() < W1_RT.pausedUntil) return;
+  W1_RT.busy = true;
+  try {
+    const r = await w1RtCall(W1_RT_GET);
+    if (r.off) { W1_RT.off = true; w1RtHide(); return; }
+    if (r.nologin) { w1RtHide(); return; }
+    if (r.ok !== true || !r.rate || typeof r.rate !== 'object') { if (r.code === 'tooMany') W1_RT.pausedUntil = Date.now() + 30000; if (W1_RT.shown) w1RtMsg(w1RtErrorText(r), true); else w1RtHide(); return; }
+    w1RtRender(w1RtClean(r.rate));
+  } finally { W1_RT.busy = false; }
+}
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_RT.shown) w1RtLoad(); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-ads-rate-screen:js:end -->
 </body>
 </html>
