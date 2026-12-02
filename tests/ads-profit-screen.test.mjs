@@ -54,11 +54,11 @@ test('every name the screen reads from the door or sends to it sits in one block
 const ROW = (o) => Object.assign({ sales: 1000, productCost: 400, shippingShare: 50, adSpend: 100, realProfit: 450, profitBeforeShipping: 500, deliveredCount: 4, deliveredValue: 1000, pendingCount: 2, pendingValue: 300, refusedCount: 1, refusedValue: 120, costUnknown: false, unknown: { sales: 0, productCost: 0, shippingShare: 0, adSpend: 0 } }, o || {});
 // What the door really gives today: no shipping split, so shippingShare and realProfit are null everywhere.
 const TODAY = (o) => ROW(Object.assign({ shippingShare: null, realProfit: null, costUnknown: true, unknown: { sales: 0, productCost: 0, shippingShare: 4, adSpend: 0 } }, o || {}));
-const ANSWER = (over) => Object.assign({ ok: true, count: 9, currency: 'IQD', currencyIsCode: true, range: { from: '2026-11-03', to: '2026-12-02' }, total: ROW(), products: [Object.assign({ productId: 'p1', name: 'Shirt <b>x</b>' }, ROW({ sales: 600, productCost: 200, realProfit: 300, profitBeforeShipping: 350 })), Object.assign({ productId: 'p2', name: 'Hat' }, ROW({ sales: 400, productCost: 150, realProfit: null, profitBeforeShipping: null, unknown: { sales: 0, productCost: 2, shippingShare: 0, adSpend: 0 } }))], ads: [Object.assign({ adId: '101', name: 'Ad One' }, ROW({ sales: 600, productCost: 200, realProfit: 300 })), Object.assign({ adId: null, name: null }, ROW({ sales: 400, adSpend: null, realProfit: null, profitBeforeShipping: null, unknown: { sales: 0, productCost: 0, shippingShare: 0, adSpend: 1 } })), Object.assign({ adId: '102', name: 'Ad Two' }, ROW({ sales: 0, productCost: 0, shippingShare: 0, adSpend: 40, realProfit: -40, profitBeforeShipping: -40, deliveredCount: 0, pendingCount: null, refusedCount: null, pendingValue: null, refusedValue: null }))], excluded: { cancelled: 0, otherStatus: 0 }, missing: { sales: 0, productCost: 0, shippingShare: 0, adSpend: 0, rateSnapshotOrders: 0, unlinkedOrders: 0, adLinkSourceMissing: false, unallocated: 0 }, costBasis: 'current', truncated: [] }, over || {});
+const ANSWER = (over) => Object.assign({ ok: true, count: 9, currency: 'IQD', currencyIsCode: true, range: { from: '2026-11-03', to: '2026-12-02' }, total: ROW(), products: [Object.assign({ productId: 'p1', name: 'Shirt <b>x</b>' }, ROW({ sales: 600, productCost: 200, realProfit: 300, profitBeforeShipping: 350 })), Object.assign({ productId: 'p2', name: 'Hat' }, ROW({ sales: 400, productCost: 150, realProfit: null, profitBeforeShipping: null, unknown: { sales: 0, productCost: 2, shippingShare: 0, adSpend: 0 } }))], ads: [Object.assign({ adId: '101', name: 'Ad One', productName: 'Shirt' }, ROW({ sales: 600, productCost: 200, realProfit: 300 })), Object.assign({ adId: null, name: null, productName: null }, ROW({ sales: 400, adSpend: null, realProfit: null, profitBeforeShipping: null, unknown: { sales: 0, productCost: 0, shippingShare: 0, adSpend: 1 } })), Object.assign({ adId: '102', name: 'Ad Two' }, ROW({ sales: 0, productCost: 0, shippingShare: 0, adSpend: 40, realProfit: -40, profitBeforeShipping: -40, deliveredCount: 0, pendingCount: null, refusedCount: null, pendingValue: null, refusedValue: null }))], excluded: { cancelled: 0, otherStatus: 0 }, missing: { sales: 0, productCost: 0, shippingShare: 0, adSpend: 0, rateSnapshotOrders: 0, unlinkedOrders: 0, adLinkSourceMissing: false, unallocated: 0 }, costBasis: 'current', truncated: [] }, over || {});
 const FLOW = (over) => (b) => (over ? over(b) : { json: ANSWER() });
 
 async function openApp(answer, calls, token, flag) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 420, height: 900 }, timezoneId: 'Asia/Baghdad' });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();
@@ -94,7 +94,7 @@ const load = async (page) => { await page.evaluate(() => w1PfLoad()); };
 const visible = (page) => page.$eval('#w1-pf-card', (e) => e.style.display !== 'none').catch(() => false);
 const text = (page) => page.$eval('#w1-pf-card', (e) => e.textContent);
 const valueOf = (page, scope, label) => page.$eval('[data-w1-pf="' + scope + '"] [data-w1-pf-label="' + label + '"]', (e) => e.textContent);
-const utc = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const day = (n) => new Date(Date.now() - n * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Baghdad' });
 
 test('flag OFF (as shipped): nothing is asked and nothing is shown', { skip }, async () => {
   const calls = [];
@@ -104,15 +104,15 @@ test('flag OFF (as shipped): nothing is asked and nothing is shown', { skip }, a
   assert.equal(await visible(page), false);
 });
 
-test('the request: token, action and a range the door understands ({days} for 7 and 30, {from,to} UTC days for today and yesterday); never a seller id', { skip }, async () => {
+test('the request: token, action and a range the door understands ({days} for 7 and 30; {from,to} for today and yesterday with the seller\'s own days and utcOffsetMinutes); never a seller id', { skip }, async () => {
   const calls = [];
   const { page } = await openApp(FLOW(), calls);
   await load(page);
-  assert.deepEqual(calls[0], { token: 'login-jwt', action: 'profit', range: { days: 30 } });
-  for (const [key, want] of [['today', { from: utc(0), to: utc(0) }], ['yesterday', { from: utc(-1), to: utc(-1) }], ['last_7d', { days: 7 }]]) {
+  assert.deepEqual(calls[0], { token: 'login-jwt', action: 'profit', range: { days: 30 } }, '{days} carries no offset');
+  for (const [key, want] of [['today', { token: 'login-jwt', action: 'profit', range: { from: day(0), to: day(0) }, utcOffsetMinutes: 180 }], ['yesterday', { token: 'login-jwt', action: 'profit', range: { from: day(1), to: day(1) }, utcOffsetMinutes: 180 }], ['last_7d', { token: 'login-jwt', action: 'profit', range: { days: 7 } }]]) {
     await page.evaluate((k) => { const s = document.getElementById('w1-pf-range'); s.value = k; s.dispatchEvent(new Event('change')); }, key);
     await page.waitForTimeout(350);
-    assert.deepEqual(calls[calls.length - 1].range, want, key);
+    assert.deepEqual(calls[calls.length - 1], want, key);
   }
   for (const c of calls) assert.ok(!('seller_id' in c) && !('chat_id' in c) && !('sellerId' in c));
 });
@@ -222,4 +222,15 @@ test('with only a total the card still shows and says there is nothing to show f
   const { page } = await openApp(FLOW(() => ({ json: { ok: true, currency: 'IQD', total: ROW() } })), []);
   await load(page);
   assert.equal((await text(page)).split('Nothing to show for this period.').length - 1, 2);
+});
+
+test('an ad row shows the one product it promotes (productName) under its name; null shows nothing; the no-ad row stays "Not tied to an ad"; partial returns get a note', { skip }, async () => {
+  const a = ANSWER({ missing: { sales: 0, productCost: 0, shippingShare: 0, adSpend: 0, rateSnapshotOrders: 0, unlinkedOrders: 0, adLinkSourceMissing: false, unallocated: 0, partialReturns: 2 } });
+  const { page } = await openApp(FLOW(() => ({ json: a })), []);
+  await load(page);
+  const ads = await page.$$eval('[data-w1-pf="ad"]', (l) => l.map((e) => e.firstChild.textContent + '|' + (e.children[1] && e.children[1].getAttribute('data-w1-pf-label') === null ? e.children[1].textContent : '')));
+  assert.equal(ads[0], 'Ad One|Shirt');
+  assert.ok(!ads[1].includes('Shirt'));
+  assert.match(await page.$eval('#w1-pf-notes', (e) => e.textContent), /2 returned orders were returned in part/);
+  assert.match(await page.$eval('[data-w1-pf="noad"]', (e) => e.textContent), /^Not tied to an ad/);
 });
