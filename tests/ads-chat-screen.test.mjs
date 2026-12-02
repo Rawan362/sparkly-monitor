@@ -359,3 +359,15 @@ test('a picture still goes as base64 with its type; bad_file and too_big show th
     assert.equal(await page.$eval('#w1-cc-area button[data-w1-cc="Choose a file"]', (b) => b.disabled), false);
   }
 });
+
+test('a video over 30 MB (the storage limit) is refused on the screen and nothing is sent; a picture over 8 MB too', { skip }, async () => {
+  const calls = []; const { page } = await opened((b) => (b.action === 'checklist' ? { json: { fields: [] } } : { json: { step: 'ask', gap: { key: 'media', question: 'Pick' }, remaining: 1 } }), calls);
+  await page.click('text=New campaign'); await settle(page);
+  await page.evaluate(() => { window.__fd = 0; window.w1FdUpload = async () => { window.__fd++; return { publicUrl: 'https://files.example.test/p/v.mp4' }; }; });
+  await page.setInputFiles('#w1-cc-file', { name: 'big.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(31 * 1024 * 1024) });
+  await tap(page, 'Choose a file'); await settle(page);
+  assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /too big/); assert.equal(await page.evaluate(() => window.__fd), 0); assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
+  await page.setInputFiles('#w1-cc-file', { name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(9 * 1024 * 1024) });
+  await tap(page, 'Choose a file'); await settle(page);
+  assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /too big/); assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
+});
