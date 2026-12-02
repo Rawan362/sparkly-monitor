@@ -305,7 +305,7 @@ test('a video that is processing is polled with media_status until ready; failed
       if (b.action === 'answer') return { json: { step: 'summary', summary: SUMMARY, remaining: 0 } };
       return { json: { step: 'ask', gap: { key: 'media', question: 'Pick a picture or video' }, remaining: 1 } };
     }, calls);
-    await page.evaluate(() => { W1_CC_DOOR.media.pollMs = 50; });
+    await page.evaluate(() => { W1_CC_DOOR.media.pollMs = 50; window.w1FdUpload = async () => ({ publicUrl: 'https://files.example.test/public/chat-media/s/v.mp4' }); });
     await page.click('text=New campaign'); await settle(page);
     await page.setInputFiles('#w1-cc-file', { name: 'a.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
     await tap(page, 'Choose a file'); await page.waitForTimeout(700);
@@ -313,5 +313,49 @@ test('a video that is processing is polled with media_status until ready; failed
     assert.equal(calls.find((c) => c.action === 'media_status').mediaId, 'v-1');
     assert.equal(calls.filter((c) => c.action === 'answer').length, end === 'ready' ? 1 : 0);
     if (end === 'failed') assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /could not be used/);
+  }
+});
+
+test('a video goes through the Seller Files door and only its https address reaches the chat door; no base64; not available says so; unconfirmed locks the pick button', { skip }, async () => {
+  const calls = []; let mode = 'ok';
+  const handler = (b) => {
+    if (b.action === 'checklist') return { json: { fields: [] } };
+    if (b.action === 'upload_media') return mode === 'unconfirmed' ? { json: { ok: false, code: 'unconfirmed', message: 'Facebook gave no clear answer.' } } : { json: { media: { id: 'v-2', kind: 'video', state: 'ready' } } };
+    if (b.action === 'answer') return { json: { step: 'summary', summary: SUMMARY, remaining: 0 } };
+    return { json: { step: 'ask', gap: { key: 'media', question: 'Pick a picture or video' }, remaining: 1 } };
+  };
+  const { page } = await opened(handler, calls);
+  await page.click('text=New campaign'); await settle(page);
+  // the Seller Files helper is missing: nothing is sent and the screen says so
+  await page.setInputFiles('#w1-cc-file', { name: 'a.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
+  await tap(page, 'Choose a file'); await settle(page);
+  assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /Video upload is not available yet/); assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
+  await page.evaluate(() => { window.__fd = []; window.w1FdUpload = async (kind, blob, ct, name) => { window.__fd.push([kind, ct, name, blob.size]); return { publicUrl: 'https://files.example.test/public/chat-media/s/inbox-answers/1-a.mp4' }; }; });
+  await tap(page, 'Choose a file'); await page.waitForTimeout(400);
+  assert.deepEqual(await page.evaluate(() => window.__fd), [['inboxAnswer', 'video/mp4', 'a.mp4', 1]]);
+  const up = calls.filter((c) => c.action === 'upload_media'); assert.equal(up.length, 1);
+  assert.equal(up[0].kind, 'video'); assert.equal(up[0].fileUrl, 'https://files.example.test/public/chat-media/s/inbox-answers/1-a.mp4'); assert.ok(!('dataBase64' in up[0]) && !('mime' in up[0]));
+  assert.equal(calls.filter((c) => c.action === 'answer')[0].value, 'v-2');
+  // unconfirmed: message shown, the pick button is locked, a second tap sends nothing
+  mode = 'unconfirmed'; const c2 = []; const o = await opened((b) => { c2.push(b.action); return handler(b); }, calls);
+  await o.page.click('text=New campaign'); await settle(o.page);
+  await o.page.evaluate(() => { window.w1FdUpload = async () => ({ publicUrl: 'https://files.example.test/public/chat-media/s/v.mp4' }); });
+  await o.page.setInputFiles('#w1-cc-file', { name: 'a.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
+  await tap(o.page, 'Choose a file'); await o.page.waitForTimeout(300);
+  assert.match(await o.page.$eval('#w1-cc-media-state', (e) => e.textContent), /Facebook gave no clear answer\..*Check your Facebook media first/);
+  assert.equal(await o.page.$eval('#w1-cc-area button[data-w1-cc="Choose a file"]', (b) => b.disabled), true);
+  const n = c2.filter((a) => a === 'upload_media').length; await o.page.evaluate(() => [...document.querySelectorAll('#w1-cc-area button')].find((b) => b.textContent === 'Choose a file').click()); await o.page.waitForTimeout(200);
+  assert.equal(c2.filter((a) => a === 'upload_media').length, n);
+});
+
+test('a picture still goes as base64 with its type; bad_file and too_big show the door words', { skip }, async () => {
+  for (const [code, msg] of [['bad_file', 'That picture is damaged.'], ['too_big', '']]) {
+    const calls = []; const { page } = await opened((b) => (b.action === 'checklist' ? { json: { fields: [] } } : b.action === 'upload_media' ? { json: { ok: false, code, message: msg } } : { json: { step: 'ask', gap: { key: 'media', question: 'Pick' }, remaining: 1 } }), calls);
+    await page.click('text=New campaign'); await settle(page);
+    await page.setInputFiles('#w1-cc-file', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+    await tap(page, 'Choose a file'); await page.waitForTimeout(300);
+    const up = calls.find((c) => c.action === 'upload_media'); assert.equal(up.mime, 'image/png'); assert.equal(up.dataBase64, 'eA=='); assert.ok(!('kind' in up));
+    assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), code === 'bad_file' ? /damaged/ : /too big/);
+    assert.equal(await page.$eval('#w1-cc-area button[data-w1-cc="Choose a file"]', (b) => b.disabled), false);
   }
 });

@@ -23332,7 +23332,7 @@ const W1_CC_FIELDS = {
   lines: 'lines', budget: 'budget', amount: 'amount', currency: 'currency', maxExtra: 'maxExtraPerDay', dailyLimit: 'dailyLimit', stepsList: 'steps', stepKind: 'kind', stepLabel: 'label', notDone: 'notDone', dates: 'dates',
   items: 'items', itemId: 'id', itemName: 'name', itemLevel: 'level', itemStatus: 'status',
   token: 'confirmToken', expiresAt: 'expiresAt', plan: 'summary', irreversible: 'irreversible', ack: 'acknowledgeIrreversible', status: 'status', verified: 'verified', createdId: 'createdId', change: 'change',
-  media: 'media', mediaId: 'id', mediaKind: 'kind', mediaState: 'state', ready: 'ready', processing: 'processing', failedState: 'failed', mediaIdArg: 'mediaId', itemBudget: 'dailyBudget', itemParent: 'parentId', itemCurrency: 'currency', level: 'level', listLevel: 'level',
+  media: 'media', mediaId: 'id', mediaKind: 'kind', mediaState: 'state', ready: 'ready', processing: 'processing', failedState: 'failed', mediaIdArg: 'mediaId', upKind: 'kind', upKindVideo: 'video', fileUrl: 'fileUrl', itemBudget: 'dailyBudget', itemParent: 'parentId', itemCurrency: 'currency', level: 'level', listLevel: 'level',
   pType: 'type', pTargetName: 'targetName', pBefore: 'before', pAfter: 'after', pName: 'name', pStatus: 'status', pBudget: 'dailyBudget', pObjective: 'objective', pCurrency: 'currency', pSupported: 'currencySupported', pNotice: 'currencyNotice', pMax: 'maxDailyAmount', pTotal: 'totalDailyAfter', pCap: 'dailyCap', pWarnings: 'warnings', stepResults: 'steps', resLevel: 'level', resStatus: 'status', fileName: 'fileName', mime: 'mime', dataBase64: 'dataBase64', draftArg: 'draft'
 };
 const W1_CC_TEXT = {
@@ -23350,14 +23350,14 @@ const W1_CC_TEXT = {
   existsNow: 'What exists now: ', existsNone: 'nothing was created', notExists: 'What was not created: ', doneMsg: 'Done and checked.',
   pickTitle: 'Which one?', pickNone: 'Nothing found.', actions: { pause: 'Pause', resume: 'Resume', rename: 'Rename', set_budget: 'Change the daily budget', remove: 'Delete' }, askName: 'New name:', askBudget: 'New daily budget (a number):',
   mediaTitle: 'Picture or video', mediaHelp: 'Pick the file here. The app uploads it; it is never sent through the chat.', mediaPick: 'Choose a file', mediaBad: 'Choose a JPG or PNG picture, or an MP4 or MOV video.', mediaBig: 'That file is too big.',
-  mediaUploading: 'Uploading...', mediaProcessing: 'Facebook is still processing the file.', mediaReady: 'The file is ready: ', mediaFailed: 'The file could not be used. Nothing was sent to your ad.',
+  videoNotReady: 'Video upload is not available yet. Nothing was sent.', checkFirst: ' Check your Facebook media first before you try again; the file was not sent a second time.', mediaUploading: 'Uploading...', mediaProcessing: 'Facebook is still processing the file.', mediaReady: 'The file is ready: ', mediaFailed: 'The file could not be used. Nothing was sent to your ad.',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Check what exists before you try again.', badValue: 'That answer is not valid. Please try again.',
   codes: { login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.', notConnected: 'Facebook Ads is not connected. Connect it in the Connect card first.', readOnly: 'This needs a Manage connection to Facebook Ads.',
     unknownCurrency: 'This ad account uses a currency Facebook does not list, so amounts cannot be set here.', overCap: 'That would go over your daily spending limit. Nothing was changed.', noCap: 'Set your daily spending limit first.',
     badToken: 'This confirmation is not valid or has expired. Nothing was changed. Prepare it again.', stale: 'Something changed since you looked, so nothing was changed. Prepare it again.', alreadyUsed: 'This confirmation was already used. Nothing was changed. Check what exists.',
-    unverified: 'Facebook said yes, but the check did not show it. Check your ads before you try again.', failedStep: 'Not done', unconfirmed: 'No answer from Facebook. It was not resent. Check what exists before you try again.', failed: 'Something went wrong. Nothing was changed.' }
+    bad_file: 'That file cannot be used.', too_big: 'That file is too big.', bad_url: 'That video address cannot be used. Nothing was sent.', refused: 'Facebook did not accept that file. Nothing was sent.', unverified: 'Facebook said yes, but the check did not show it. Check your ads before you try again.', failedStep: 'Not done', unconfirmed: 'No answer from Facebook. It was not resent. Check what exists before you try again.', failed: 'Something went wrong. Nothing was changed.' }
 };
-const W1_CC = { flag: false, turns: 0, maxTurns: 40, off: false, busy: false, shown: false, open: false, draft: null, log: [], q: null, missing: null, summary: null, mode: '', steps: null, created: [], plan: null, items: null, target: null, pausedUntil: 0, opts: null };
+const W1_CC = { flag: false, mediaLocked: false, turns: 0, maxTurns: 40, off: false, busy: false, shown: false, open: false, draft: null, log: [], q: null, missing: null, summary: null, mode: '', steps: null, created: [], plan: null, items: null, target: null, pausedUntil: 0, opts: null };
 const W1_CC_SECRET = /(EAA[A-Za-z0-9]{20,}|[A-Za-z0-9_-]{40,}|pass(word)?\b|\btoken\b|secret|api[ _-]?key|bearer\s)/i;
 
 async function w1CcPost(action, extra, url) {
@@ -23396,7 +23396,7 @@ function w1CcPanel() {
   p.appendChild(card); document.body.appendChild(p); return p;
 }
 function w1CcClose() { const p = document.getElementById('w1-cc-panel'); if (p) p.style.display = 'none'; W1_CC.open = false; }
-function w1CcReset() { W1_CC.turns = 0; W1_CC.draft = null; W1_CC.log = []; W1_CC.q = null; W1_CC.missing = null; W1_CC.summary = null; W1_CC.steps = null; W1_CC.created = []; W1_CC.plan = null; W1_CC.items = null; W1_CC.target = null; W1_CC.opts = null; }
+function w1CcReset() { W1_CC.mediaLocked = false; W1_CC.turns = 0; W1_CC.draft = null; W1_CC.log = []; W1_CC.q = null; W1_CC.missing = null; W1_CC.summary = null; W1_CC.steps = null; W1_CC.created = []; W1_CC.plan = null; W1_CC.items = null; W1_CC.target = null; W1_CC.opts = null; }
 function w1CcOpenPanel() { if (!W1_CC.flag || !W1_CC.shown) return; const p = w1CcPanel(); p.style.display = 'flex'; W1_CC.open = true; w1CcDraw(); }
 function w1CcDraw() {
   const body = document.getElementById('w1-cc-body'); if (!body) return;
@@ -23544,24 +23544,38 @@ function w1CcDrawMedia(area) {
   const T = W1_CC_TEXT;
   area.appendChild(w1CcEl('div', T.mediaHelp, 'font-size:12.5px;color:var(--text-muted);'));
   const f = document.createElement('input'); f.type = 'file'; f.id = 'w1-cc-file'; f.accept = W1_CC_DOOR.media.accept; area.appendChild(f);
-  area.appendChild(w1CcBtn(T.mediaPick, function () { w1CcUpload(f); }));
+  const pick = w1CcBtn(T.mediaPick, function () { w1CcUpload(f); }); pick.disabled = W1_CC.mediaLocked; area.appendChild(pick);
   const st = w1CcEl('div', '', 'font-size:12.5px;margin-top:6px;'); st.id = 'w1-cc-media-state'; st.setAttribute('role', 'status'); area.appendChild(st);
 }
 function w1CcMediaMsg(t) { const e = document.getElementById('w1-cc-media-state'); if (e) e.textContent = t || ''; }
 function w1CcReadB64(file) { return new Promise(function (res, rej) { const fr = new FileReader(); fr.onload = function () { const s = String(fr.result || ''); res(s.slice(s.indexOf(',') + 1)); }; fr.onerror = function () { rej(new Error('read')); }; fr.readAsDataURL(file); }); }
 async function w1CcUpload(f) {
   const file = f && f.files && f.files[0]; const T = W1_CC_TEXT; const M = W1_CC_DOOR.media; const F = W1_CC_FIELDS;
-  if (!file || W1_CC.busy) return;
+  if (!file || W1_CC.busy || W1_CC.mediaLocked) return;
   const isImg = /^image\/(jpeg|png)$/.test(file.type); const isVid = /^video\/(mp4|quicktime)$/.test(file.type);
   if (!isImg && !isVid) { w1CcMediaMsg(T.mediaBad); return; }
   if (file.size > (isImg ? M.maxImageMB : M.maxVideoMB) * 1024 * 1024) { w1CcMediaMsg(T.mediaBig); return; }
   W1_CC.busy = true; w1CcMediaMsg(T.mediaUploading);
   let id = ''; let state = '';
   try {
-    let b64 = ''; try { b64 = await w1CcReadB64(file); } catch (e) { w1CcMediaMsg(T.mediaFailed); return; }
-    const r = await w1CcPost(W1_CC_DOOR.actions.upload, { [F.fileName]: file.name.slice(0, 120), [F.mime]: file.type, [F.dataBase64]: b64 });
+    // A picture goes to the door as base64. A video is first saved by the app into the seller's own file store through the Seller Files door (its signed upload), and only its https address goes to the chat door.
+    let payload;
+    if (isVid) {
+      let v = { fallback: true };
+      try { if (typeof w1FdUpload === 'function') v = await w1FdUpload('inboxAnswer', file, file.type, file.name); } catch (e) { w1CcMediaMsg(e && e.w1Door ? e.message : T.mediaFailed); return; }
+      if (!v || !v.publicUrl) { w1CcMediaMsg(T.videoNotReady); return; }
+      payload = { [F.upKind]: F.upKindVideo, [F.fileUrl]: String(v.publicUrl) };
+    } else {
+      let b64 = ''; try { b64 = await w1CcReadB64(file); } catch (e) { w1CcMediaMsg(T.mediaFailed); return; }
+      payload = { [F.fileName]: file.name.slice(0, 120), [F.mime]: file.type, [F.dataBase64]: b64 };
+    }
+    const r = await w1CcPost(W1_CC_DOOR.actions.upload, payload);
     if (r.off) { W1_CC.off = true; w1CcClose(); return; }
     const m = r.ok === true && r[F.media] && typeof r[F.media] === 'object' ? r[F.media] : null;
+    if (r.ok !== true && r.code === 'unconfirmed') {   // Meta gave no clear answer: never upload again blindly
+      W1_CC.mediaLocked = true; const pb = document.querySelector('#w1-cc-area button[data-w1-cc="' + T.mediaPick + '"]'); if (pb) pb.disabled = true;
+      w1CcMediaMsg(w1CcErrorText(r) + T.checkFirst); return;
+    }
     if (!m || !w1CcStr(String(m[F.mediaId] || ''))) { w1CcMediaMsg(r.ok === true ? T.mediaFailed : w1CcErrorText(r)); return; }
     id = String(m[F.mediaId]); state = w1CcStr(m[F.mediaState]);
     // A video may still be processing: the page asks media_status (never guesses) and waits until ready or failed.
