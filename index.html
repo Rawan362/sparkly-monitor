@@ -23308,35 +23308,57 @@ window.forwardMessageTo = async function(phone) {
 <!-- w1-ads-profit-screen:js:start -->
 <script>
 // "Real profit" (Business settings, Ads section): per ad, per product and in total, from the seller's own delivered orders: Sales, Product cost, Shipping fee (your share), Ad spend and Real profit, each with a plain label.
-// Delivered orders are the only ones that count. Pending orders and refused orders are shown apart ("not counted as profit") and are never added to anything. Where a buy price is missing the screen says
-// "cost unknown" and shows no profit for that row: nothing is ever guessed or filled in. Amounts are in the seller's currency (the code the door sends).
-// BUILT AGAINST FAKE ANSWERS: the door and its field names are not decided yet (a builder will be assigned). Everything the screen reads from the door is named in ONE block below (W1_PF_DOOR and W1_PF_FIELDS),
-// so the real names are a small change in one place. The screen sits behind the flag W1_PF.flag, which is OFF in this code; with it off nothing is asked and nothing is shown. With the flag on, the card is created
+// Delivered orders are the only ones that count. Pending (and shipped) orders and returned orders are shown apart ("not counted as profit") and are never added to anything. Where an input is missing the screen says so
+// ("unknown", with how many orders) and shows no number for that line: nothing is ever guessed, no zero is assumed, and a partial sum is never shown as a total. The real profit needs every part: until the shipping split
+// exists it reads "cannot be worked out yet", and the door's own "profit before shipping" is shown on its own line with that exact label.
+// The door is F3c's Seller Ads Profit door (backend PR 403 design, PR 404 notes; accepted; flag off, not wired). Everything the screen reads from the door or sends to it is named in ONE block below (W1_PF_DOOR and
+// W1_PF_FIELDS), so a change of a name is a change in one place. The screen sits behind the flag W1_PF.flag, which is OFF in this code; with it off nothing is asked and nothing is shown. With it on, the card is created
 // only after the door has answered with real numbers: a door that is off (503/404/502, not_available, not_ready, refused connection), no login or any odd answer shows nothing. Reads only: no write, no table, no storage.
 const W1_PF_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-profit', action: 'profit', rangeKey: 'range' };
 const W1_PF_FIELDS = {
-  currency: 'currency', total: 'total', products: 'products', ads: 'ads', id: 'id', name: 'name', product: 'product',
-  sales: 'sales', productCost: 'productCost', shipping: 'shippingShare', adSpend: 'adSpend', profit: 'realProfit',
-  delivered: 'deliveredOrders', pending: 'pendingOrders', refused: 'refusedOrders', pendingValue: 'pendingValue', refusedValue: 'refusedValue', costUnknown: 'costUnknown'
+  currency: 'currency', currencyIsCode: 'currencyIsCode', total: 'total', products: 'products', ads: 'ads', productId: 'productId', adId: 'adId', name: 'name', product: 'product',
+  sales: 'sales', cost: 'productCost', shipping: 'shippingShare', spend: 'adSpend', profit: 'realProfit', profitBefore: 'profitBeforeShipping',
+  delivered: 'deliveredCount', deliveredValue: 'deliveredValue', pending: 'pendingCount', pendingValue: 'pendingValue', refused: 'refusedCount', refusedValue: 'refusedValue',
+  unknown: 'unknown', excluded: 'excluded', missing: 'missing', costBasis: 'costBasis', truncated: 'truncated'
 };
+// The names inside the door's `unknown`, `excluded` and `missing` objects.
+const W1_PF_SUB = {
+  unknown: { sales: 'sales', cost: 'productCost', ship: 'shippingShare', spend: 'adSpend' },
+  excluded: { cancelled: 'cancelled', otherStatus: 'otherStatus' },
+  missing: { unlinked: 'unlinkedOrders', adLink: 'adLinkSourceMissing', rate: 'rateSnapshotOrders', unallocated: 'unallocated' }
+};
+// The periods: label, and what the door gets as `range` ({days:n} or {from,to}, UTC days). Today and yesterday are UTC days until the door can take a timezone.
 const W1_PF_RANGES = [['today', 'Today'], ['yesterday', 'Yesterday'], ['last_7d', 'Last 7 days'], ['last_30d', 'Last 30 days']];
+function w1PfUtcDay(offset) { const d = new Date(Date.now() + offset * 86400000); return d.toISOString().slice(0, 10); }
+function w1PfRangeValue(key) {
+  if (key === 'today') { const t = w1PfUtcDay(0); return { from: t, to: t }; }
+  if (key === 'yesterday') { const y = w1PfUtcDay(-1); return { from: y, to: y }; }
+  if (key === 'last_7d') return { days: 7 };
+  return { days: 30 };
+}
 const W1_PF_TEXT = {
-  title: 'Real profit', intro: 'Only delivered orders count. Pending and refused orders are shown apart and are never part of the profit.', refresh: 'Refresh', none: 'Nothing to show for this period.',
-  total: 'In total', byProduct: 'By product', byAd: 'By ad', unlinked: 'Not linked to a product',
-  sales: 'Sales', costLabel: 'Product cost', shipping: 'Shipping fee (your share)', spendLabel: 'Ad spend', profit: 'Real profit', delivered: 'Delivered orders',
-  unknownWord: 'cost unknown', profitUnknown: 'cost unknown, so no profit is shown', dash: '-',
-  notCounted: 'Not counted as profit', pending: 'Pending orders', refused: 'Refused orders', worth: 'worth ',
+  title: 'Real profit', intro: 'Only delivered orders count. Pending, shipped and returned orders are shown apart and are never part of the profit.', refresh: 'Refresh', none: 'Nothing to show for this period.',
+  period: 'Orders created or delivered in this period.',
+  total: 'In total', byProduct: 'By product', byAd: 'By ad', noAd: 'Not tied to an ad', unnamed: 'No name',
+  sales: 'Sales', costLabel: 'Product cost', shipping: 'Shipping fee (your share)', spendLabel: 'Ad spend', profit: 'Real profit', profitBefore: 'Profit before shipping', delivered: 'Delivered orders',
+  unknownWord: 'unknown', dash: '-', ordersWord: ' orders', noBuyPrice: ' orders have no buy price', noShipping: 'the shipping cost is not known yet', noAmount: ' orders have no amount',
+  profitUnknown: 'cannot be worked out yet', profitWhy: ' (', profitWhyEnd: ')', whyShipping: 'shipping cost missing', whyCost: 'buy price missing', whySpend: 'ad spend not known', whySales: 'amount missing',
+  notCounted: 'Not counted as profit', pending: 'Pending or shipped orders', refused: 'Returned orders', worth: 'worth ',
+  incomplete: 'These totals are not complete: some of your orders could not all be read.', costBasis: 'Product cost uses today\'s buy price.', currencyUnknown: 'Currency not known yet.',
+  cancelled: ' cancelled orders are not counted.', otherStatus: ' orders with another status are not counted.', unlinked: ' delivered orders are not tied to an ad.',
+  linkMissing: 'The link between customers and ads could not be read, so the ad figures may be incomplete.', otherCurrency: ' orders may be in another currency. No conversion is done.',
+  unallocated: 'Order totals hold more than the product lines by about ', unallocatedEnd: ' (discounts, or shipping charged to the customer).',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
-  codes: { login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.', notConnected: 'Facebook Ads is not connected.', noAccount: 'Choose your ad account first.', failed: 'Something went wrong. Nothing was changed.' }
+  codes: { login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.', notConnected: 'Facebook Ads is not connected.', noAccount: 'Choose your ad account first.', bad_input: 'That period could not be used.', failed: 'Something went wrong. Nothing was changed.' }
 };
 const W1_PF = { flag: false, off: false, busy: false, shown: false, range: 'last_30d', pausedUntil: 0 };
 
-async function w1PfCall(range) {
+async function w1PfCall(rangeKey) {
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return { ok: false, nologin: true };
   try {
-    const body = { token: token, action: W1_PF_DOOR.action }; body[W1_PF_DOOR.rangeKey] = range;
+    const body = { token: token, action: W1_PF_DOOR.action }; body[W1_PF_DOOR.rangeKey] = w1PfRangeValue(rangeKey);
     const r = await fetch(W1_PF_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (r.status === 429) return { ok: false, code: 'tooMany' };
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
@@ -23351,17 +23373,26 @@ async function w1PfCall(range) {
 function w1PfErrorText(r) { const c = r && r.code; if (c === 'tooMany') return W1_PF_TEXT.tooMany; if (c === 'network') return W1_PF_TEXT.network; return W1_PF_TEXT.codes[c] || W1_PF_TEXT.codes.failed; }
 function w1PfEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
 function w1PfNum(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
+function w1PfCount(v) { const n = w1PfNum(v); return n !== null && n > 0 ? Math.floor(n) : 0; }
 function w1PfMoney(v, cur) { const n = w1PfNum(v); if (n === null) return null; return n.toLocaleString(undefined, { maximumFractionDigits: 2 }) + (cur ? ' ' + cur : ''); }
-// One row of the door's answer, read through the names in W1_PF_FIELDS. A missing buy price (cost null, or the door's costUnknown flag) means the cost and the profit are UNKNOWN: no number is shown for either.
-function w1PfRow(x) {
+// One row of the door's answer, read through the names in W1_PF_FIELDS. Each input is judged on its own: a null value or a count of orders without it above 0 means UNKNOWN for that line, and no number is shown for it
+// (the door's productCost is a sum over the orders whose cost is known only, so it is never a total while orders lack it).
+function w1PfRow(x, idField) {
   const F = W1_PF_FIELDS; const o = x && typeof x === 'object' ? x : {};
-  const cost = w1PfNum(o[F.productCost]);
-  const unknown = o[F.costUnknown] === true || cost === null;
-  return {
-    id: typeof o[F.id] === 'string' || typeof o[F.id] === 'number' ? String(o[F.id]) : '', name: typeof o[F.name] === 'string' ? o[F.name] : '', product: typeof o[F.product] === 'string' ? o[F.product] : '',
-    sales: w1PfNum(o[F.sales]), cost: unknown ? null : cost, shipping: w1PfNum(o[F.shipping]), spend: w1PfNum(o[F.adSpend]), profit: unknown ? null : w1PfNum(o[F.profit]), unknown: unknown,
+  const u = o[F.unknown] && typeof o[F.unknown] === 'object' ? o[F.unknown] : {};
+  const K = W1_PF_SUB.unknown;
+  const nSales = w1PfCount(u[K.sales]); const nCost = w1PfCount(u[K.cost]); const nShip = w1PfCount(u[K.ship]); const nSpend = w1PfCount(u[K.spend]);
+  const cost = w1PfNum(o[F.cost]); const ship = w1PfNum(o[F.shipping]); const spend = w1PfNum(o[F.spend]); const sales = w1PfNum(o[F.sales]);
+  const row = {
+    id: typeof o[F[idField]] === 'string' || typeof o[F[idField]] === 'number' ? String(o[F[idField]]) : '', name: typeof o[F.name] === 'string' ? o[F.name] : '', product: typeof o[F.product] === 'string' ? o[F.product] : '',
+    salesUnknown: sales === null || nSales > 0, nSales: nSales, costMissing: cost === null || nCost > 0, nCost: nCost, shipUnknown: ship === null || nShip > 0, nShip: nShip, spendUnknown: spend === null || nSpend > 0,
+    sales: sales, cost: cost, shipping: ship, spend: spend, profit: w1PfNum(o[F.profit]), profitBefore: w1PfNum(o[F.profitBefore]),
     delivered: w1PfNum(o[F.delivered]), pending: w1PfNum(o[F.pending]), refused: w1PfNum(o[F.refused]), pendingValue: w1PfNum(o[F.pendingValue]), refusedValue: w1PfNum(o[F.refusedValue])
   };
+  // The real profit needs every part: any unknown part (or a null from the door) means no number.
+  row.profitUnknown = row.profit === null || row.salesUnknown || row.costMissing || row.shipUnknown || row.spendUnknown;
+  row.beforeKnown = row.profitBefore !== null && !row.salesUnknown && !row.costMissing && !row.spendUnknown;
+  return row;
 }
 function w1PfCard() {
   let card = document.getElementById('w1-pf-card'); if (card) return card;
@@ -23372,17 +23403,20 @@ function w1PfCard() {
 function w1PfHide() { const c = document.getElementById('w1-pf-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_PF.shown = false; }
 function w1PfMsg(text, isError) { const m = document.getElementById('w1-pf-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
 function w1PfLine(box, label, value, cls) { const r = w1PfEl('div', '', 'display:flex;justify-content:space-between;gap:10px;font-size:13.5px;margin:2px 0;'); r.appendChild(w1PfEl('span', label, 'color:var(--text-muted);')); const v = w1PfEl('span', value, cls || ''); v.setAttribute('data-w1-pf-label', label); r.appendChild(v); box.appendChild(r); }
-// The five labelled lines of one row, then the delivered count, then (apart) the pending and refused orders.
+const W1_PF_BAD = 'color:var(--danger);font-weight:600;';
+// The labelled lines of one row, then the delivered count, then (apart) the pending and returned orders.
 function w1PfBlock(parent, title, sub, row, cur, id) {
   const box = w1PfEl('div', '', 'border-top:1px solid var(--border);padding:8px 0;'); if (id) box.setAttribute('data-w1-pf', id);
   box.appendChild(w1PfEl('div', title, 'font-weight:600;font-size:14px;'));
   if (sub) box.appendChild(w1PfEl('div', sub, 'font-size:12px;color:var(--text-muted);'));
   const T = W1_PF_TEXT;
-  w1PfLine(box, T.sales, w1PfMoney(row.sales, cur) || T.dash);
-  w1PfLine(box, T.costLabel, row.unknown ? T.unknownWord : (w1PfMoney(row.cost, cur) || T.dash), row.unknown ? 'color:var(--danger);font-weight:600;' : '');
-  w1PfLine(box, T.shipping, w1PfMoney(row.shipping, cur) || T.dash);
-  w1PfLine(box, T.spendLabel, w1PfMoney(row.spend, cur) || T.dash);
-  w1PfLine(box, T.profit, row.unknown ? T.profitUnknown : (w1PfMoney(row.profit, cur) || T.dash), row.unknown ? 'color:var(--danger);font-weight:600;' : 'font-weight:700;');
+  w1PfLine(box, T.sales, row.salesUnknown ? T.unknownWord + (row.nSales ? ' (' + row.nSales + T.noAmount + ')' : '') : (w1PfMoney(row.sales, cur) || T.dash), row.salesUnknown ? W1_PF_BAD : '');
+  w1PfLine(box, T.costLabel, row.costMissing ? T.unknownWord + (row.nCost ? ' (' + row.nCost + T.noBuyPrice + ')' : '') : (w1PfMoney(row.cost, cur) || T.dash), row.costMissing ? W1_PF_BAD : '');
+  w1PfLine(box, T.shipping, row.shipUnknown ? T.unknownWord + ' (' + (row.nShip ? row.nShip + T.ordersWord : T.noShipping) + ')' : (w1PfMoney(row.shipping, cur) || T.dash), row.shipUnknown ? W1_PF_BAD : '');
+  w1PfLine(box, T.spendLabel, row.spendUnknown ? T.unknownWord : (w1PfMoney(row.spend, cur) || T.dash), row.spendUnknown ? W1_PF_BAD : '');
+  const why = []; if (row.shipUnknown) why.push(T.whyShipping); if (row.costMissing) why.push(T.whyCost); if (row.spendUnknown) why.push(T.whySpend); if (row.salesUnknown) why.push(T.whySales);
+  w1PfLine(box, T.profit, row.profitUnknown ? T.profitUnknown + (why.length ? T.profitWhy + why.join(', ') + T.profitWhyEnd : '') : (w1PfMoney(row.profit, cur) || T.dash), row.profitUnknown ? W1_PF_BAD : 'font-weight:700;');
+  if (row.profitUnknown && row.beforeKnown) w1PfLine(box, T.profitBefore, w1PfMoney(row.profitBefore, cur) || T.dash);
   w1PfLine(box, T.delivered, row.delivered === null ? T.dash : String(row.delivered));
   if (row.pending !== null || row.refused !== null) {
     const nc = w1PfEl('div', '', 'margin-top:4px;padding:4px 6px;border-radius:6px;border:1px dashed var(--border);'); nc.setAttribute('data-w1-pf-apart', '1');
@@ -23393,6 +23427,29 @@ function w1PfBlock(parent, title, sub, row, cur, id) {
   }
   parent.appendChild(box);
 }
+// The notes under the controls: what the door says is missing or left out, in plain words (never hidden).
+function w1PfNotes(card, r) {
+  const F = W1_PF_FIELDS; const T = W1_PF_TEXT;
+  const trunc = Array.isArray(r[F.truncated]) ? r[F.truncated].filter(function (x) { return typeof x === 'string'; }) : [];
+  if (trunc.length) { const a = w1PfEl('div', T.incomplete, 'border:2px solid var(--danger);border-radius:8px;padding:8px;margin:8px 0;font-size:13px;font-weight:700;color:var(--danger);'); a.id = 'w1-pf-incomplete'; a.setAttribute('role', 'alert'); card.appendChild(a); }
+  const notes = [T.period];
+  const ex = r[F.excluded] && typeof r[F.excluded] === 'object' ? r[F.excluded] : {}; const ms = r[F.missing] && typeof r[F.missing] === 'object' ? r[F.missing] : {};
+  const E = W1_PF_SUB.excluded; const M = W1_PF_SUB.missing;
+  if (w1PfCount(ex[E.cancelled])) notes.push(w1PfCount(ex[E.cancelled]) + T.cancelled);
+  if (w1PfCount(ex[E.otherStatus])) notes.push(w1PfCount(ex[E.otherStatus]) + T.otherStatus);
+  if (w1PfCount(ms[M.unlinked])) notes.push(w1PfCount(ms[M.unlinked]) + T.unlinked);
+  if (ms[M.adLink] === true) notes.push(T.linkMissing);
+  if (w1PfCount(ms[M.rate])) notes.push(w1PfCount(ms[M.rate]) + T.otherCurrency);
+  const un = w1PfNum(ms[M.unallocated]); if (un !== null && un !== 0) notes.push(T.unallocated + w1PfMoney(Math.abs(un), '') + T.unallocatedEnd);
+  if (r[F.costBasis] === 'current') notes.push(T.costBasis);
+  const cur = w1PfCurrency(r);
+  if (!cur) notes.push(T.currencyUnknown);
+  const box = w1PfEl('div', '', 'margin:6px 0;'); box.id = 'w1-pf-notes';
+  notes.forEach(function (n) { box.appendChild(w1PfEl('div', n, 'font-size:12px;color:var(--text-muted);')); });
+  card.appendChild(box);
+}
+// The currency is the seller's own label from the door (free text up to 20 characters, or null): shown as it is, never guessed.
+function w1PfCurrency(r) { const c = r[W1_PF_FIELDS.currency]; return typeof c === 'string' && c.trim() && c.trim().length <= 20 ? c.trim() : ''; }
 function w1PfRender(r) {
   const F = W1_PF_FIELDS; const card = w1PfCard(); if (!card) return false;
   while (card.firstChild) card.removeChild(card.firstChild);
@@ -23407,17 +23464,19 @@ function w1PfRender(r) {
   const rf = w1PfEl('button', W1_PF_TEXT.refresh, 'padding:7px 12px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13px;cursor:pointer;'); rf.type = 'button'; rf.id = 'w1-pf-refresh'; rf.addEventListener('click', function () { w1PfLoad(true); });
   bar.appendChild(rf); card.appendChild(bar);
   const msg = w1PfEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-pf-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
-  const cur = typeof r[F.currency] === 'string' && /^[A-Z]{3}$/.test(r[F.currency]) ? r[F.currency] : '';
+  w1PfNotes(card, r);
+  const cur = w1PfCurrency(r);
   const body = w1PfEl('div'); body.id = 'w1-pf-body'; card.appendChild(body);
   body.appendChild(w1PfEl('div', W1_PF_TEXT.total, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
-  w1PfBlock(body, W1_PF_TEXT.total, '', w1PfRow(r[F.total]), cur, 'total');
+  w1PfBlock(body, W1_PF_TEXT.total, '', w1PfRow(r[F.total], 'adId'), cur, 'total');
   const prods = Array.isArray(r[F.products]) ? r[F.products] : []; const ads = Array.isArray(r[F.ads]) ? r[F.ads] : [];
   body.appendChild(w1PfEl('div', W1_PF_TEXT.byProduct, 'font-weight:600;font-size:13.5px;margin-top:12px;'));
   if (!prods.length) body.appendChild(w1PfEl('div', W1_PF_TEXT.none, 'font-size:12.5px;color:var(--text-muted);'));
-  prods.forEach(function (x) { const row = w1PfRow(x); w1PfBlock(body, row.name || W1_PF_TEXT.unlinked, '', row, cur, 'product'); });
+  prods.forEach(function (x) { const row = w1PfRow(x, 'productId'); w1PfBlock(body, row.name || W1_PF_TEXT.unnamed, '', row, cur, 'product'); });
   body.appendChild(w1PfEl('div', W1_PF_TEXT.byAd, 'font-weight:600;font-size:13.5px;margin-top:12px;'));
   if (!ads.length) body.appendChild(w1PfEl('div', W1_PF_TEXT.none, 'font-size:12.5px;color:var(--text-muted);'));
-  ads.forEach(function (x) { const row = w1PfRow(x); w1PfBlock(body, row.name || row.id, row.product ? row.product : W1_PF_TEXT.unlinked, row, cur, 'ad'); });
+  // The row of orders with no ad has no adId and no name: it is named "Not tied to an ad".
+  ads.forEach(function (x) { const row = w1PfRow(x, 'adId'); const noAd = !row.id && !row.name; w1PfBlock(body, noAd ? W1_PF_TEXT.noAd : (row.name || row.id), row.product || '', row, cur, noAd ? 'noad' : 'ad'); });
   W1_PF.shown = true;
   return true;
 }
