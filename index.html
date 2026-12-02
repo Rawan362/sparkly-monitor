@@ -14146,6 +14146,10 @@ window.handleInboxFileSelect = async function(event) {
 
   try {
     const isImage = file.type.startsWith('image/');
+    // Files door first (switch off today): { publicUrl } = saved through the door; { fallback } = nothing was sent, use the direct upload below.
+    const viaDoor = typeof w1FdUpload === 'function' ? await w1FdUpload('inboxAnswer', file, file.type || 'application/octet-stream', file.name) : { fallback: true };
+    let publicUrl = viaDoor.publicUrl;
+    if (!publicUrl) {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const path = SELLER_CHAT_ID + '/inbox-answers/' + Date.now() + '-' + safeName;
 
@@ -14161,7 +14165,8 @@ window.handleInboxFileSelect = async function(event) {
 
     if (!uploadRes.ok) throw new Error('Upload failed with status ' + uploadRes.status);
 
-    const publicUrl = SUPABASE_URL + '/storage/v1/object/public/chat-media/' + path;
+    publicUrl = SUPABASE_URL + '/storage/v1/object/public/chat-media/' + path;
+    }
     const isVideo = file.type.startsWith('video/');
     inboxAttachedFile = { url: publicUrl, name: file.name, isImage, isVideo };
 
@@ -14169,8 +14174,8 @@ window.handleInboxFileSelect = async function(event) {
     document.getElementById('inbox-attached-file-chip').style.display = 'flex';
     statusEl.textContent = '';
   } catch (e) {
-    statusEl.textContent = 'Upload failed — please try again.';
-    debugLog('handleInboxFileSelect failed: ' + (e && e.message));
+    statusEl.textContent = (e && e.w1Door) ? e.message : 'Upload failed — please try again.';
+    debugLog('handleInboxFileSelect failed: ' + (e && e.w1Door ? 'files door' : (e && e.message)));
   } finally {
     sendBtn.disabled = false;
   }
@@ -16038,6 +16043,10 @@ window.uploadInvoiceLogo = async function(input) {
       if (file.type === 'image/png' || file.type === 'image/jpeg') { blob = file; ctype = file.type; ext = file.type === 'image/png' ? 'png' : 'jpg'; }
       else { status.textContent = 'This image format could not be read. Please choose a PNG, JPG or WebP image.'; return; }
     }
+    // Files door first (switch off today): { publicUrl } = saved through the door; { fallback } = nothing was sent, use the direct upload below.
+    const viaDoor = typeof w1FdUpload === 'function' ? await w1FdUpload('invoiceLogo', blob, ctype, '') : { fallback: true };
+    let url = viaDoor.publicUrl;
+    if (!url) {
     const path = SELLER_CHAT_ID + '/invoice-logo/' + Date.now() + '.' + ext;
     const up = await fetch(SUPABASE_URL + '/storage/v1/object/chat-media/' + path, {
       method: 'POST',
@@ -16045,7 +16054,8 @@ window.uploadInvoiceLogo = async function(input) {
       body: blob
     });
     if (!up.ok) throw new Error('Upload failed with status ' + up.status);
-    const url = SUPABASE_URL + '/storage/v1/object/public/chat-media/' + path;
+    url = SUPABASE_URL + '/storage/v1/object/public/chat-media/' + path;
+    }
     await saveInvoiceLogoUrl(url);
     setInvoiceLogoPreview(url);
     status.textContent = '';
@@ -16686,12 +16696,16 @@ window.renderMediaBackup = async function() {
   const content = document.getElementById('media-backup-content');
   content.innerHTML = '<div id="loading"><div class="spinner"></div></div>';
   try {
+    // Files door first (switch off today): a list = from the door; null = use the direct list below.
+    let items = typeof w1FdList === 'function' ? await w1FdList() : null;
+    if (!Array.isArray(items)) {
     const res = await fetch(SUPABASE_URL + '/storage/v1/object/list/chat-media', {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ prefix: SELLER_CHAT_ID + '/', limit: 500, sortBy: { column: 'created_at', order: 'desc' } })
     });
-    const items = await res.json();
+    items = await res.json();
+    }
     if (!Array.isArray(items) || items.length === 0) {
       content.innerHTML = '<div style="color:var(--text-muted);padding:20px 0;text-align:center;">No photos or files saved yet.</div>';
       window._mediaBackupItems = [];
@@ -23305,5 +23319,73 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-files-door:js:start -->
+<script>
+// Seller Files door (POST /webhook/seller-files, backend PR 414, NOTES.md): the inbox answer attachment upload, the invoice logo upload and the Media backup list go through it. The door signs ONE upload address for
+// the seller's own folder; the browser then sends the file straight to storage with PUT (the file never passes through the door). The seller always comes from the login: no seller id and no path is sent.
+// FLAG OFF in this code (W1_FD.flag = false): with it off nothing here runs and the three screens keep their old direct calls, unchanged. With it on, door first, with the agreed fallback rules:
+//  - reads (the list): 503/404/502, not_available/not_ready, refused connection, no login or 429 (then a 30 second pause) fall back to the old direct list; a door refusal shows its message (no fallback);
+//  - uploads (writes): only an answer that proves nothing was sent (503/404/502, not_available/not_ready, refused connection) falls back to the old direct upload. A 429, a login problem, any refusal (bad_type, too_big...)
+//    or a failed PUT shows its plain message and is NOT resent and does NOT fall back. A signed address is never logged and never put in a message.
+// Every door and field name is in the one block below.
+const W1_FD_DOOR = { url: 'https://sparklly.site/webhook/seller-files', actions: { list: 'list', sign: 'signUpload' }, kinds: { inbox: 'inboxAnswer', logo: 'invoiceLogo' }, offCodes: ['not_available', 'not_ready'] };
+const W1_FD_FIELDS = { files: 'files', name: 'name', createdAt: 'created_at', uploadUrl: 'uploadUrl', publicUrl: 'publicUrl', kind: 'kind', fileName: 'fileName', contentType: 'contentType', size: 'size', message: 'message', code: 'code' };
+const W1_FD_TEXT = {
+  login: 'Please sign out and sign in again, then try once more.', tooMany: 'Too many tries. Please wait a moment and try again.', failed: 'Something went wrong. Please try again.',
+  network: 'No answer from the file service. Nothing was resent. Please try again.', putFailed: 'The file could not be saved. Please try again.', badAddress: 'The file service gave an address that cannot be used. Nothing was saved.',
+  codes: { not_logged_in: 'Please sign out and sign in again, then try once more.', bad_type: 'That kind of file is not allowed.', too_big: 'That file is too big.', rate_limited: 'Too many tries. Please wait a moment and try again.' }
+};
+const W1_FD = { flag: false, off: false, pausedUntil: 0 };
+function w1FdOn() { return W1_FD.flag && !W1_FD.off && Date.now() >= W1_FD.pausedUntil; }
+async function w1FdPost(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { nologin: true };
+  let r;
+  try { r = await fetch(W1_FD_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); }
+  catch (e) { W1_FD.off = true; return { off: true, refused: true }; }
+  if (r.status === 429) { W1_FD.pausedUntil = Date.now() + 30000; return { tooMany: true }; }
+  if (r.status === 503 || r.status === 404 || r.status === 502) { W1_FD.off = true; return { off: true }; }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object') return { failed: true };
+  const code = typeof j[W1_FD_FIELDS.code] === 'string' ? j[W1_FD_FIELDS.code] : (typeof j.error === 'string' ? j.error : '');
+  if (j.ok === false && W1_FD_DOOR.offCodes.indexOf(code) >= 0) { W1_FD.off = true; return { off: true }; }
+  if (j.ok === false) return { refused: true, code: code, message: typeof j[W1_FD_FIELDS.message] === 'string' ? j[W1_FD_FIELDS.message].slice(0, 300) : '' };
+  return { ok: true, json: j };
+}
+function w1FdRefusalText(r) { return r.message || W1_FD_TEXT.codes[r.code] || W1_FD_TEXT.failed; }
+function w1FdErr(m) { const e = new Error(m); e.w1Door = true; return e; }
+function w1FdHttps(u) { try { const x = new URL(String(u)); return x.protocol === 'https:'; } catch (e) { return false; } }
+// The Media backup list. Returns the list of {name, created_at}, or null when the caller must use its old direct list. A door refusal throws its message.
+window.w1FdList = async function () {
+  if (!w1FdOn()) return null;
+  const r = await w1FdPost(W1_FD_DOOR.actions.list, {});
+  if (r.nologin || r.off || r.tooMany || r.failed) return null;
+  if (r.refused) throw w1FdErr(w1FdRefusalText(r));
+  const f = r.json[W1_FD_FIELDS.files];
+  if (!Array.isArray(f)) return null;
+  return f.filter(function (x) { return x && typeof x === 'object' && typeof x[W1_FD_FIELDS.name] === 'string' && x[W1_FD_FIELDS.name]; }).map(function (x) { return { name: x[W1_FD_FIELDS.name], created_at: x[W1_FD_FIELDS.createdAt] }; });
+};
+// An upload. Returns { publicUrl } when the door path saved the file, or { fallback: true } when nothing was sent and the caller must use its old direct upload. Everything else throws an Error with a plain message.
+window.w1FdUpload = async function (kind, blob, contentType, fileName) {
+  if (!W1_FD.flag || W1_FD.off) return { fallback: true };
+  if (Date.now() < W1_FD.pausedUntil) throw w1FdErr(W1_FD_TEXT.tooMany);   // inside the 30 second pause a write is neither sent nor sent the old way
+  const F = W1_FD_FIELDS; const body = { [F.kind]: kind, [F.contentType]: contentType, [F.size]: blob.size };
+  if (kind === W1_FD_DOOR.kinds.inbox) body[F.fileName] = String(fileName || '').slice(0, 200);
+  const r = await w1FdPost(W1_FD_DOOR.actions.sign, body);
+  if (r.off) return { fallback: true };
+  if (r.nologin) throw w1FdErr(W1_FD_TEXT.login);
+  if (r.tooMany) throw w1FdErr(W1_FD_TEXT.tooMany);
+  if (r.failed) throw w1FdErr(W1_FD_TEXT.failed);
+  if (r.refused) throw w1FdErr(w1FdRefusalText(r));
+  const up = r.json[F.uploadUrl]; const pub = r.json[F.publicUrl];
+  if (!w1FdHttps(up) || !w1FdHttps(pub)) throw w1FdErr(W1_FD_TEXT.badAddress);
+  let put;
+  try { put = await fetch(up, { method: 'PUT', headers: { 'Content-Type': contentType }, body: blob }); } catch (e) { throw w1FdErr(W1_FD_TEXT.putFailed); }
+  if (!put.ok) throw w1FdErr(W1_FD_TEXT.putFailed);   // never resent, no direct upload after a failed PUT
+  return { publicUrl: String(pub) };
+};
+</script>
+<!-- w1-files-door:js:end -->
 </body>
 </html>
