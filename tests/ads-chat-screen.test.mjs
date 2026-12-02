@@ -173,8 +173,8 @@ function flow(extra) {
   const h = (b) => {
     if (b.action === 'checklist') return { json: { fields: [] } };
     if (b.action === 'next') return { json: { step: 'summary', summary: SUMMARY, remaining: 0, draft: { d: 1 } } };
-    if (b.action === 'prepare') { state.prepares.push(Object.assign({ door: b._door }, b.change)); return { json: { ok: true, needsConfirm: true, confirmToken: 'tok-' + b.change.type, expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { lines: ['Does ' + b.change.type + ', paused'], budget: { amount: 10, currency: 'USD' }, dailyLimit: { amount: 50, currency: 'USD' } } } }; }
-    if (b.action === 'confirm') { state.confirms++; const k = b.confirmToken.replace('tok-', ''); const e = extra && extra(k, state); if (e) return e; return { json: { ok: true, status: 'done', verified: true, createdId: k === 'resume' ? '' : '1000' + state.confirms } }; }
+    if (b.action === 'prepare') { state.prepares.push(Object.assign({ door: b._door }, b.change)); return { json: { ok: true, needsConfirm: true, confirmToken: 'tok-' + b.change.type, expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { type: b.change.type, level: 'campaign', targetId: '1', targetName: 'Camp A', before: { status: 'none' }, after: { status: 'PAUSED', dailyBudget: 10, objective: 'MESSAGES' }, currency: 'USD', currencySupported: true, currencyNotice: '', maxDailyAmount: 10, totalDailyAfter: 20, dailyCap: 50, irreversible: false, warnings: ['Created paused.'] } } }; }
+    if (b.action === 'confirm') { state.confirms++; const k = b.confirmToken.replace('tok-', ''); const e = extra && extra(k, state); if (e) return e; return { json: { ok: true, status: 'done', verified: true, createdId: k === 'turn_on' ? undefined : '1000' + state.confirms, steps: k === 'turn_on' ? [{ level: 'adset', status: 'done' }, { level: 'ad', status: 'done' }, { level: 'campaign', status: 'done' }] : undefined } }; }
     return { json: { ok: false, code: 'x' } };
   };
   return { h, state };
@@ -199,10 +199,18 @@ test('summary shows the exact budget and daily limit; three create taps in order
   assert.equal(state.confirms, 3);
   assert.match(await page.$eval('[data-w1-cc-step="ad"]', (e) => e.textContent), /Done and checked/);
   await tap(page, 'Turn it on'); await settle(page);
-  assert.match(await page.$eval('#w1-cc-plan-limit', (e) => e.textContent), /50 USD/);
+  assert.match(await page.$eval('#w1-cc-plan-limit', (e) => e.textContent), /50 USD/); assert.match(await area(page), /The most this can add to your daily spending: 10 USD/); assert.match(await area(page), /Your total daily spending after this: 20 USD/);
   await tap(page, 'Confirm'); await settle(page);
-  assert.deepEqual(state.prepares[3], { door: 'changes', type: 'resume', targetId: '10001' }); assert.equal(state.confirms, 4);
+  assert.match(await area(page), /Checked, in order: adset: Done and checked; ad: Done and checked; campaign: Done and checked\./);
+  assert.deepEqual(state.prepares[3], { door: 'changes', type: 'turn_on', targetId: '10001' }); assert.equal(state.confirms, 4);
   assert.deepEqual(errors, []);
+});
+
+test('no daily limit in the summary: the box says so and no create tap is offered', { skip }, async () => {
+  const { page } = await opened((b) => STATUS(b) || { json: { step: 'summary', summary: Object.assign({}, SUMMARY, { dailyLimit: null }), remaining: 0 } }, []);
+  await page.click('text=New campaign'); await settle(page);
+  assert.match(await page.$eval('#w1-cc-nolimit', (e) => e.textContent), /Set your daily spending limit first/);
+  assert.equal(await page.$eval('[data-w1-cc-step="campaign"] button', (b) => b.disabled), true);
 });
 
 test('a failed or unverified step is never resent and never called done; the chat says what exists and offers a new tap', { skip }, async () => {
@@ -257,7 +265,7 @@ test('change one I already have: pick it, see the exact change on the changes do
   const { page } = await opened((b) => {
     if (b.action === 'checklist') return { json: { fields: [] } };
     if (b.action === 'list') return { json: { step: 'pick', items: [{ id: '123456', name: 'Camp A', level: 'campaign', status: 'ACTIVE' }, { id: 'bad id', name: 'x' }] } };
-    if (b.action === 'prepare') return { json: { ok: true, needsConfirm: true, confirmToken: 't', expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { lines: ['Delete Camp A for good'], irreversible: b.change.type === 'remove' } } };
+    if (b.action === 'prepare') return { json: { ok: true, needsConfirm: true, confirmToken: 't', expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { type: b.change.type, targetName: 'Camp A', before: { status: 'ACTIVE' }, after: { status: 'DELETED' }, currency: 'USD', irreversible: b.change.type === 'remove' } } };
     if (b.action === 'confirm') { confirms++; return { json: { ok: true, status: 'done', verified: true } }; }
     return { json: { ok: false } };
   }, calls);
@@ -285,4 +293,25 @@ test('its own card in the Ads section, shown only after the door answered; the m
   await page.click('text=New campaign'); await settle(page);
   await tap(page, 'Everyone'); await settle(page);
   assert.match(await area(page), /reached its limit of questions/); assert.equal(calls.filter((c) => c.action === 'next' || c.action === 'answer').length, 1);
+});
+
+test('a video that is processing is polled with media_status until ready; failed stops; nothing is sent to the answer before ready', { skip }, async () => {
+  for (const end of ['ready', 'failed']) {
+    const calls = []; let polls = 0;
+    const { page } = await opened((b) => {
+      if (b.action === 'checklist') return { json: { fields: [] } };
+      if (b.action === 'upload_media') return { json: { media: { id: 'v-1', kind: 'video', state: 'processing' } } };
+      if (b.action === 'media_status') { polls++; return { json: { media: { id: 'v-1', kind: 'video', state: polls < 2 ? 'processing' : end } } }; }
+      if (b.action === 'answer') return { json: { step: 'summary', summary: SUMMARY, remaining: 0 } };
+      return { json: { step: 'ask', gap: { key: 'media', question: 'Pick a picture or video' }, remaining: 1 } };
+    }, calls);
+    await page.evaluate(() => { W1_CC_DOOR.media.pollMs = 50; });
+    await page.click('text=New campaign'); await settle(page);
+    await page.setInputFiles('#w1-cc-file', { name: 'a.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
+    await tap(page, 'Choose a file'); await page.waitForTimeout(700);
+    assert.equal(calls.filter((c) => c.action === 'media_status').length, 2);
+    assert.equal(calls.find((c) => c.action === 'media_status').mediaId, 'v-1');
+    assert.equal(calls.filter((c) => c.action === 'answer').length, end === 'ready' ? 1 : 0);
+    if (end === 'failed') assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /could not be used/);
+  }
 });

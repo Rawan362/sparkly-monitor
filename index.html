@@ -23316,15 +23316,15 @@ window.forwardMessageTo = async function(phone) {
 const W1_CC_DOOR = {
   url: 'https://sparklly.site/webhook/seller-ads-chat',
   changesUrl: 'https://sparklly.site/webhook/seller-ads-changes',
-  actions: { checklist: 'checklist', next: 'next', answer: 'answer', options: 'options', upload: 'upload_media', list: 'list', prepare: 'prepare', confirm: 'confirm' },
+  actions: { checklist: 'checklist', next: 'next', answer: 'answer', options: 'options', upload: 'upload_media', mediaStatus: 'media_status', list: 'list', prepare: 'prepare', confirm: 'confirm' },
   steps: ['campaign', 'adset', 'ad', 'turn_on'],
-  stepType: { campaign: 'launch_campaign', adset: 'create_adset', ad: 'create_ad', turn_on: 'resume' },
+  stepType: { campaign: 'launch_campaign', adset: 'create_adset', ad: 'create_ad', turn_on: 'turn_on' },
   turnOnTarget: 'campaign',
   parentOf: { adset: 'campaign', ad: 'adset' },
   secretCode: 'secret_in_chat', badValueCode: 'bad_value',
   mediaKey: 'media', numberKeys: ['ageMin', 'ageMax', 'dailyBudget'],
   optionKinds: { page: 'pages', whatsappNumber: 'numbers', audience: 'interests', locations: 'places' }, searchKinds: ['interests', 'places'],
-  media: { accept: 'image/jpeg,image/png,video/mp4,video/quicktime', maxImageMB: 8, maxVideoMB: 100 }
+  media: { accept: 'image/jpeg,image/png,video/mp4,video/quicktime', maxImageMB: 8, maxVideoMB: 100, pollMs: 3000, pollMax: 40 }
 };
 const W1_CC_FIELDS = {
   step: 'step', ask: 'ask', summary: 'summary', pick: 'pick', gap: 'gap', gapKey: 'key', gapCode: 'code', gapQuestion: 'question', gapOptions: 'options', optValue: 'value', optId: 'id', optLabel: 'label',
@@ -23332,7 +23332,8 @@ const W1_CC_FIELDS = {
   lines: 'lines', budget: 'budget', amount: 'amount', currency: 'currency', maxExtra: 'maxExtraPerDay', dailyLimit: 'dailyLimit', stepsList: 'steps', stepKind: 'kind', stepLabel: 'label', notDone: 'notDone', dates: 'dates',
   items: 'items', itemId: 'id', itemName: 'name', itemLevel: 'level', itemStatus: 'status',
   token: 'confirmToken', expiresAt: 'expiresAt', plan: 'summary', irreversible: 'irreversible', ack: 'acknowledgeIrreversible', status: 'status', verified: 'verified', createdId: 'createdId', change: 'change',
-  media: 'media', mediaId: 'id', mediaKind: 'kind', mediaState: 'state', ready: 'ready', fileName: 'fileName', mime: 'mime', dataBase64: 'dataBase64', draftArg: 'draft'
+  media: 'media', mediaId: 'id', mediaKind: 'kind', mediaState: 'state', ready: 'ready', processing: 'processing', failedState: 'failed', mediaIdArg: 'mediaId', itemBudget: 'dailyBudget', itemParent: 'parentId', itemCurrency: 'currency', level: 'level', listLevel: 'level',
+  pType: 'type', pTargetName: 'targetName', pBefore: 'before', pAfter: 'after', pName: 'name', pStatus: 'status', pBudget: 'dailyBudget', pObjective: 'objective', pCurrency: 'currency', pSupported: 'currencySupported', pNotice: 'currencyNotice', pMax: 'maxDailyAmount', pTotal: 'totalDailyAfter', pCap: 'dailyCap', pWarnings: 'warnings', stepResults: 'steps', resLevel: 'level', resStatus: 'status', fileName: 'fileName', mime: 'mime', dataBase64: 'dataBase64', draftArg: 'draft'
 };
 const W1_CC_TEXT = {
   open: 'Ad campaigns', cardHelp: 'Make or change an ad campaign by answering one question at a time. Nothing runs and nothing is spent until you turn it on.', openBtn: 'Open the campaign chat',
@@ -23341,10 +23342,10 @@ const W1_CC_TEXT = {
   secretRefused: 'That looks like a key or a password, so it was not sent or kept. Do not type keys here; connect Facebook from the Connect card instead.',
   waiting: 'Waiting for your answer: ', progress: ' settings still to answer', one: '1 setting still to answer', suggested: 'Suggested: ', accept: 'Use this',
   silentGap: 'A setting is missing but the question could not be shown, so nothing was created. Press Start again.', startAgain: 'Start again', needMore: 'Still needed before the summary: ',
-  summaryTitle: 'Please check everything', budgetLabel: 'Daily budget', limitLabel: 'Your daily limit', maxLabel: 'The most this can add to your daily spending', willCreate: 'Will be created, in this order, each PAUSED:',
+  summaryTitle: 'Please check everything', noLimit: 'No daily limit is set. Set your daily spending limit first; nothing can be created without it.', totalLabel: 'Your total daily spending after this', beforeAfter: ' changes from ', to: ' to ', nameWord: 'Name', statusWord: 'Status', budgetWord: 'Daily budget', objectiveWord: 'Goal', noticeWord: 'Note: ', stepResultLabel: 'Checked, in order: ', budgetLabel: 'Daily budget', limitLabel: 'Your daily limit', maxLabel: 'The most this can add to your daily spending', willCreate: 'Will be created, in this order, each PAUSED:',
   notDoneDefault: 'Nothing runs and nothing is spent until you turn it on in a separate step.', changeAnswer: 'To change something, tap Start again and answer it again.',
   steps: { campaign: 'Create the campaign', adset: 'Create the ad set', ad: 'Create the ad', turn_on: 'Turn it on' }, stepNote: { turn_on: 'This is a separate step: the ad starts running only after this tap.' },
-  stepState: { todo: 'Not yet', ready: 'Ready: check and confirm', done: 'Done and checked', failed: 'Not done' },
+  stepState: { unverified: 'Not verified', todo: 'Not yet', ready: 'Ready: check and confirm', done: 'Done and checked', failed: 'Not done' },
   confirm: 'Confirm', cancel: 'Cancel', ackText: 'I understand this cannot be undone.', expires: 'Valid until ', tryAgain: 'Try this step again', removeMade: 'Remove what was made',
   existsNow: 'What exists now: ', existsNone: 'nothing was created', notExists: 'What was not created: ', doneMsg: 'Done and checked.',
   pickTitle: 'Which one?', pickNone: 'Nothing found.', actions: { pause: 'Pause', resume: 'Resume', rename: 'Rename', set_budget: 'Change the daily budget', remove: 'Delete' }, askName: 'New name:', askBudget: 'New daily budget (a number):',
@@ -23354,7 +23355,7 @@ const W1_CC_TEXT = {
   codes: { login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.', notConnected: 'Facebook Ads is not connected. Connect it in the Connect card first.', readOnly: 'This needs a Manage connection to Facebook Ads.',
     unknownCurrency: 'This ad account uses a currency Facebook does not list, so amounts cannot be set here.', overCap: 'That would go over your daily spending limit. Nothing was changed.', noCap: 'Set your daily spending limit first.',
     badToken: 'This confirmation is not valid or has expired. Nothing was changed. Prepare it again.', stale: 'Something changed since you looked, so nothing was changed. Prepare it again.', alreadyUsed: 'This confirmation was already used. Nothing was changed. Check what exists.',
-    unverified: 'Facebook said yes, but the check did not show it. Check your ads before you try again.', unconfirmed: 'No answer from Facebook. It was not resent. Check what exists before you try again.', failed: 'Something went wrong. Nothing was changed.' }
+    unverified: 'Facebook said yes, but the check did not show it. Check your ads before you try again.', failedStep: 'Not done', unconfirmed: 'No answer from Facebook. It was not resent. Check what exists before you try again.', failed: 'Something went wrong. Nothing was changed.' }
 };
 const W1_CC = { flag: false, turns: 0, maxTurns: 40, off: false, busy: false, shown: false, open: false, draft: null, log: [], q: null, missing: null, summary: null, mode: '', steps: null, created: [], plan: null, items: null, target: null, pausedUntil: 0, opts: null };
 const W1_CC_SECRET = /(EAA[A-Za-z0-9]{20,}|[A-Za-z0-9_-]{40,}|pass(word)?\b|\btoken\b|secret|api[ _-]?key|bearer\s)/i;
@@ -23470,7 +23471,7 @@ function w1CcHandle(r) {
     // The summary is shown only when nothing is missing; if the door still counts a missing setting, the screen says so and asks again.
     if (typeof r[F.remaining] === 'number' && r[F.remaining] > 0) { w1CcPush('us', T.needMore + r[F.remaining] + '.'); w1CcPush('us', T.silentGap); w1CcDraw(); return; }
     if (!sm || !lines.length || !sm[F.budget] || !isFinite(Number(sm[F.budget][F.amount]))) { w1CcPush('us', T.silentGap); w1CcDraw(); return; }
-    W1_CC.summary = { lines: lines, budget: w1CcMoney(sm[F.budget]), limit: w1CcMoney(sm[F.dailyLimit] && typeof sm[F.dailyLimit] === 'object' ? sm[F.dailyLimit] : (sm[F.budget] && sm[F.budget][F.dailyLimit]) || null), max: w1CcMoney(sm[F.budget], F.maxExtra) ? w1CcMoney(sm[F.budget], F.maxExtra) : '', dates: w1CcStr(sm[F.dates]), creates: steps.map(function (c) { return { kind: w1CcStr(c[F.stepKind]), label: c[F.stepLabel] }; }), notDone: w1CcStr(sm[F.notDone]) };
+    W1_CC.summary = { lines: lines, budget: w1CcMoney(sm[F.budget]), limit: w1CcMoney(sm[F.dailyLimit] && typeof sm[F.dailyLimit] === 'object' ? sm[F.dailyLimit] : null), noLimit: !(sm[F.dailyLimit] && typeof sm[F.dailyLimit] === 'object' && isFinite(Number(sm[F.dailyLimit][F.amount]))), max: w1CcMoney(sm[F.budget], F.maxExtra) ? w1CcMoney(sm[F.budget], F.maxExtra) : '', dates: w1CcStr(sm[F.dates]), creates: steps.map(function (c) { return { kind: w1CcStr(c[F.stepKind]), label: c[F.stepLabel] }; }), notDone: w1CcStr(sm[F.notDone]) };
     w1CcStepsInit(); w1CcDraw(); return;
   }
   if (step === F.pick) { W1_CC.items = w1CcItems(r); w1CcDraw(); return; }
@@ -23479,7 +23480,7 @@ function w1CcHandle(r) {
 function w1CcStepsInit() { W1_CC.steps = {}; W1_CC_DOOR.steps.forEach(function (s) { W1_CC.steps[s] = 'todo'; }); W1_CC.created = []; W1_CC.plan = null; }
 function w1CcItems(r) {
   const F = W1_CC_FIELDS;
-  return (Array.isArray(r[F.items]) ? r[F.items] : []).filter(function (x) { return x && typeof x === 'object' && /^[0-9]{3,30}$/.test(String(x[F.itemId] || '')); }).map(function (x) { return { id: String(x[F.itemId]), name: w1CcStr(x[F.itemName]) || String(x[F.itemId]), level: w1CcStr(x[F.itemLevel]), status: w1CcStr(x[F.itemStatus]) }; }).slice(0, 50);
+  return (Array.isArray(r[F.items]) ? r[F.items] : []).filter(function (x) { return x && typeof x === 'object' && /^[0-9]{3,30}$/.test(String(x[F.itemId] || '')); }).map(function (x) { return { id: String(x[F.itemId]), name: w1CcStr(x[F.itemName]) || String(x[F.itemId]), level: w1CcStr(x[F.itemLevel]), status: w1CcStr(x[F.itemStatus]), parentId: w1CcStr(String(x[F.itemParent] || '')), budget: x[F.itemBudget] === null || x[F.itemBudget] === undefined ? null : Number(x[F.itemBudget]), currency: w1CcStr(x[F.itemCurrency]) }; }).slice(0, 50);
 }
 // Lists the door offers for a question (pages, numbers) and the search for interests and places.
 async function w1CcLoadOptions(q, term) {
@@ -23519,7 +23520,7 @@ function w1CcStartManage() { w1CcReset(); W1_CC.mode = 'manage'; w1CcDraw(); w1C
 async function w1CcList() {
   if (W1_CC.busy) return; W1_CC.busy = true;
   try {
-    const r = await w1CcPost(W1_CC_DOOR.actions.list, {});
+    const r = await w1CcPost(W1_CC_DOOR.actions.list, {});   // optional {level, parentId} narrow it; none asks for all
     if (r.off) { W1_CC.off = true; w1CcClose(); return; }
     if (r.ok !== true) { w1CcPush('us', w1CcErrorText(r)); w1CcDraw(); return; }
     W1_CC.items = w1CcItems(r); if (!W1_CC.items.length) w1CcPush('us', W1_CC_TEXT.pickNone); w1CcDraw();
@@ -23563,7 +23564,17 @@ async function w1CcUpload(f) {
     const m = r.ok === true && r[F.media] && typeof r[F.media] === 'object' ? r[F.media] : null;
     if (!m || !w1CcStr(String(m[F.mediaId] || ''))) { w1CcMediaMsg(r.ok === true ? T.mediaFailed : w1CcErrorText(r)); return; }
     id = String(m[F.mediaId]); state = w1CcStr(m[F.mediaState]);
-    w1CcMediaMsg(state === 'processing' ? T.mediaProcessing : T.mediaReady + file.name);
+    // A video may still be processing: the page asks media_status (never guesses) and waits until ready or failed.
+    let n = 0;
+    while (state === F.processing && n < M.pollMax) {
+      w1CcMediaMsg(T.mediaProcessing); await new Promise(function (res) { setTimeout(res, M.pollMs); });
+      const st = await w1CcPost(W1_CC_DOOR.actions.mediaStatus, { [F.mediaIdArg]: id });
+      const sm = st.ok === true && st[F.media] && typeof st[F.media] === 'object' ? st[F.media] : null;
+      if (!sm) { w1CcMediaMsg(T.mediaFailed); return; }
+      state = w1CcStr(sm[F.mediaState]); n++;
+    }
+    if (state !== F.ready) { w1CcMediaMsg(T.mediaFailed); return; }
+    w1CcMediaMsg(T.mediaReady + file.name);
   } finally { W1_CC.busy = false; }
   const bubble = { who: 'you', text: T.mediaReady + file.name }; W1_CC.log.push(bubble);
   await w1CcTurn(W1_CC_DOOR.actions.answer, { [F.key]: W1_CC.q ? W1_CC.q.key : W1_CC_DOOR.mediaKey, [F.value]: id }, bubble);   // only the opaque media id goes to the chat, never the file
@@ -23577,6 +23588,7 @@ function w1CcDrawSummary(area) {
   s.lines.forEach(function (l) { box.appendChild(w1CcEl('div', l, 'font-size:13px;margin-top:2px;')); });
   if (s.budget) { const d = w1CcEl('div', T.budgetLabel + ': ' + s.budget, 'font-size:14px;font-weight:600;margin-top:6px;'); d.id = 'w1-cc-budget'; box.appendChild(d); }
   if (s.limit) { const d = w1CcEl('div', T.limitLabel + ': ' + s.limit, 'font-size:14px;font-weight:600;'); d.id = 'w1-cc-limit'; box.appendChild(d); }
+  if (s.noLimit) { const d = w1CcEl('div', T.noLimit, 'font-size:13.5px;font-weight:600;color:var(--danger);margin-top:4px;'); d.id = 'w1-cc-nolimit'; box.appendChild(d); }
   if (s.max) box.appendChild(w1CcEl('div', T.maxLabel + ': ' + s.max, 'font-size:13px;'));
   if (s.dates) box.appendChild(w1CcEl('div', s.dates, 'font-size:13px;'));
   box.appendChild(w1CcEl('div', T.willCreate, 'font-size:12.5px;margin-top:6px;'));
@@ -23590,7 +23602,7 @@ function w1CcDrawSummary(area) {
     row.appendChild(w1CcEl('div', (i + 1) + '. ' + T.steps[k] + '  |  ' + T.stepState[st], 'font-weight:600;font-size:13.5px;'));
     if (T.stepNote[k]) row.appendChild(w1CcEl('div', T.stepNote[k], 'font-size:12px;color:var(--text-muted);'));
     const prev = i === 0 ? 'done' : W1_CC.steps[W1_CC_DOOR.steps[i - 1]];
-    if (st === 'todo' || st === 'failed') { const b = w1CcBtn(st === 'failed' ? T.tryAgain : T.steps[k], function () { w1CcPrepareStep(k); }); b.disabled = prev !== 'done'; row.appendChild(b); }
+    if (st === 'todo' || st === 'failed') { const b = w1CcBtn(st === 'failed' ? T.tryAgain : T.steps[k], function () { w1CcPrepareStep(k); }); b.disabled = prev !== 'done' || s.noLimit; row.appendChild(b); }
     steps.appendChild(row);
   });
   area.appendChild(steps);
@@ -23623,14 +23635,26 @@ function w1CcStepDone(kind, res) {
   w1CcPush('us', W1_CC_TEXT.steps[kind] + ': ' + W1_CC_TEXT.doneMsg);
 }
 // A plan box (campaign, ad set, ad, turn on, and every change on an existing item): the exact values, one Confirm, an extra tick for a removal.
+function w1CcNum(n, cur) { const v = Number(n); if (n === null || n === undefined || !isFinite(v)) return ''; return v.toLocaleString(undefined, { maximumFractionDigits: 2 }) + (cur ? ' ' + cur : ''); }
 function w1CcDrawPlan(area) {
   const T = W1_CC_TEXT; const F = W1_CC_FIELDS; const p = W1_CC.plan; const s = p.summary;
   const box = w1CcEl('div', '', 'border:1px solid var(--border);border-radius:10px;padding:10px;'); box.id = 'w1-cc-plan';
   box.appendChild(w1CcEl('div', T.steps[p.kind] || T.actions[p.kind] || p.kind, 'font-weight:700;'));
-  (Array.isArray(s[F.lines]) ? s[F.lines] : []).forEach(function (l) { if (w1CcStr(l)) box.appendChild(w1CcEl('div', l, 'font-size:13px;')); });
-  const b = w1CcMoney(s[F.budget]); if (b) { const d = w1CcEl('div', T.budgetLabel + ': ' + b, 'font-size:14px;font-weight:600;margin-top:4px;'); d.id = 'w1-cc-plan-budget'; box.appendChild(d); }
-  const lm = w1CcMoney(s[F.dailyLimit]); if (lm) { const d = w1CcEl('div', T.limitLabel + ': ' + lm, 'font-size:14px;font-weight:600;'); d.id = 'w1-cc-plan-limit'; box.appendChild(d); }
-  const mx = w1CcMoney(s[F.budget], F.maxExtra) || w1CcMoney(s, F.maxExtra); if (mx) box.appendChild(w1CcEl('div', T.maxLabel + ': ' + mx, 'font-size:13px;'));
+  const cur = w1CcStr(s[F.pCurrency]);
+  if (w1CcStr(s[F.pTargetName])) box.appendChild(w1CcEl('div', s[F.pTargetName], 'font-size:13.5px;font-weight:600;'));
+  const bf = s[F.pBefore] && typeof s[F.pBefore] === 'object' ? s[F.pBefore] : {}; const af = s[F.pAfter] && typeof s[F.pAfter] === 'object' ? s[F.pAfter] : {};
+  [[F.pName, T.nameWord, false], [F.pStatus, T.statusWord, false], [F.pBudget, T.budgetWord, true]].forEach(function (k) {
+    const x = bf[k[0]]; const y = af[k[0]]; if (y === undefined || y === null || y === '') return;
+    const fx = k[2] ? w1CcNum(x, cur) : w1CcStr(String(x === undefined || x === null ? '' : x)); const fy = k[2] ? w1CcNum(y, cur) : String(y);
+    const row = w1CcEl('div', k[1] + (fx && fx !== fy ? T.beforeAfter + fx + T.to + fy : ': ' + fy), 'font-size:13.5px;margin-top:2px;');
+    if (k[0] === F.pBudget) row.id = 'w1-cc-plan-budget'; box.appendChild(row);
+  });
+  if (w1CcStr(af[F.pObjective])) box.appendChild(w1CcEl('div', T.objectiveWord + ': ' + af[F.pObjective], 'font-size:13px;'));
+  const mx = w1CcNum(s[F.pMax], cur); if (mx) box.appendChild(w1CcEl('div', T.maxLabel + ': ' + mx, 'font-size:13px;margin-top:4px;'));
+  const tt = w1CcNum(s[F.pTotal], cur); if (tt) box.appendChild(w1CcEl('div', T.totalLabel + ': ' + tt, 'font-size:13px;'));
+  const lm = w1CcNum(s[F.pCap], cur); if (lm) { const d = w1CcEl('div', T.limitLabel + ': ' + lm, 'font-size:14px;font-weight:600;'); d.id = 'w1-cc-plan-limit'; box.appendChild(d); }
+  (Array.isArray(s[F.pWarnings]) ? s[F.pWarnings] : []).forEach(function (l) { if (w1CcStr(l)) box.appendChild(w1CcEl('div', l, 'font-size:12.5px;color:var(--text-muted);')); });
+  if (s[F.pSupported] === false && w1CcStr(s[F.pNotice])) box.appendChild(w1CcEl('div', T.noticeWord + s[F.pNotice], 'font-size:12.5px;color:var(--danger);'));
   const exp = p.expires ? new Date(p.expires) : null; if (exp && !isNaN(exp.getTime())) box.appendChild(w1CcEl('div', T.expires + exp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), 'font-size:12px;color:var(--text-muted);'));
   let ack = null;
   if (s[F.irreversible] === true) { const lab = w1CcEl('label', '', 'display:flex;align-items:center;gap:8px;font-size:13.5px;margin-top:6px;'); ack = document.createElement('input'); ack.type = 'checkbox'; ack.id = 'w1-cc-ack'; lab.appendChild(ack); lab.appendChild(document.createTextNode(T.ackText)); box.appendChild(lab); }
@@ -23648,7 +23672,8 @@ async function w1CcConfirm(ack) {
   try {
     const r = await w1CcPost(W1_CC_DOOR.actions.confirm, body, W1_CC_DOOR.changesUrl);
     if (r.off) { W1_CC.off = true; w1CcClose(); return; }
-    if (r.ok === true && r[F.status] === 'done' && r[F.verified] === true) res = r; else err = r.ok === true ? { code: 'unverified' } : r;
+    if (r.ok === true && r[F.status] === 'done' && r[F.verified] === true) res = r; else err = r.ok === true ? { code: r[F.status] === 'unconfirmed' ? 'unconfirmed' : 'unverified' } : r;
+    if (r.ok === true && Array.isArray(r[F.stepResults])) { const parts = r[F.stepResults].filter(function (x) { return x && typeof x === 'object'; }).map(function (x) { return w1CcStr(x[F.resLevel]) + ': ' + (x[F.resStatus] === 'done' ? W1_CC_TEXT.stepState.done : x[F.resStatus] === 'unverified' ? W1_CC_TEXT.stepState.unverified : W1_CC_TEXT.codes.failedStep); }); if (parts.length) w1CcPush('us', W1_CC_TEXT.stepResultLabel + parts.join('; ') + '.'); }
   } finally { W1_CC.busy = false; }
   if (res) p.onDone(res); else { p.onFail(); w1CcPush('us', w1CcErrorText(err)); }
   w1CcDraw();
@@ -23670,7 +23695,7 @@ async function w1CcRemoveMade() {
 // ---- changing one I already have: pick it, pick the action, the same plan box ----
 function w1CcDrawPick(area) {
   const T = W1_CC_TEXT; area.appendChild(w1CcEl('div', T.pickTitle, 'font-weight:600;font-size:14px;'));
-  W1_CC.items.forEach(function (it) { area.appendChild(w1CcBtn(it.name + (it.status ? ' (' + it.status + ')' : ''), function () { W1_CC.target = it; w1CcDraw(); })); });
+  W1_CC.items.forEach(function (it) { area.appendChild(w1CcBtn(it.name + (it.status ? ' (' + it.status + ')' : '') + (it.budget !== null && isFinite(it.budget) ? ' - ' + w1CcNum(it.budget, it.currency) : ''), function () { W1_CC.target = it; w1CcDraw(); })); });
 }
 function w1CcDrawActions(area) {
   const T = W1_CC_TEXT; const t = W1_CC.target; area.appendChild(w1CcEl('div', t.name + (t.status ? ' (' + t.status + ')' : ''), 'font-weight:600;font-size:14px;'));
