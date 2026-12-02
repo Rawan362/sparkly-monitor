@@ -23305,5 +23305,234 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-shipping-actions-screen:js:start -->
+<script>
+// "Change a parcel" (Business settings): cancel a delivery, choose a new delivery date or change the delivery address, through the seller's own shipping
+// company connection. It talks only to the Shipping Actions door (POST /webhook/shipping-actions, backend PR 390; the seller always comes from the login,
+// no seller id is sent) and, to find the seller's connections, the Shipping Reads door. Two steps for every change: prepare (changes nothing) and then ONE
+// tap on Confirm. A confirm is sent once and never again, whatever the answer. "Done" is said only when the door says done. The card is created and shown
+// only after the reads door listed a connected shipping company and the actions door said which changes it supports, so while either door is off (503/404/502,
+// not_available, not_ready, refused connection, no login, any odd answer) nothing appears and nothing is changed. No table, no older path.
+const W1_SA_URL = 'https://sparklly.site/webhook/shipping-actions';
+const W1_SA_READS_URL = 'https://sparklly.site/webhook/shipping-reads';
+const W1_SA_TEXT = {
+  title: 'Change a parcel', intro: 'Choose the shipping company, the parcel and the change. Nothing is sent until you press Confirm.',
+  company: 'Shipping company', tracking: 'Tracking number', change: 'Change', date: 'New delivery date', address: 'New delivery address', reason: 'Reason (optional)',
+  prepare: 'Continue', confirm: 'Confirm', cancel: 'Cancel', working: 'Working...', change0: 'Change this parcel',
+  actions: { cancel: 'Cancel the delivery', reschedule: 'Choose a new delivery date', changeAddress: 'Change the delivery address' },
+  expires: 'Valid until ', willDo: 'You are about to:', onParcel: 'Parcel',
+  outcomes: { done: 'Done. The shipping company confirmed the change.', not_sent: 'Nothing was sent: the parcel is already in that state.', sent_not_verified: 'The request was sent, but the shipping company has not confirmed it yet. Check the parcel before you try again.', failed: 'Something went wrong. Check the parcel before you try again.' },
+  needTracking: 'Type the tracking number.', needDate: 'Choose the new delivery date.', needAddress: 'Type the new delivery address.',
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Check the parcel before you try again.',
+  codes: {
+    not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.',
+    disabled: 'This feature is not available for your account yet.', no_secret: 'This feature is not available for your account yet.', not_connected: 'This shipping company is not connected.',
+    not_supported: 'This shipping company does not support that change.', no_such_parcel: 'That parcel was not found.', parcel_closed: 'That parcel is already delivered or returned, so it cannot be changed.',
+    bad_values: 'Please check the details and try again.', bad_input: 'Please check the details and try again.', token_invalid: 'This confirmation is not valid. Start the change again.',
+    token_expired: 'This confirmation has expired. Start the change again.', token_used: 'This confirmation was already used.', token_mismatch: 'The details changed after you were shown them. Start the change again.',
+    busy: 'A change to this parcel is already running. Please wait a moment.', failed: 'Something went wrong. Check the parcel before you try again.'
+  }
+};
+const W1_SA = { off: false, busy: false, shown: false, conns: [], plan: null, pausedUntil: 0, prefill: '' };
+
+async function w1SaPost(url, body) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed' };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1SaErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_SA_TEXT.tooMany;
+  if (c === 'network') return W1_SA_TEXT.network;
+  return W1_SA_TEXT.codes[c] || W1_SA_TEXT.codes.failed;
+}
+function w1SaEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1SaBtn(text, fn) {
+  const b = w1SaEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-sa', text); b.addEventListener('click', fn); return b;
+}
+function w1SaMsg(text, isError) { const m = document.getElementById('w1-sa-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1SaCard() {
+  let card = document.getElementById('w1-sa-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1SaEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-sa-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1SaHide() { const c = document.getElementById('w1-sa-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SA.shown = false; W1_SA.plan = null; }
+function w1SaWhen(v) { const d = new Date(v); return isNaN(d.getTime()) ? '' : d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+function w1SaField(card, label, node) { card.appendChild(w1SaEl('div', label, 'font-size:12.5px;margin-top:8px;')); node.style.cssText = (node.style.cssText || '') + 'width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; card.appendChild(node); }
+
+function w1SaConn() { const s = document.getElementById('w1-sa-conn'); return s ? W1_SA.conns.find(function (c) { return c.id === s.value; }) || null : null; }
+function w1SaFillActions() {
+  const c = w1SaConn(); const sel = document.getElementById('w1-sa-action'); if (!sel) return;
+  while (sel.firstChild) sel.removeChild(sel.firstChild);
+  (c ? c.actions : []).forEach(function (a) { const o = document.createElement('option'); o.value = a; o.textContent = W1_SA_TEXT.actions[a] || a; sel.appendChild(o); });
+  w1SaToggleFields();
+}
+function w1SaToggleFields() {
+  const a = (document.getElementById('w1-sa-action') || {}).value;
+  [['w1-sa-date-wrap', a === 'reschedule'], ['w1-sa-address-wrap', a === 'changeAddress']].forEach(function (p) { const e = document.getElementById(p[0]); if (e) e.style.display = p[1] ? '' : 'none'; });
+}
+function w1SaRender() {
+  const card = w1SaCard(); if (!card) return false;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1SaEl('div', W1_SA_TEXT.title, 'font-weight:600;'));
+  card.appendChild(w1SaEl('div', W1_SA_TEXT.intro, 'font-size:12.5px;color:var(--text-muted);margin:4px 0;'));
+  const conn = document.createElement('select'); conn.id = 'w1-sa-conn';
+  W1_SA.conns.forEach(function (c) { const o = document.createElement('option'); o.value = c.id; o.textContent = c.label || '-'; conn.appendChild(o); });
+  conn.addEventListener('change', w1SaFillActions);
+  w1SaField(card, W1_SA_TEXT.company, conn);
+  const trk = document.createElement('input'); trk.type = 'text'; trk.id = 'w1-sa-tracking'; trk.autocomplete = 'off'; trk.maxLength = 100; trk.value = W1_SA.prefill || '';
+  w1SaField(card, W1_SA_TEXT.tracking, trk);
+  const act = document.createElement('select'); act.id = 'w1-sa-action'; act.addEventListener('change', w1SaToggleFields);
+  w1SaField(card, W1_SA_TEXT.change, act);
+  const dw = w1SaEl('div'); dw.id = 'w1-sa-date-wrap'; dw.style.display = 'none';
+  const dt = document.createElement('input'); dt.type = 'date'; dt.id = 'w1-sa-date'; w1SaField(dw, W1_SA_TEXT.date, dt); card.appendChild(dw);
+  const aw = w1SaEl('div'); aw.id = 'w1-sa-address-wrap'; aw.style.display = 'none';
+  const ad = document.createElement('textarea'); ad.id = 'w1-sa-address'; ad.rows = 3; ad.maxLength = 400; w1SaField(aw, W1_SA_TEXT.address, ad); card.appendChild(aw);
+  const rs = document.createElement('input'); rs.type = 'text'; rs.id = 'w1-sa-reason'; rs.autocomplete = 'off'; rs.maxLength = 200;
+  w1SaField(card, W1_SA_TEXT.reason, rs);
+  card.appendChild(w1SaBtn(W1_SA_TEXT.prepare, w1SaPrepare));
+  const msg = w1SaEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-sa-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const panel = w1SaEl('div'); panel.id = 'w1-sa-panel'; card.appendChild(panel);
+  w1SaFillActions();
+  W1_SA.shown = true;
+  return true;
+}
+
+function w1SaValues() {
+  const c = w1SaConn(); const a = (document.getElementById('w1-sa-action') || {}).value;
+  const tracking = String((document.getElementById('w1-sa-tracking') || {}).value || '').trim();
+  const v = { connectionId: c ? c.id : '', action: a || '', trackingNumber: tracking };
+  const date = String((document.getElementById('w1-sa-date') || {}).value || '').trim();
+  const address = String((document.getElementById('w1-sa-address') || {}).value || '').trim();
+  const reason = String((document.getElementById('w1-sa-reason') || {}).value || '').trim();
+  if (a === 'reschedule' && date) v.date = date;
+  if (a === 'changeAddress' && address) v.addressText = address;
+  if (reason) v.reason = reason;
+  return v;
+}
+
+// Prepare changes nothing: it asks the door to check the parcel and the change and to give a one-use confirm token.
+async function w1SaPrepare() {
+  if (W1_SA.busy) return;
+  const v = w1SaValues();
+  if (!v.trackingNumber) { w1SaMsg(W1_SA_TEXT.needTracking, true); return; }
+  if (v.action === 'reschedule' && !v.date) { w1SaMsg(W1_SA_TEXT.needDate, true); return; }
+  if (v.action === 'changeAddress' && !v.addressText) { w1SaMsg(W1_SA_TEXT.needAddress, true); return; }
+  if (!v.connectionId || !v.action) return;
+  W1_SA.busy = true; w1SaMsg(W1_SA_TEXT.working, false);
+  try {
+    const r = await w1SaPost(W1_SA_URL, Object.assign({ op: 'prepare' }, v));
+    if (r.nologin) { w1SaMsg(W1_SA_TEXT.codes.not_logged_in, true); return; }
+    if (r.off) { W1_SA.off = true; w1SaHide(); return; }
+    if (r.ok !== true || typeof r.confirmToken !== 'string' || !r.confirmToken) { if (r.code === 'tooMany') W1_SA.pausedUntil = Date.now() + 30000; w1SaMsg(w1SaErrorText(r.ok === true ? { code: 'failed' } : r), true); return; }
+    W1_SA.plan = { values: v, confirmToken: r.confirmToken, expiresAt: r.expiresAt, label: (w1SaConn() || {}).label || '' };
+    w1SaMsg('', false);
+    w1SaPanel();
+  } finally { W1_SA.busy = false; }
+}
+
+// The confirm screen: exactly what will be sent, then ONE Confirm tap.
+function w1SaPanel() {
+  const panel = document.getElementById('w1-sa-panel'); if (!panel) return;
+  while (panel.firstChild) panel.removeChild(panel.firstChild);
+  const p = W1_SA.plan; if (!p) return;
+  const v = p.values;
+  const box = w1SaEl('div', '', 'border:1px solid var(--border);border-radius:10px;padding:10px;margin:6px 0;'); box.id = 'w1-sa-confirm';
+  box.appendChild(w1SaEl('div', W1_SA_TEXT.willDo, 'font-size:12.5px;color:var(--text-muted);'));
+  box.appendChild(w1SaEl('div', W1_SA_TEXT.actions[v.action] || v.action, 'font-weight:600;'));
+  box.appendChild(w1SaEl('div', W1_SA_TEXT.onParcel + ': ' + v.trackingNumber + (p.label ? ' (' + p.label + ')' : ''), 'font-size:13px;'));
+  if (v.date) box.appendChild(w1SaEl('div', W1_SA_TEXT.date + ': ' + v.date, 'font-size:13px;'));
+  if (v.addressText) box.appendChild(w1SaEl('div', W1_SA_TEXT.address + ': ' + v.addressText, 'font-size:13px;white-space:pre-wrap;'));
+  if (v.reason) box.appendChild(w1SaEl('div', W1_SA_TEXT.reason.replace(' (optional)', '') + ': ' + v.reason, 'font-size:13px;'));
+  const exp = w1SaWhen(p.expiresAt); if (exp) box.appendChild(w1SaEl('div', W1_SA_TEXT.expires + exp, 'font-size:12px;color:var(--text-muted);margin-top:4px;'));
+  const row = w1SaEl('div');
+  const go = w1SaBtn(W1_SA_TEXT.confirm, function () { w1SaConfirm(go); });
+  row.appendChild(go);
+  row.appendChild(w1SaBtn(W1_SA_TEXT.cancel, function () { W1_SA.plan = null; w1SaPanel(); w1SaMsg('', false); }));
+  box.appendChild(row);
+  panel.appendChild(box);
+}
+
+// ONE confirm. Whatever the answer, it is never sent again: the plan is dropped first.
+async function w1SaConfirm(btn) {
+  if (W1_SA.busy || !W1_SA.plan) return;
+  const plan = W1_SA.plan; W1_SA.plan = null;
+  W1_SA.busy = true; if (btn) btn.disabled = true; w1SaMsg(W1_SA_TEXT.working, false);
+  let text = ''; let bad = false;
+  try {
+    const r = await w1SaPost(W1_SA_URL, Object.assign({ op: 'confirm', confirmToken: plan.confirmToken }, plan.values));
+    if (r.nologin) { text = W1_SA_TEXT.codes.not_logged_in; bad = true; }
+    else if (r.off) { text = W1_SA_TEXT.codes.disabled; bad = true; }
+    else if (r.ok === true) { text = W1_SA_TEXT.outcomes[r.outcome] || W1_SA_TEXT.outcomes.failed; bad = r.outcome !== 'done'; }
+    else { if (r.code === 'tooMany') W1_SA.pausedUntil = Date.now() + 30000; text = w1SaErrorText(r); bad = true; }
+  } finally { W1_SA.busy = false; }
+  w1SaPanel();
+  w1SaMsg(text, bad);
+}
+
+// The seller's connected shipping companies (reads door) and what each supports (actions door). Hidden unless at least one supports a change.
+async function w1SaLoad() {
+  if (W1_SA.off || W1_SA.busy || Date.now() < W1_SA.pausedUntil) return;
+  W1_SA.busy = true;
+  try {
+    const c = await w1SaPost(W1_SA_READS_URL, { action: 'connections' });
+    if (c.off || c.nologin || c.ok !== true || !Array.isArray(c.connections)) { if (c.off) W1_SA.off = true; if (c.code === 'tooMany') W1_SA.pausedUntil = Date.now() + 30000; if (!W1_SA.shown) w1SaHide(); return; }
+    const found = [];
+    const live = c.connections.filter(function (x) { return x && typeof x === 'object' && x.state === 'connected' && typeof x.id === 'string' && x.id; });
+    for (let i = 0; i < live.length; i++) {
+      const s = await w1SaPost(W1_SA_URL, { op: 'supported', connectionId: live[i].id });
+      if (s.off) { W1_SA.off = true; w1SaHide(); return; }
+      if (s.nologin) { w1SaHide(); return; }
+      const acts = s.ok === true && Array.isArray(s.actions) ? s.actions.filter(function (a) { return W1_SA_TEXT.actions[a]; }) : [];
+      if (acts.length) found.push({ id: live[i].id, label: typeof live[i].label === 'string' ? live[i].label : '', actions: acts });
+    }
+    if (!found.length) { w1SaHide(); return; }
+    W1_SA.conns = found;
+    w1SaRender();
+  } finally { W1_SA.busy = false; }
+}
+
+// The parcel view of the Shipments screen offers a button that fills in the tracking number here.
+window.w1ShDetailExtra = function (body, s) {
+  if (!W1_SA.shown || !s || typeof s.trackingNumber !== 'string' || !s.trackingNumber) return;
+  const open = ['delivered', 'returned'].indexOf(s.status) < 0;
+  if (!open) return;
+  body.appendChild(w1SaBtn(W1_SA_TEXT.change0, function () {
+    W1_SA.prefill = s.trackingNumber;
+    const t = document.getElementById('w1-sa-tracking'); if (t) t.value = s.trackingNumber;
+    const c = document.getElementById('w1-sa-card'); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'center' });
+  }));
+};
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_SA.shown) w1SaLoad(); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-shipping-actions-screen:js:end -->
 </body>
 </html>
