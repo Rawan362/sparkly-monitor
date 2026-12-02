@@ -44,9 +44,9 @@ test.before(async () => { if (!chromium) return; server = await makeServer(); ba
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 
-const SUMMARY = { lines: ['Goal: messages to WhatsApp', 'Shown to: everyone, any age'], budget: { amount: 10, currency: 'USD' }, dailyLimit: { amount: 50, currency: 'USD' }, maxAdded: { amount: 10, currency: 'USD' }, dates: 'From 1 Jan to 5 Jan',
-  creates: [{ kind: 'campaign', name: 'Camp A' }, { kind: 'adset', name: 'Set A' }, { kind: 'ad', name: 'Ad A' }], notDone: 'Nothing runs and nothing is spent until you turn it on in a separate step.' };
-const Q1 = { step: 'ask', question: { id: 'gender', text: 'Show to everyone, or only men or only women?', kind: 'choice', choices: [{ value: 'all', label: 'Everyone' }, { value: 'men', label: 'Only men' }, { value: 'women', label: 'Only women' }] }, missing: ['gender', 'age'] };
+const SUMMARY = { lines: ['Goal: messages to WhatsApp', 'Shown to: everyone, any age'], budget: { amount: 10, currency: 'USD', maxExtraPerDay: 10 }, dailyLimit: { amount: 50, currency: 'USD' }, dates: 'From 1 Jan to 5 Jan',
+  steps: [{ kind: 'campaign', label: 'Campaign: Camp A' }, { kind: 'adset', label: 'Ad set: Set A' }, { kind: 'ad', label: 'Ad: Ad A' }], notDone: 'Nothing runs and nothing is spent until you turn it on in a separate step.' };
+const Q1 = { step: 'ask', gap: { key: 'gender', code: 'gender', question: 'Show to everyone, or only men or only women?', options: [{ value: 'all', label: 'Everyone' }, { value: 'men', label: 'Only men' }, { value: 'women', label: 'Only women' }] }, remaining: 2, draft: {} };
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 
 async function openApp(handler, calls) {
@@ -55,11 +55,9 @@ async function openApp(handler, calls) {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: H });
-    if (/\/webhook\/seller-ads-chat$/.test(u)) {
-      const ct = route.request().headers()['content-type'] || '';
-      let body;
-      if (/multipart/.test(ct)) { const raw = route.request().postData() || ''; body = { _multipart: true, action: (raw.match(/name="action"\r\n\r\n([^\r]+)/) || [])[1], hasFile: /name="file"/.test(raw), raw: raw.length }; }
-      else body = JSON.parse(route.request().postData() || '{}');
+    const m = u.match(/\/webhook\/seller-ads-(chat|changes)$/);
+    if (m) {
+      const body = JSON.parse(route.request().postData() || '{}'); body._door = m[1];
       calls.push(body);
       const a = handler(body, calls.length) || {};
       if (a.abort) return route.abort('connectionrefused');
@@ -78,7 +76,7 @@ const tap = (page, label) => page.evaluate((l) => { const b = [...document.query
 const settle = (page) => page.waitForTimeout(250);
 const opened = async (handler, calls) => { const r = await openApp(handler, calls); await r.page.evaluate(async () => { W1_CC.flag = true; await w1CcProbe(); w1CcOpenPanel(); }); return r; };
 const area = (page) => page.$eval('#w1-cc-body', (e) => e.textContent);
-const STATUS = (b) => (b.action === 'status' ? { json: { ok: true } } : null);
+const STATUS = (b) => (b.action === 'checklist' ? { json: { fields: [] } } : null);
 
 test('flag OFF: nothing is asked and nothing is shown', { skip }, async () => {
   const calls = []; const { page } = await openApp(() => ({ json: { ok: true } }), calls);
@@ -88,7 +86,7 @@ test('flag OFF: nothing is asked and nothing is shown', { skip }, async () => {
 });
 
 test('door off (503, not_ready, refused connection) shows nothing and is not asked again', { skip }, async () => {
-  for (const a of [{ status: 503 }, { json: { ok: false, error: 'not_ready' } }, { abort: true }]) {
+  for (const a of [{ status: 503 }, { json: { ok: false, code: 'not_ready' } }, { abort: true }]) {
     const calls = []; const { page } = await openApp(() => a, calls);
     await page.evaluate(async () => { W1_CC.flag = true; await w1CcProbe(); await w1CcProbe(); });
     assert.equal(await page.$('#w1-cc-open-card'), null);
@@ -98,34 +96,44 @@ test('door off (503, not_ready, refused connection) shows nothing and is not ask
 
 test('one plain question at a time, with its progress; the answer is sent with the draft; the seller is never in the body', { skip }, async () => {
   const calls = [];
-  const { page, errors } = await opened((b) => STATUS(b) || (b.answer ? { json: { step: 'ask', question: { id: 'age', text: 'Which ages?', kind: 'text' }, missing: ['age'], draft: { gender: 'all' } } } : { json: Q1 }), calls);
+  const { page, errors } = await opened((b) => STATUS(b) || (b.action === 'answer' ? { json: { step: 'ask', gap: { key: 'ageMin', code: 'ageMin', question: 'Which youngest age?' }, remaining: 1, draft: { gender: 'men' } } } : { json: Q1 }), calls);
   await page.click('text=New campaign'); await settle(page);
   assert.match(await area(page), /Show to everyone, or only men or only women\?/);
   assert.equal(await page.$$eval('#w1-cc-question', (l) => l.length), 1);
   assert.match(await page.$eval('#w1-cc-progress', (e) => e.textContent), /2 settings still to answer/);
+  assert.equal(calls.filter((c) => c.action === 'next')[0].draft && Object.keys(calls.filter((c) => c.action === 'next')[0].draft).length, 0);
   await tap(page, 'Only men'); await settle(page);
-  const chat = calls.filter((c) => c.action === 'chat');
-  assert.equal(chat.length, 2); assert.equal(chat[1].answer.id, 'gender'); assert.equal(chat[1].answer.value, 'men'); assert.equal(chat[1].mode, 'new');
-  assert.match(await area(page), /Which ages\?/); assert.equal(await page.$$eval('#w1-cc-question', (l) => l.length), 1);
-  assert.equal(await page.$$eval('#w1-cc-progress', (e) => e[0].textContent), '1 setting still to answer');
+  const ans = calls.filter((c) => c.action === 'answer'); assert.equal(ans.length, 1);
+  assert.equal(ans[0].key, 'gender'); assert.equal(ans[0].value, 'men'); assert.deepEqual(ans[0].draft, {});
+  assert.match(await area(page), /Which youngest age\?/); assert.equal(await page.$$eval('#w1-cc-question', (l) => l.length), 1);
+  assert.equal(await page.$eval('#w1-cc-progress', (e) => e.textContent), '1 setting still to answer');
+  await page.fill('#w1-cc-input', '25'); await tap(page, 'Send'); await settle(page);
+  assert.deepEqual(calls.filter((c) => c.action === 'answer')[1].draft, { gender: 'men' });
   for (const c of calls) { assert.equal(c.token, 'login-jwt'); assert.ok(!('seller_id' in c) && !('chat_id' in c)); }
   assert.deepEqual(errors, []);
 });
 
 test('never silent: a question with no text, a bad step and a summary with a missing setting all say so', { skip }, async () => {
-  const seq = [{ step: 'ask', question: { id: 'x', text: '' }, missing: ['x'] }, { step: 'wat' }, { step: 'summary', summary: SUMMARY, missing: ['age'], question: { id: 'age', text: 'Which ages?', kind: 'text' } }];
-  for (const [i, r] of seq.entries()) {
+  const seq = [{ step: 'ask', gap: { key: 'x', question: '' }, remaining: 1 }, { step: 'wat' }, { step: 'summary', summary: SUMMARY, remaining: 1 }];
+  for (const r of seq) {
     const { page } = await opened((b) => STATUS(b) || { json: r }, []);
     await page.click('text=New campaign'); await settle(page);
-    const t = await area(page);
-    if (i < 2) assert.match(t, /A setting is missing but the question could not be shown/);
-    else { assert.match(t, /Still needed before the summary: age/); assert.match(t, /Which ages\?/); assert.equal(await page.$('#w1-cc-summary'), null); }
+    assert.match(await area(page), /A setting is missing but the question could not be shown/);
+    assert.equal(await page.$('#w1-cc-summary'), null);
   }
+});
+
+test('a bad value shows the door words and asks the same question again', { skip }, async () => {
+  const { page } = await opened((b) => STATUS(b) || (b.action === 'answer' ? { json: { ok: false, code: 'bad_value', key: 'ageMin', message: 'Age must be 18 or more.' } } : { json: { step: 'ask', gap: { key: 'ageMin', question: 'Youngest age?' }, remaining: 1, draft: {} } }), []);
+  await page.click('text=New campaign'); await settle(page);
+  await page.fill('#w1-cc-input', '9'); await tap(page, 'Send'); await settle(page);
+  assert.match(await area(page), /Age must be 18 or more\./); assert.ok(await page.$('#w1-cc-input'));
+  assert.match(await page.$eval('#w1-cc-question', (e) => e.textContent), /Youngest age\?/);
 });
 
 test('a typed secret is refused here and never sent; a door secret_in_chat removes the bubble', { skip }, async () => {
   const calls = [];
-  const { page } = await opened((b) => STATUS(b) || (b.answer ? { json: { ok: false, error: 'secret_in_chat' } } : { json: { step: 'ask', question: { id: 'name', text: 'Name?', kind: 'text' }, missing: ['name'] } }), calls);
+  const { page } = await opened((b) => STATUS(b) || (b.action === 'answer' ? { json: { ok: false, code: 'secret_in_chat' } } : { json: { step: 'ask', gap: { key: 'names', question: 'Name?' }, remaining: 1 } }), calls);
   await page.click('text=New campaign'); await settle(page);
   const before = calls.length;
   await page.fill('#w1-cc-input', 'my token is EAA' + 'B'.repeat(30)); await tap(page, 'Send'); await settle(page);
@@ -135,38 +143,48 @@ test('a typed secret is refused here and never sent; a door secret_in_chat remov
 });
 
 test('an empty answer asks the same question again out loud', { skip }, async () => {
-  const calls = []; const { page } = await opened((b) => STATUS(b) || { json: { step: 'ask', question: { id: 'n', text: 'Name?', kind: 'text' }, missing: ['n'] } }, calls);
+  const calls = []; const { page } = await opened((b) => STATUS(b) || { json: { step: 'ask', gap: { key: 'names', question: 'Name?' }, remaining: 1 } }, calls);
   await page.click('text=New campaign'); await settle(page); const n = calls.length;
   await tap(page, 'Send'); await settle(page);
   assert.equal(calls.length, n); assert.equal((await area(page)).split('Waiting for your answer: Name?').length - 1 >= 2, true);
 });
 
-test('a suggested default needs a tap and is shown as a suggestion', { skip }, async () => {
-  const calls = []; const { page } = await opened((b) => STATUS(b) || (b.answer ? { json: { step: 'ask', question: { id: 'z', text: 'Next?', kind: 'text' }, missing: ['z'] } } : { json: { step: 'ask', question: { id: 'budget', text: 'Daily budget?', kind: 'number', suggested: '5' }, missing: ['budget'] } }), calls);
+test('lists the door offers (pages) show as taps; places are searched, then tapped; the chosen id is the answer', { skip }, async () => {
+  const calls = [];
+  const { page } = await opened((b) => {
+    if (b.action === 'checklist') return { json: { fields: [] } };
+    if (b.action === 'options') return { json: { items: b.kind === 'pages' ? [{ id: 'p1', label: 'My Page' }] : [{ id: 'pl1', label: 'Baghdad' }] } };
+    if (b.action === 'answer') return { json: { step: 'ask', gap: { key: 'ageMin', question: 'Youngest age?' }, remaining: 1 } };
+    return { json: { step: 'ask', gap: { key: b.__k || 'page', question: 'Which page?' }, remaining: 3 } };
+  }, calls);
   await page.click('text=New campaign'); await settle(page);
-  assert.match(await area(page), /Suggested: 5/);
-  assert.equal(calls.filter((c) => c.answer).length, 0);
-  await tap(page, 'Use this'); await settle(page);
-  assert.equal(calls.filter((c) => c.answer)[0].answer.value, '5');
+  assert.equal(calls.filter((c) => c.action === 'options')[0].kind, 'pages');
+  await tap(page, 'My Page'); await settle(page);
+  assert.equal(calls.filter((c) => c.action === 'answer')[0].value, 'p1');
+  await page.evaluate(() => { W1_CC.q = { key: 'locations', code: 'locations', text: 'Where?', kind: 'text', choices: [], suggested: '', optionKind: 'places' }; w1CcDraw(); });
+  await page.fill('#w1-cc-input', 'Bagh'); await tap(page, 'Search'); await settle(page);
+  const o = calls.filter((c) => c.action === 'options'); assert.equal(o[1].kind, 'places'); assert.equal(o[1].q, 'Bagh');
+  await tap(page, 'Baghdad'); await settle(page);
+  assert.equal(calls.filter((c) => c.action === 'answer')[1].value, 'pl1');
 });
 
 function flow(extra) {
   const state = { confirms: 0, prepares: [] };
   const h = (b) => {
-    if (b.action === 'status') return { json: { ok: true } };
-    if (b.action === 'chat') return { json: { step: 'summary', summary: SUMMARY, missing: [], draft: { d: 1 } } };
-    if (b.action === 'prepare') { state.prepares.push(b.object); return { json: { ok: true, confirmToken: 'tok-' + b.object, expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { lines: ['Creates ' + b.object + ', paused'], budget: SUMMARY.budget, dailyLimit: SUMMARY.dailyLimit } } }; }
-    if (b.action === 'confirm') { state.confirms++; const k = b.confirmToken.replace('tok-', ''); const e = extra && extra(k, state); if (e) return e; return { json: { ok: true, status: 'done', verified: true, createdId: k === 'turn_on' ? '' : '1000' + state.confirms } }; }
-    return { json: { ok: false, error: 'x' } };
+    if (b.action === 'checklist') return { json: { fields: [] } };
+    if (b.action === 'next') return { json: { step: 'summary', summary: SUMMARY, remaining: 0, draft: { d: 1 } } };
+    if (b.action === 'prepare') { state.prepares.push(Object.assign({ door: b._door }, b.change)); return { json: { ok: true, needsConfirm: true, confirmToken: 'tok-' + b.change.type, expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { lines: ['Does ' + b.change.type + ', paused'], budget: { amount: 10, currency: 'USD' }, dailyLimit: { amount: 50, currency: 'USD' } } } }; }
+    if (b.action === 'confirm') { state.confirms++; const k = b.confirmToken.replace('tok-', ''); const e = extra && extra(k, state); if (e) return e; return { json: { ok: true, status: 'done', verified: true, createdId: k === 'resume' ? '' : '1000' + state.confirms } }; }
+    return { json: { ok: false, code: 'x' } };
   };
   return { h, state };
 }
 
-test('summary shows the exact budget and daily limit; three create taps in order, then a separate turn-on tap; each confirm sent once', { skip }, async () => {
+test('summary shows the exact budget and daily limit; three create taps in order on the changes door, then a separate turn-on tap; each confirm sent once', { skip }, async () => {
   const calls = []; const { h, state } = flow(); const { page, errors } = await opened(h, calls);
   await page.click('text=New campaign'); await settle(page);
   const sum = await page.$eval('#w1-cc-summary', (e) => e.textContent);
-  assert.match(sum, /Daily budget: 10 USD/); assert.match(sum, /Your daily limit: 50 USD/); assert.match(sum, /Nothing runs and nothing is spent/);
+  assert.match(sum, /Daily budget: 10 USD/); assert.match(sum, /Your daily limit: 50 USD/); assert.match(sum, /The most this can add to your daily spending: 10 USD/); assert.match(sum, /Nothing runs and nothing is spent/); assert.match(sum, /Campaign: Camp A/);
   assert.equal(await page.$eval('[data-w1-cc-step="adset"] button', (b) => b.disabled), true);
   assert.equal(await page.$eval('[data-w1-cc-step="turn_on"] button', (b) => b.disabled), true);
   for (const label of ['Create the campaign', 'Create the ad set', 'Create the ad']) {
@@ -175,18 +193,20 @@ test('summary shows the exact budget and daily limit; three create taps in order
     assert.equal(state.confirms, ['Create the campaign', 'Create the ad set', 'Create the ad'].indexOf(label));
     await tap(page, 'Confirm'); await settle(page);
   }
-  assert.deepEqual(state.prepares, ['campaign', 'adset', 'ad']); assert.equal(state.confirms, 3);
+  assert.deepEqual(state.prepares.map((p) => p.type), ['launch_campaign', 'create_adset', 'create_ad']);
+  assert.ok(state.prepares.every((p) => p.door === 'changes')); assert.deepEqual(state.prepares[0].draft, { d: 1 });
+  assert.equal(state.prepares[0].parentId, undefined); assert.equal(state.prepares[1].parentId, '10001'); assert.equal(state.prepares[2].parentId, '10002');
+  assert.equal(state.confirms, 3);
   assert.match(await page.$eval('[data-w1-cc-step="ad"]', (e) => e.textContent), /Done and checked/);
-  assert.equal(state.prepares.includes('turn_on'), false);
   await tap(page, 'Turn it on'); await settle(page);
   assert.match(await page.$eval('#w1-cc-plan-limit', (e) => e.textContent), /50 USD/);
   await tap(page, 'Confirm'); await settle(page);
-  assert.deepEqual(state.prepares, ['campaign', 'adset', 'ad', 'turn_on']); assert.equal(state.confirms, 4);
+  assert.deepEqual(state.prepares[3], { door: 'changes', type: 'resume', targetId: '10001' }); assert.equal(state.confirms, 4);
   assert.deepEqual(errors, []);
 });
 
 test('a failed or unverified step is never resent and never called done; the chat says what exists and offers a new tap', { skip }, async () => {
-  const calls = []; const { h, state } = flow((k) => (k === 'adset' ? { json: { ok: true, status: 'done', verified: false } } : null)); const { page } = await opened(h, calls);
+  const calls = []; const { h, state } = flow((k) => (k === 'create_adset' ? { json: { ok: true, status: 'done', verified: false } } : null)); const { page } = await opened(h, calls);
   await page.click('text=New campaign'); await settle(page);
   await tap(page, 'Create the campaign'); await settle(page); await tap(page, 'Confirm'); await settle(page);
   await tap(page, 'Create the ad set'); await settle(page); await tap(page, 'Confirm'); await settle(page);
@@ -201,48 +221,48 @@ test('a failed or unverified step is never resent and never called done; the cha
 });
 
 test('a 429 or a network failure on a confirm is not resent; refusals show their plain words', { skip }, async () => {
-  for (const [r, re] of [[{ status: 429, json: {} }, /Too many tries/], [{ abort: true }, /Nothing was resent/], [{ json: { ok: false, error: 'overCap' } }, /daily spending limit/]]) {
-    const calls = []; const { h, state } = flow((k) => (k === 'campaign' ? r : null)); const { page } = await opened(h, calls);
+  for (const [r, re] of [[{ status: 429, json: {} }, /Too many tries/], [{ abort: true }, /Nothing was resent/], [{ json: { ok: false, code: 'overCap' } }, /daily spending limit/]]) {
+    const calls = []; const { h } = flow((k) => (k === 'launch_campaign' ? r : null)); const { page } = await opened(h, calls);
     await page.click('text=New campaign'); await settle(page);
     await tap(page, 'Create the campaign'); await settle(page); await tap(page, 'Confirm'); await settle(page);
     assert.match(await area(page), re); assert.equal(calls.filter((c) => c.action === 'confirm').length, 1);
   }
 });
 
-test('media is picked in the app and uploaded by the app; only the opaque media id reaches the chat', { skip }, async () => {
+test('media is picked in the app and uploaded by the app (its own action); only the opaque media id reaches the answer', { skip }, async () => {
   const calls = [];
   const { page } = await opened((b) => {
-    if (b.action === 'status') return { json: { ok: true } };
-    if (b._multipart) return { json: { ok: true, mediaId: 'm-1', state: 'ready' } };
-    if (b.answer) return { json: { step: 'summary', summary: SUMMARY, missing: [] } };
-    return { json: { step: 'ask', question: { id: 'media', text: 'Pick a picture or video', kind: 'media' }, missing: ['media'] } };
+    if (b.action === 'checklist') return { json: { fields: [] } };
+    if (b.action === 'upload_media') return { json: { media: { id: 'm-1', kind: 'image', state: 'ready' } } };
+    if (b.action === 'answer') return { json: { step: 'summary', summary: SUMMARY, remaining: 0 } };
+    return { json: { step: 'ask', gap: { key: 'media', code: 'media', question: 'Pick a picture or video' }, remaining: 1 } };
   }, calls);
   await page.click('text=New campaign'); await settle(page);
-  assert.ok(await page.$('#w1-cc-file'));
-  assert.equal(await page.$('#w1-cc-input'), null);
+  assert.ok(await page.$('#w1-cc-file')); assert.equal(await page.$('#w1-cc-input'), null);
   await page.setInputFiles('#w1-cc-file', { name: 'a.gif', mimeType: 'image/gif', buffer: Buffer.from('x') });
   await tap(page, 'Choose a file'); await settle(page);
   assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /Choose a JPG or PNG/);
-  assert.equal(calls.filter((c) => c._multipart).length, 0);
+  assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
   await page.setInputFiles('#w1-cc-file', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('x') });
   await tap(page, 'Choose a file'); await page.waitForTimeout(500);
-  const up = calls.filter((c) => c._multipart); assert.equal(up.length, 1); assert.equal(up[0].action, 'upload_media'); assert.equal(up[0].hasFile, true);
-  const chatWith = calls.filter((c) => c.answer); assert.equal(chatWith.length, 1); assert.deepEqual(chatWith[0].answer.value, { mediaId: 'm-1' });
-  assert.ok(!JSON.stringify(chatWith[0]).includes('a.png'));
+  const up = calls.filter((c) => c.action === 'upload_media'); assert.equal(up.length, 1);
+  assert.equal(up[0].fileName, 'a.png'); assert.equal(up[0].mime, 'image/png'); assert.equal(up[0].dataBase64, 'eA==');
+  const ans = calls.filter((c) => c.action === 'answer'); assert.equal(ans.length, 1); assert.equal(ans[0].key, 'media'); assert.equal(ans[0].value, 'm-1');
+  assert.ok(!JSON.stringify(ans[0]).includes('a.png') && !JSON.stringify(ans[0]).includes('eA=='));
   assert.ok(await page.$('#w1-cc-summary'));
 });
 
-test('change one I already have: pick it, see the exact change, one tap; delete needs the extra tick; confirm sent once', { skip }, async () => {
+test('change one I already have: pick it, see the exact change on the changes door, one tap; delete needs the extra tick; confirm sent once', { skip }, async () => {
   const calls = []; let confirms = 0;
   const { page } = await opened((b) => {
-    if (b.action === 'status') return { json: { ok: true } };
-    if (b.action === 'list') return { json: { ok: true, step: 'pick', items: [{ id: '123456', name: 'Camp A', level: 'campaign', status: 'ACTIVE' }, { id: 'bad id', name: 'x' }] } };
-    if (b.action === 'prepare') return { json: { ok: true, confirmToken: 't', expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { lines: ['Delete Camp A for good'], irreversible: b.change.type === 'remove' } } };
+    if (b.action === 'checklist') return { json: { fields: [] } };
+    if (b.action === 'list') return { json: { step: 'pick', items: [{ id: '123456', name: 'Camp A', level: 'campaign', status: 'ACTIVE' }, { id: 'bad id', name: 'x' }] } };
+    if (b.action === 'prepare') return { json: { ok: true, needsConfirm: true, confirmToken: 't', expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { lines: ['Delete Camp A for good'], irreversible: b.change.type === 'remove' } } };
     if (b.action === 'confirm') { confirms++; return { json: { ok: true, status: 'done', verified: true } }; }
     return { json: { ok: false } };
   }, calls);
   await page.click('text=Change one I already have'); await settle(page);
-  assert.equal(await page.$$eval('#w1-cc-area button', (l) => l.filter((b) => /Camp A|x/.test(b.textContent)).length), 1);
+  assert.equal(await page.$$eval('#w1-cc-area button', (l) => l.filter((b) => /Camp A|x \(/.test(b.textContent)).length), 1);
   await tap(page, 'Camp A (ACTIVE)'); await settle(page);
   const names = await page.$$eval('#w1-cc-area button', (l) => l.map((b) => b.textContent));
   assert.ok(names.includes('Pause') && !names.includes('Resume'));
@@ -251,20 +271,18 @@ test('change one I already have: pick it, see the exact change, one tap; delete 
   await page.evaluate(() => { const a = document.getElementById('w1-cc-ack'); a.checked = true; a.dispatchEvent(new Event('change')); });
   await tap(page, 'Confirm'); await settle(page);
   assert.equal(confirms, 1);
-  const prep = calls.find((c) => c.action === 'prepare'); assert.deepEqual(prep.change, { type: 'remove', targetId: '123456' });
-  const conf = calls.find((c) => c.action === 'confirm'); assert.equal(conf.acknowledgeIrreversible, true);
+  const prep = calls.find((c) => c.action === 'prepare'); assert.deepEqual(prep.change, { type: 'remove', targetId: '123456' }); assert.equal(prep._door, 'changes');
+  const conf = calls.find((c) => c.action === 'confirm'); assert.equal(conf.acknowledgeIrreversible, true); assert.equal(conf._door, 'changes');
 });
 
 test('its own card in the Ads section, shown only after the door answered; the main AI chat is not touched; a turn limit stops the chat', { skip }, async () => {
   const block = html.slice(html.indexOf('w1-ads-chat-screen:js:start'), html.indexOf('w1-ads-chat-screen:js:end'));
   assert.ok(!/ahmad|openAhmadChat|renderAhmadChatPanel|assistantLog/i.test(block));
-  const calls = []; const { page } = await openApp((b) => (b.action === 'status' ? { json: { ok: true } } : { json: Q1 }), calls);
+  const calls = []; const { page } = await openApp((b) => (b.action === 'checklist' ? { json: { fields: [] } } : { json: Q1 }), calls);
   await page.evaluate(async () => { const h = document.createElement('div'); h.id = 'biz-save-hint'; document.body.appendChild(h); W1_CC.flag = true; await w1CcProbe(); });
   assert.equal(await page.$eval('#w1-cc-open-card', (e) => e.style.display), '');
-  await page.evaluate(() => { W1_CC.maxTurns = 1; });
-  await tap(page, 'Open the campaign chat').catch(async () => { await page.evaluate(() => [...document.querySelectorAll('#w1-cc-open-card button')][0].click()); });
+  await page.evaluate(() => { W1_CC.maxTurns = 1; [...document.querySelectorAll('#w1-cc-open-card button')][0].click(); });
   await page.click('text=New campaign'); await settle(page);
-  await page.evaluate(() => { W1_CC.q = { id: 'g', text: 'Q', kind: 'choice', choices: [{ value: 'a', label: 'A' }], suggested: '' }; w1CcDraw(); });
-  await tap(page, 'A'); await settle(page);
-  assert.match(await area(page), /reached its limit of questions/); assert.equal(calls.filter((c) => c.action === 'chat').length, 1);
+  await tap(page, 'Everyone'); await settle(page);
+  assert.match(await area(page), /reached its limit of questions/); assert.equal(calls.filter((c) => c.action === 'next' || c.action === 'answer').length, 1);
 });
