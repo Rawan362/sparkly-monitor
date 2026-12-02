@@ -44,7 +44,8 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 const day = (n) => new Date(Date.now() - n * 86400000).toISOString();
-const RATE = (over) => ({ ok: true, rate: Object.assign({ orderCurrency: 'IQD', adCurrency: 'USD', value: 1320, updatedAt: day(2) }, over || {}) });
+const RATE = (over) => ({ ok: true, rate: Object.assign({ orderCurrency: 'IQD', adCurrency: 'USD', value: 1320, updatedAt: day(2), ageDays: 2, old: false, note: null }, over || {}) });
+const OLD_NOTE = 'This exchange rate is 8 days old. It is still used. Update it if the rate has changed.';
 const FLOW = (over) => (b) => {
   if (over && over[b.action]) return over[b.action];
   if (b.action === 'rate') return { json: RATE() };
@@ -97,8 +98,8 @@ const acts = (calls, a) => calls.filter((c) => c.action === a);
 test('the parser: thousands and decimal marks, spaces, and everything that is not a plain positive number', () => {
   const s = html.indexOf('function w1RtParse'); const e = html.indexOf('function w1RtFmt');
   const parse = new Function(html.slice(s, e) + '; return w1RtParse;')();
-  const cases = [['1320', 1320], ['1,320', 1320], ['1 320', 1320], ['1.320', 1320], ['1,320.5', 1320.5], ['1.320,5', 1320.5], ['1320.5', 1320.5], ['1320,5', 1320.5], ['0.0007', 0.0007], ['1,320,000', 1320000],
-    ['0', null], ['', null], ['abc', null], ['-5', null], ['12a', null], ['1e5', null], ['  ', null], ['9999999999', null], ['1.2.3', null]];
+  const cases = [['1320', 1320], ['1,320', 1320], ['1 320', 1320], ['1.320', 1320], ['1,320.5', 1320.5], ['1.320,5', 1320.5], ['1320.5', 1320.5], ['1320,5', 1320.5], ['0.0007', 0.0007], ['1,320,000', null],
+    ['0.0001', 0.0001], ['1,000,000', 1000000], ['1000001', null], ['0.00009', null], ['0', null], ['', null], ['abc', null], ['-5', null], ['12a', null], ['1e5', null], ['  ', null], ['9999999999', null], ['1.2.3', null]];
   for (const [i, o] of cases) assert.equal(parse(i), o, JSON.stringify(i));
 });
 
@@ -129,16 +130,23 @@ test('no rate set: the clear warning (an alert), no last-updated date, and the b
   }
 });
 
-test('a rate older than 7 days: the milder warning (a note), not the clear one; exactly 7 days is not old', { skip }, async () => {
-  let { page } = await openApp(FLOW({ rate: { json: RATE({ updatedAt: day(8) }) } }), []);
+test('a rate older than 7 days: the milder warning (a note) shows the door\'s own note; not the clear one; the door\'s old flag decides, and the date is the fallback when it is missing', { skip }, async () => {
+  let { page } = await openApp(FLOW({ rate: { json: RATE({ updatedAt: day(8), ageDays: 8, old: true, note: OLD_NOTE }) } }), []);
   await load(page);
-  assert.match(await page.$eval('#w1-rt-warn-old', (e) => e.textContent), /more than 7 days old/);
+  assert.equal(await page.$eval('#w1-rt-warn-old', (e) => e.textContent), OLD_NOTE);
   assert.equal(await page.$eval('#w1-rt-warn-old', (e) => e.getAttribute('role')), 'note');
   assert.equal(await has(page, 'w1-rt-warn-none'), false);
-  ({ page } = await openApp(FLOW({ rate: { json: RATE({ updatedAt: day(7) }) } }), []));
+  assert.match(await page.$eval('#w1-rt-updated', (e) => e.textContent), /\(8 days ago\)/);
+  ({ page } = await openApp(FLOW({ rate: { json: RATE({ updatedAt: day(8), ageDays: 8, old: true, note: null }) } }), []));
+  await load(page);
+  assert.match(await page.$eval('#w1-rt-warn-old', (e) => e.textContent), /more than 7 days old/);
+  ({ page } = await openApp(FLOW({ rate: { json: RATE({ updatedAt: day(7), ageDays: 7, old: false }) } }), []));
   await load(page);
   assert.equal(await has(page, 'w1-rt-warn-old'), false);
-  ({ page } = await openApp(FLOW({ rate: { json: RATE({ updatedAt: 'not a date' }) } }), []));
+  ({ page } = await openApp(FLOW({ rate: { json: { ok: true, rate: { orderCurrency: 'IQD', adCurrency: 'USD', value: 1320, updatedAt: day(9) } } } }), []));
+  await load(page);
+  assert.match(await page.$eval('#w1-rt-warn-old', (e) => e.textContent), /more than 7 days old/);
+  ({ page } = await openApp(FLOW({ rate: { json: RATE({ updatedAt: 'not a date', ageDays: null, old: false }) } }), []));
   await load(page);
   assert.equal(await has(page, 'w1-rt-warn-old'), false);
   assert.equal(await page.$eval('#w1-rt-updated', (e) => e.textContent), 'Last updated: Never set');
@@ -161,9 +169,9 @@ test('saving a number that is not a rate sends nothing; a refused save, 429 and 
   let calls = [];
   let t = await openApp(FLOW(), calls);
   await load(t.page);
-  for (const bad of ['', '0', 'abc', '-3']) { await typeRate(t.page, bad); await save(t.page); assert.match(await t.page.$eval('#w1-rt-msg', (e) => e.textContent), /above zero/); }
+  for (const bad of ['', '0', 'abc', '-3']) { await typeRate(t.page, bad); await save(t.page); assert.match(await t.page.$eval('#w1-rt-msg', (e) => e.textContent), /between 0.0001 and 1,000,000/); }
   assert.equal(acts(calls, 'set_rate').length, 0);
-  for (const [a, re] of [[{ json: { ok: false, code: 'badValue', message: 'door words' } }, /not valid/], [{ status: 429 }, /Too many tries/], [{ abort: true }, /Nothing was resent/], [{ json: { ok: false, code: 'readOnly' } }, /Manage connection/], [{ json: { ok: true } }, /Something went wrong/]]) {
+  for (const [a, re] of [[{ json: { ok: false, code: 'badValue', message: 'door words' } }, /not valid/], [{ status: 429 }, /Too many tries/], [{ abort: true }, /Nothing was resent/], [{ json: { ok: false, code: 'readOnly' } }, /Manage connection/], [{ json: { ok: false, code: 'badRate', message: 'door words' } }, /between 0.0001 and 1,000,000/], [{ json: { ok: false, code: 'noOrderCurrency' } }, /currency of your orders/], [{ json: { ok: false, code: 'noAdCurrency' } }, /your ad account currency yet/], [{ json: { ok: false, code: 'sameCurrency' } }, /same currency/], [{ json: { ok: false, code: 'adCurrencyNotListed' } }, /not on Meta's list of supported ad currencies/], [{ json: { ok: true } }, /Something went wrong/]]) {
     calls = [];
     t = await openApp(FLOW({ set_rate: a }), calls);
     await load(t.page); await typeRate(t.page, '1300'); await save(t.page);
@@ -173,16 +181,25 @@ test('saving a number that is not a rate sends nothing; a refused save, 429 and 
   }
 });
 
-test('the same currency needs no rate (no warning, no box); a currency that is not known yet says so', { skip }, async () => {
-  let { page } = await openApp(FLOW({ rate: { json: RATE({ orderCurrency: 'USD', adCurrency: 'USD', value: null, updatedAt: null }) } }), []);
+test('the door says rate null (none set): the clear warning, a box with a plain label and the note that the currencies are worked out on saving; the same currency needs no rate', { skip }, async () => {
+  const calls = [];
+  let { page } = await openApp(FLOW({ rate: { json: { ok: true, rate: null } }, set_rate: { json: RATE({ value: 1320, updatedAt: new Date().toISOString(), ageDays: 0 }) } }), calls);
+  await load(page);
+  assert.equal(await visible(page), true);
+  assert.equal(await page.$eval('#w1-rt-warn-none', (e) => e.getAttribute('role')), 'alert');
+  assert.match(await text(page), /1 unit of your ad account currency = /); assert.match(await text(page), /units of your order currency/);
+  assert.match(await text(page), /worked out by Sparkly when you save your rate/);
+  assert.equal(await page.$eval('#w1-rt-order', (e) => e.textContent), 'worked out when you save');
+  await typeRate(page, '1,320'); await save(page);
+  await page.waitForFunction(() => /Rate saved/.test(document.getElementById('w1-rt-msg').textContent));
+  assert.deepEqual(acts(calls, 'set_rate'), [{ token: 'login-jwt', action: 'set_rate', value: 1320 }]);
+  assert.equal(await page.$eval('#w1-rt-order', (e) => e.textContent), 'IQD');
+  assert.match(await text(page), /1 USD = /);
+  assert.equal(await has(page, 'w1-rt-warn-none'), false);
+  ({ page } = await openApp(FLOW({ rate: { json: RATE({ orderCurrency: 'USD', adCurrency: 'USD', value: null, updatedAt: null, ageDays: null }) } }), []));
   await load(page);
   assert.match(await text(page), /use the same currency, so no rate is needed/);
   assert.equal(await has(page, 'w1-rt-warn-none'), false); assert.equal(await has(page, 'w1-rt-input'), false);
-  ({ page } = await openApp(FLOW({ rate: { json: RATE({ adCurrency: null, value: null, updatedAt: null }) } }), []));
-  await load(page);
-  assert.match(await text(page), /cannot see both currencies yet/);
-  assert.equal(await page.$eval('#w1-rt-ad', (e) => e.textContent), 'not known yet');
-  assert.equal(await has(page, 'w1-rt-input'), false);
 });
 
 test('door off (503, 404, 502, not_available, not_ready, refused connection), no login, an odd answer: hidden, one call, no retry; no seller id in any body', { skip }, async () => {
