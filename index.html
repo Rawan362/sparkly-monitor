@@ -4208,6 +4208,20 @@
   #bk-confirm .bk-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
   #bk-confirm-go { background: var(--accent); color: #fff; border-color: var(--accent); }
 /* w1-import-barcode:css:end */
+/* w1-send-offer-screen:css:start */
+  #so-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  #so-header-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #so-header-row button { border: none; background: none; color: var(--text); cursor: pointer; display: flex; padding: 4px; }
+  #so-title { font-size: 16px; font-weight: 700; }
+  #so-content { flex: 1; overflow-y: auto; padding: 14px; }
+  .so-days { width: 80px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13px; }
+  #so-content select, #so-content textarea { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13px; }
+  #so-confirm { position: absolute; inset: 0; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 5; }
+  #so-confirm .bk-box { background: var(--panel); border-radius: 14px; padding: 20px; max-width: 420px; width: 100%; }
+  #so-confirm-summary { font-size: 16px; line-height: 1.4; margin-bottom: 10px; }
+  #so-confirm .bk-buttons { display: flex; gap: 10px; margin-top: 12px; }
+  #so-confirm .bk-buttons button { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 14px; cursor: pointer; }
+/* w1-send-offer-screen:css:end */
 </style>
 </head>
 <body>
@@ -4736,6 +4750,25 @@
       </div>
     </div>
     <!-- w1-import-barcode:html:end -->
+    <!-- w1-send-offer-screen:html:start -->
+    <div id="so-tab-content" style="display:none;">
+      <div id="so-header-row">
+        <button type="button" onclick="closeSendOffer()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <span id="so-title">Send an offer</span>
+        <span style="width:32px;"></span>
+      </div>
+      <div id="so-content"></div>
+      <div id="so-confirm" role="dialog" aria-modal="true">
+        <div class="bk-box">
+          <div id="so-confirm-summary"></div>
+          <div class="bk-buttons">
+            <button type="button" id="so-confirm-cancel" onclick="w1SoCancelConfirm()">Cancel</button>
+            <button type="button" id="so-confirm-go" onclick="w1SoPressConfirm()">Confirm</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- w1-send-offer-screen:html:end -->
     <div id="debts-tab-content" style="display:none;">
       <div id="debts-list-view">
         <div id="debts-header-row">
@@ -5036,6 +5069,12 @@
         <span id="bk-menu-label">Import and barcodes</span>
       </div>
       <!-- w1-import-barcode:row:end -->
+      <!-- w1-send-offer-screen:row:start -->
+      <div class="settings-row" id="so-menu-row" style="display:none;" onclick="openSendOffer()">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>
+        <span id="so-menu-label">Send an offer</span>
+      </div>
+      <!-- w1-send-offer-screen:row:end -->
       <div class="settings-row" onclick="openDebtsPanel()">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
         <span id="settings-label-debts-row">Customer Debts</span>
@@ -23305,5 +23344,240 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-send-offer-screen:js:start -->
+<script>
+// Send an offer screen (build chat W1). Inert: W1_SO.flag is false, so the menu row stays hidden and nothing is called.
+// Door: POST /webhook/seller-send-offer { token, action, ... }, actions preview (sends nothing), send (needs the digest of the preview), status, stop.
+// The seller comes only from the login. The exact customer count from the preview is shown in the confirm box before anything is sent. "send" is sent once and
+// never resent. A picture, video or document is uploaded first through the Seller Files door (window.w1FdUpload, when that switch exists) and only its public address
+// is sent. No customer names or numbers come back or are shown: counts only. All door names are in W1_SO_DOOR, all words in W1_SO_TEXT.
+const W1_SO_URL = 'https://sparklly.site/webhook/seller-send-offer';
+const W1_SO_DOOR = {
+  actions: { preview: 'preview', send: 'send', status: 'status', stop: 'stop' },
+  groups: ['all', 'wholesale', 'retail', 'recent'], textMax: 1000, daysMin: 1, daysMax: 365, daysDefault: 30,
+  uploadKind: 'inboxAnswer', mediaKinds: { image: 'image', video: 'video', document: 'document' }, mediaMaxMB: 30,
+  pollMs: 3000, pollMax: 400, doorMessageCodes: ['bad_audience', 'bad_text', 'bad_media', 'too_many_customers', 'nobody', 'too_big', 'cap_reached', 'batch_running', 'no_number', 'rate_limited']
+};
+const W1_SO_TEXT = {
+  menu: 'Send an offer', title: 'Send an offer to your customers', audience: 'Who gets it', days: 'Days (customers who ordered in the last days)',
+  groups: { all: 'All customers', wholesale: 'Wholesale customers', retail: 'Retail customers', recent: 'Recent customers' },
+  text: 'Your message', chars: ' characters left', media: 'Picture, video or document (optional)', mediaGone: 'Remove the file', mediaNote: 'The message text is sent as its caption.',
+  mediaOff: 'Sending a file is not available yet. You can send the text only.', mediaTooBig: 'That file is too big.', uploading: 'Uploading the file...',
+  preview: 'Check who will get it', previewing: 'Checking...', send: 'Send', sending: 'Sending...', stop: 'Stop sending', cancel: 'Cancel',
+  confirm1: 'Send this message to ', confirm2: ' customers? What is sent cannot be taken back.', confirmStop: 'Stop sending? Messages that already went out cannot be taken back.',
+  customers: 'Customers who will get it: ', excluded: 'Not included: blocked ', excludedDeclined: ', declined ', excludedInvalid: ', no valid number ', left: 'Left to send today: ', cap: 'Daily limit: ',
+  cannotSend: 'This cannot be sent now.', changed: 'Something changed since the check. Check the new number and confirm again.', newCount: 'New number of customers: ',
+  running: 'Sending...', done: 'Done.', stopped: 'Stopped.', autoStopped: 'Stopped automatically.', sent: 'Sent', failedCount: 'Failed', skipped: 'Skipped', windowClosed: 'Could not get a plain message (their 24 hour window is closed)', total: 'Total',
+  badText: 'Type a message first (up to 1000 characters).', badDays: 'Days must be a whole number from 1 to 365.',
+  relogin: 'Please sign out and sign in again, then try once more.', notAvailable: 'This screen is not available yet. Please try again later.',
+  noConnection: 'Could not reach the server. Check your internet connection and try again.', failed: 'Something went wrong. Nothing more was sent. Check the numbers before you try again.',
+  unconfirmed: 'We did not get an answer in time. Do not send again: look at the status first.', wait: 'Too many tries. Please try again in a moment.', needsConfirm: 'Check who will get it first.'
+};
+const W1_SO = { flag: false, busy: false, pausedUntil: 0, preview: null, media: null, batchId: '', locked: false, polls: 0, timer: null, pending: null };
+
+async function w1SoPost(action, extra) {
+  if (Date.now() < W1_SO.pausedUntil) return { ok: false, error: 'rate_limited', message: W1_SO_TEXT.wait };
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, error: 'relogin' };
+  try {
+    const r = await fetch(W1_SO_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) { W1_SO.pausedUntil = Date.now() + 30000; return { ok: false, error: 'rate_limited', message: W1_SO_TEXT.wait }; }
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, error: 'not_available' };
+    const j = await r.json();
+    return j && typeof j === 'object' ? j : { ok: false, error: 'failed' };
+  } catch (e) { return { ok: false, error: 'network' }; }
+}
+function w1SoErr(r) {
+  const code = r && (r.error || r.code);
+  if (code === 'relogin' || code === 'not_logged_in' || code === 'no_seller') return W1_SO_TEXT.relogin;
+  if (code === 'not_available' || code === 'not_ready') return W1_SO_TEXT.notAvailable;
+  if (code === 'network') return W1_SO_TEXT.noConnection;
+  if (code === 'needs_confirm') return W1_SO_TEXT.needsConfirm;
+  if (W1_SO_DOOR.doorMessageCodes.indexOf(code) >= 0 && r && typeof r.message === 'string' && r.message) return r.message;
+  return W1_SO_TEXT.failed;
+}
+function w1SoMsg(text, isError) { const e = document.getElementById('so-msg'); if (e) { e.textContent = text; e.className = 'bk-msg' + (isError ? ' error' : ''); } }
+function w1SoVal(id) { const e = document.getElementById(id); return e ? e.value : ''; }
+
+function w1SoRequest() {
+  const text = w1SoVal('so-text').trim();
+  if (!text || text.length > W1_SO_DOOR.textMax) { w1SoMsg(W1_SO_TEXT.badText, true); return null; }
+  const group = w1SoVal('so-group');
+  if (W1_SO_DOOR.groups.indexOf(group) < 0) return null;
+  const audience = { group: group };
+  if (group === 'recent') {
+    const d = Number(w1SoVal('so-days'));
+    if (!isFinite(d) || Math.floor(d) !== d || d < W1_SO_DOOR.daysMin || d > W1_SO_DOOR.daysMax) { w1SoMsg(W1_SO_TEXT.badDays, true); return null; }
+    audience.days = d;
+  }
+  const req = { audience: audience, text: text };
+  if (W1_SO.media) req.media = W1_SO.media;
+  return req;
+}
+
+async function w1SoPreview() {
+  if (W1_SO.busy || W1_SO.locked) return;
+  const req = w1SoRequest(); if (!req) return;
+  W1_SO.busy = true; w1SoMsg(W1_SO_TEXT.previewing, false);
+  try {
+    const r = await w1SoPost(W1_SO_DOOR.actions.preview, req);
+    if (r.ok !== true) { W1_SO.preview = null; w1SoMsg(w1SoErr(r), true); w1SoDrawPreview(); return; }
+    W1_SO.preview = { request: req, count: Number(r.count) || 0, excluded: r.excluded || {}, dailyCap: r.dailyCap, remainingToday: r.remainingToday, canSend: r.canSend === true, digest: String(r.digest || '') };
+    w1SoMsg('', false); w1SoDrawPreview();
+  } finally { W1_SO.busy = false; }
+}
+function w1SoDrawPreview() {
+  const box = document.getElementById('so-preview'); if (!box) return;
+  box.textContent = '';
+  const p = W1_SO.preview; if (!p) return;
+  box.appendChild(bkEl('div', 'bk-row', W1_SO_TEXT.customers + bkNum(p.count)));
+  const x = p.excluded || {};
+  box.appendChild(bkEl('div', 'bk-small', W1_SO_TEXT.excluded + bkNum(x.blocked || 0) + W1_SO_TEXT.excludedDeclined + bkNum(x.declined || 0) + W1_SO_TEXT.excludedInvalid + bkNum(x.invalid || 0)));
+  if (p.remainingToday !== undefined) box.appendChild(bkEl('div', 'bk-small', W1_SO_TEXT.left + bkNum(p.remainingToday) + (p.dailyCap !== undefined ? '. ' + W1_SO_TEXT.cap + bkNum(p.dailyCap) : '')));
+  if (!p.canSend || p.count < 1) { box.appendChild(bkEl('div', 'bk-msg error', W1_SO_TEXT.cannotSend)); return; }
+  const row = bkEl('div', 'bk-row'); row.appendChild(bkBtn(W1_SO_TEXT.send, function() { w1SoAskSend(); }, 'so-send')); box.appendChild(row);
+}
+function w1SoOpenConfirm(pending, text) {
+  W1_SO.pending = pending;
+  const s = document.getElementById('so-confirm-summary'); if (s) s.textContent = text;
+  const p = document.getElementById('so-confirm'); if (p) p.style.display = 'flex';
+}
+function w1SoCloseConfirm() { W1_SO.pending = null; const p = document.getElementById('so-confirm'); if (p) p.style.display = 'none'; }
+window.w1SoCancelConfirm = function() { w1SoCloseConfirm(); };
+function w1SoAskSend() {
+  const p = W1_SO.preview; if (!p || W1_SO.locked || W1_SO.busy || !p.canSend) return;
+  w1SoOpenConfirm({ kind: 'send' }, W1_SO_TEXT.confirm1 + bkNum(p.count) + W1_SO_TEXT.confirm2);
+}
+function w1SoAskStop() { if (!W1_SO.batchId) return; w1SoOpenConfirm({ kind: 'stop' }, W1_SO_TEXT.confirmStop); }
+
+window.w1SoPressConfirm = async function() {
+  const p = W1_SO.pending; if (!p || W1_SO.busy) return;
+  W1_SO.busy = true;
+  const go = document.getElementById('so-confirm-go'); if (go) go.disabled = true;
+  try {
+    if (p.kind === 'stop') {
+      const r = await w1SoPost(W1_SO_DOOR.actions.stop, { batchId: W1_SO.batchId });
+      w1SoCloseConfirm();
+      if (r.ok === true) w1SoShowStatus(r); else w1SoMsg(w1SoErr(r), true);
+      return;
+    }
+    const pv = W1_SO.preview; if (!pv) { w1SoCloseConfirm(); return; }
+    // Sent once. Any answer other than a plain refusal locks the screen until the status is known.
+    W1_SO.locked = true;
+    const r = await w1SoPost(W1_SO_DOOR.actions.send, Object.assign({}, pv.request, { digest: pv.digest }));
+    w1SoCloseConfirm();
+    if (r.ok === true && r.batchId) { W1_SO.batchId = String(r.batchId); W1_SO.preview = null; w1SoDrawPreview(); w1SoMsg(W1_SO_TEXT.running, false); w1SoPoll(); return; }
+    if ((r.error || r.code) === 'changed') {
+      W1_SO.locked = false;
+      W1_SO.preview = { request: pv.request, count: Number(r.count) || 0, excluded: r.excluded || pv.excluded, dailyCap: r.dailyCap !== undefined ? r.dailyCap : pv.dailyCap, remainingToday: r.remainingToday !== undefined ? r.remainingToday : pv.remainingToday, canSend: r.canSend !== false, digest: String(r.digest || '') };
+      w1SoMsg(W1_SO_TEXT.changed + ' ' + W1_SO_TEXT.newCount + bkNum(W1_SO.preview.count), false); w1SoDrawPreview(); return;
+    }
+    const code = r.error || r.code;
+    // A plain refusal wrote and sent nothing; anything unclear (lost connection, odd answer) stays locked.
+    if (W1_SO_DOOR.doorMessageCodes.indexOf(code) >= 0 || code === 'needs_confirm' || code === 'relogin' || code === 'not_logged_in' || code === 'no_seller' || code === 'not_available' || code === 'not_ready') W1_SO.locked = false;
+    w1SoMsg(W1_SO.locked ? W1_SO_TEXT.unconfirmed : w1SoErr(r), true);
+  } finally { W1_SO.busy = false; if (go) go.disabled = false; }
+};
+
+function w1SoShowStatus(r) {
+  const box = document.getElementById('so-status'); if (!box) return;
+  box.textContent = '';
+  const st = String(r.state || '');
+  const word = st === 'running' ? W1_SO_TEXT.running : st === 'done' ? W1_SO_TEXT.done : st === 'stopped' ? W1_SO_TEXT.stopped : st === 'auto_stopped' ? W1_SO_TEXT.autoStopped : '';
+  if (word) box.appendChild(bkEl('div', 'bk-row', word));
+  [['total', r.total], ['sent', r.sent], ['failedCount', r.failed], ['skipped', r.skipped], ['windowClosed', r.windowClosed]].forEach(function(x) {
+    if (x[1] !== undefined && x[1] !== null) box.appendChild(bkEl('div', 'bk-small', W1_SO_TEXT[x[0]] + ': ' + bkNum(x[1])));
+  });
+  if (st === 'running') { const row = bkEl('div', 'bk-row'); row.appendChild(bkBtn(W1_SO_TEXT.stop, function() { w1SoAskStop(); }, 'so-stop')); box.appendChild(row); }
+  else { W1_SO.locked = false; W1_SO.batchId = ''; }
+}
+async function w1SoPoll() {
+  if (W1_SO.timer) clearTimeout(W1_SO.timer);
+  if (!W1_SO.batchId) return;
+  const r = await w1SoPost(W1_SO_DOOR.actions.status, { batchId: W1_SO.batchId });
+  if (!document.getElementById('so-status')) return;
+  if (r.ok === true) {
+    w1SoShowStatus(r);
+    if (r.state === 'running' && ++W1_SO.polls < W1_SO_DOOR.pollMax) W1_SO.timer = setTimeout(w1SoPoll, W1_SO_DOOR.pollMs);
+    return;
+  }
+  w1SoMsg(w1SoErr(r), true);
+  if (++W1_SO.polls < W1_SO_DOOR.pollMax && (r.error === 'network' || r.error === 'rate_limited')) W1_SO.timer = setTimeout(w1SoPoll, W1_SO_DOOR.pollMs * 2);
+}
+
+async function w1SoPickFile(f) {
+  if (!f) return;
+  if (typeof window.w1FdUpload !== 'function') { w1SoMsg(W1_SO_TEXT.mediaOff, true); return; }
+  if (f.size > W1_SO_DOOR.mediaMaxMB * 1024 * 1024) { w1SoMsg(W1_SO_TEXT.mediaTooBig, true); return; }
+  const mime = String(f.type || '');
+  const kind = /^image\//.test(mime) ? W1_SO_DOOR.mediaKinds.image : /^video\//.test(mime) ? W1_SO_DOOR.mediaKinds.video : W1_SO_DOOR.mediaKinds.document;
+  w1SoMsg(W1_SO_TEXT.uploading, false);
+  try {
+    const url = await window.w1FdUpload(W1_SO_DOOR.uploadKind, f, mime, f.name);
+    if (typeof url !== 'string' || !url) { w1SoMsg(W1_SO_TEXT.failed, true); return; }
+    W1_SO.media = { url: url, kind: kind, fileName: String(f.name || '').slice(0, 120) };
+    W1_SO.preview = null; w1SoDrawPreview(); w1SoMsg('', false);
+    const g = document.getElementById('so-media-name'); if (g) g.textContent = W1_SO.media.fileName;
+  } catch (e) { w1SoMsg(e && e.w1Door ? e.message : W1_SO_TEXT.failed, true); }
+}
+
+function w1SoRender() {
+  const box = document.getElementById('so-content'); if (!box) return;
+  box.textContent = '';
+  W1_SO.preview = null; W1_SO.media = null; W1_SO.locked = false; W1_SO.batchId = ''; W1_SO.polls = 0;
+  box.appendChild(bkEl('div', 'bk-title', W1_SO_TEXT.title));
+  const c = bkEl('div', 'bk-card');
+  const r1 = bkEl('div', 'bk-row');
+  const sel = document.createElement('select'); sel.id = 'so-group';
+  W1_SO_DOOR.groups.forEach(function(g) { const o = document.createElement('option'); o.value = g; o.textContent = W1_SO_TEXT.groups[g]; sel.appendChild(o); });
+  sel.addEventListener('change', function() { const d = document.getElementById('so-days-wrap'); if (d) d.style.display = sel.value === 'recent' ? '' : 'none'; W1_SO.preview = null; w1SoDrawPreview(); });
+  r1.appendChild(sel);
+  const dw = bkEl('label', 'bk-small', W1_SO_TEXT.days + ' '); dw.id = 'so-days-wrap'; dw.style.display = 'none';
+  const di = document.createElement('input'); di.type = 'number'; di.id = 'so-days'; di.min = '1'; di.max = '365'; di.step = '1'; di.value = String(W1_SO_DOOR.daysDefault); di.className = 'so-days'; dw.appendChild(di);
+  r1.appendChild(dw); c.appendChild(r1);
+  c.appendChild(bkEl('div', 'bk-small', W1_SO_TEXT.text));
+  const ta = document.createElement('textarea'); ta.id = 'so-text'; ta.rows = 5; ta.maxLength = W1_SO_DOOR.textMax; ta.style.cssText = 'width:100%;box-sizing:border-box;';
+  const left = bkEl('div', 'bk-small', String(W1_SO_DOOR.textMax) + W1_SO_TEXT.chars); left.id = 'so-left';
+  ta.addEventListener('input', function() { left.textContent = String(W1_SO_DOOR.textMax - ta.value.length) + W1_SO_TEXT.chars; W1_SO.preview = null; w1SoDrawPreview(); });
+  c.appendChild(ta); c.appendChild(left);
+  c.appendChild(bkEl('div', 'bk-small', W1_SO_TEXT.media));
+  const fr = bkEl('div', 'bk-row');
+  const fi = document.createElement('input'); fi.type = 'file'; fi.id = 'so-file'; fi.accept = 'image/*,video/mp4,application/pdf';
+  fi.addEventListener('change', function() { const f = fi.files && fi.files[0]; fi.value = ''; w1SoPickFile(f); });
+  fr.appendChild(fi);
+  const nm = bkEl('span', 'bk-small', ''); nm.id = 'so-media-name'; fr.appendChild(nm);
+  fr.appendChild(bkBtn(W1_SO_TEXT.mediaGone, function() { W1_SO.media = null; nm.textContent = ''; W1_SO.preview = null; w1SoDrawPreview(); }, 'so-media-clear'));
+  c.appendChild(fr);
+  c.appendChild(bkEl('div', 'bk-small', W1_SO_TEXT.mediaNote));
+  const msg = bkEl('div', 'bk-msg'); msg.id = 'so-msg'; c.appendChild(msg);
+  const br = bkEl('div', 'bk-row'); br.appendChild(bkBtn(W1_SO_TEXT.preview, function() { w1SoPreview(); }, 'so-preview-btn')); c.appendChild(br);
+  const pv = bkEl('div'); pv.id = 'so-preview'; c.appendChild(pv);
+  const stt = bkEl('div'); stt.id = 'so-status'; c.appendChild(stt);
+  box.appendChild(c);
+}
+window.openSendOffer = function() {
+  if (!W1_SO.flag) return;
+  document.getElementById('settings-tab-content').style.display = 'none';
+  const panel = document.getElementById('so-tab-content');
+  panel.style.display = 'flex';
+  panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
+  w1SoCloseConfirm(); w1SoRender();
+};
+window.closeSendOffer = function() {
+  if (W1_SO.timer) clearTimeout(W1_SO.timer);
+  w1SoCloseConfirm();
+  document.getElementById('so-tab-content').style.display = 'none';
+  document.getElementById('settings-tab-content').style.display = 'block';
+};
+// The row is hidden while the flag is off. With the flag on it appears only after the door answers (door gating).
+(function() {
+  const row = document.getElementById('so-menu-row');
+  if (!row) return;
+  if (!W1_SO.flag) { row.style.display = 'none'; return; }
+  w1GateRegister('so-menu-row', W1_SO_URL, 'availability');
+})();
+</script>
+<!-- w1-send-offer-screen:js:end -->
 </body>
 </html>
