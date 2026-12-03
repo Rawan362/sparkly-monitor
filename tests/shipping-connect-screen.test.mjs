@@ -506,6 +506,7 @@ test('chat: a text file is the first turn as a file document with its text; a PD
   await page.waitForFunction(() => document.querySelectorAll('#w1-sc-chatlog div').length > 3);
   const second = chatCalls(calls)[1];
   assert.deepEqual(second.document, { kind: 'file', name: 'api.pdf', mime: 'application/pdf' });
+  await page.waitForFunction(() => !W1_SC.busy);
   await page.evaluate(() => { w1ScStep('saveDraft', { connectionId: 'cc', config: {} }, w1ScAfterDraft); });
   await page.waitForFunction(() => /Saved for your country, without any login/.test(document.getElementById('w1-sc-msg').textContent));
 });
