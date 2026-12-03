@@ -130,7 +130,8 @@ test('nothing is shown before the first read; the list shows each connection in 
   const { page, errors } = await openApp(FLOW(), calls);
   assert.equal(await visible(page), false);
   await load(page);
-  assert.deepEqual(calls, [{ token: 'login-jwt', action: 'list' }]);
+  assert.deepEqual(calls.map((c) => c.action), ['list', 'carriers']);
+  assert.ok(calls.every((c) => c.token === 'login-jwt' && !('country' in c)));
   const t = await text(page);
   assert.match(t, /Carrier A\s*\|\s*API/); assert.match(t, /Connected/); assert.match(t, /Carrier B\s*\|\s*MCP link/); assert.match(t, /Not finished/);
   assert.deepEqual(errors, []);
@@ -437,52 +438,74 @@ test('chat: 429, a refusal and a lost connection are shown in plain words and th
   }
 });
 
-// ---- the catalog: only the shipping companies of the seller's country, and "My carrier isn't here" ----
+// ---- the catalog: only the shipping companies of the seller's country (the door reads the country itself), and "My carrier isn't here" ----
 const CARRIERS = { ok: true, country: 'IQ', carriers: [{ id: 'c-fast', name: 'Fast <b>Ship</b>', route: 'api' }, { id: 'c-mcp', name: 'Mcp Express', route: 'mcp' }] };
-const withCatalog = (extra) => (b) => (b.action === 'carriers' ? { json: CARRIERS } : FLOW(extra)(b));
+const USE = { ok: true, shared: true, carrier: { id: 'c-mcp', name: 'Mcp Express', status: 'approved' }, version: 1, state: 'needs_info', hostReview: HR, missing: ['apiKey'] };
+const withCatalog = (extra) => (b) => (b.action === 'carriers' ? { json: CARRIERS } : b.action === 'useCarrier' ? { json: USE } : FLOW(extra)(b));
 
-test('catalog: the seller\'s country is read from the location door, the catalog is asked for that country, only those companies are shown (as plain text) and the new-connection form waits behind "My carrier isn\'t here"', { skip }, async () => {
+test('catalog: carriers is asked with no country (the door reads it), only those companies are shown as plain text, and the new-connection form waits behind "My carrier isn\'t here"', { skip }, async () => {
   const calls = [];
-  locAnswer = { json: { ok: true, location: { address: 'x', city: 'y', country: 'IQ' } } };
-  try {
-    const { page, errors } = await openApp(withCatalog(), calls);
-    await load(page);
-    assert.deepEqual(calls.filter((c) => c.action === 'carriers'), [{ token: 'login-jwt', action: 'carriers', country: 'IQ' }]);
-    assert.deepEqual(locCalls.pop(), { token: 'login-jwt', action: 'get' });
-    const t = await text(page);
-    assert.match(t, /Shipping companies in IQ/); assert.match(t, /Fast <b>Ship<\/b>/); assert.match(t, /Mcp Express/);
-    assert.equal(await page.$$eval('#w1-sc-card b', (l) => l.length), 0);
-    assert.equal(await page.$$eval('#w1-sc-label', (l) => l.length), 0, 'no form yet');
-    await tap(page, '#w1-sc-nothere');
-    await page.waitForSelector('#w1-sc-label');
-    assert.match(await text(page), /link to its instructions, or by chatting with us/);
-    await fill(page, 'w1-sc-label', 'Other carrier'); await tap(page, '[data-w1-sc="Start"]');
-    await page.waitForSelector('#w1-sc-chat-input');
-    assert.deepEqual(acts(calls, 'start'), [{ token: 'login-jwt', action: 'start', label: 'Other carrier', route: 'api' }]);
-    assert.deepEqual(errors, []);
-  } finally { locAnswer = null; }
+  const { page, errors } = await openApp(withCatalog(), calls);
+  await load(page);
+  assert.deepEqual(calls.filter((c) => c.action === 'carriers'), [{ token: 'login-jwt', action: 'carriers' }]);
+  const t = await text(page);
+  assert.match(t, /Shipping companies in IQ/); assert.match(t, /Fast <b>Ship<\/b>/); assert.match(t, /Mcp Express/);
+  assert.equal(await page.$$eval('#w1-sc-card b', (l) => l.length), 0);
+  assert.equal(await page.$$eval('#w1-sc-label', (l) => l.length), 0, 'no form yet');
+  await tap(page, '#w1-sc-nothere');
+  await page.waitForSelector('#w1-sc-label');
+  assert.match(await text(page), /link to its instructions, or by chatting with us/);
+  await fill(page, 'w1-sc-label', 'Other carrier'); await tap(page, '[data-w1-sc="Start"]');
+  await page.waitForSelector('#w1-sc-chat-input');
+  assert.deepEqual(acts(calls, 'start'), [{ token: 'login-jwt', action: 'start', label: 'Other carrier', route: 'api' }]);
+  assert.deepEqual(errors, []);
 });
 
-test('catalog: choosing a company starts that connection once with its catalog id and goes on to the usual steps', { skip }, async () => {
+test('catalog: choosing a company starts the connection once, then useCarrier once with the carrier id (no AI), and shows the addresses as the carrier\'s own', { skip }, async () => {
   const calls = [];
-  locAnswer = { json: { ok: true, location: { country: 'IQ' } } };
-  try {
-    const { page } = await openApp(withCatalog(), calls);
-    await load(page);
-    await page.evaluate(() => { const b = [...document.querySelectorAll('[data-w1-sc]')].find((x) => x.textContent === 'Mcp Express'); b.click(); b.click(); });
-    await page.waitForSelector('#w1-sc-chat-input');
-    assert.deepEqual(acts(calls, 'start'), [{ token: 'login-jwt', action: 'start', label: 'Mcp Express', route: 'mcp', catalogId: 'c-mcp' }]);
-  } finally { locAnswer = null; }
+  const { page } = await openApp(withCatalog(), calls);
+  await load(page);
+  await page.evaluate(() => { const b = [...document.querySelectorAll('[data-w1-sc]')].find((x) => x.textContent === 'Mcp Express'); b.click(); b.click(); });
+  await page.waitForFunction(() => /address of the shipping company you picked/.test(document.getElementById('w1-sc-card').textContent));
+  assert.deepEqual(acts(calls, 'start'), [{ token: 'login-jwt', action: 'start', label: 'Mcp Express', route: 'mcp' }]);
+  assert.deepEqual(acts(calls, 'useCarrier'), [{ token: 'login-jwt', action: 'useCarrier', connectionId: 'cc', carrierId: 'c-mcp' }]);
+  assert.equal(calls.filter((c) => c.action === 'chat' || c.action === 'draft').length, 0);
+  assert.doesNotMatch(await text(page), /NOT in your instructions|not in your instructions/i);
+  assert.match(await msg(page), /only type your own login/);
 });
 
-test('catalog: no catalog (no country saved, the location door off, the door does not know the action, an empty or odd list) shows the form straight away, as before', { skip }, async () => {
-  for (const [loc, flow] of [[null, withCatalog()], [{ json: { ok: true, location: null } }, withCatalog()], [{ status: 503, json: { code: 'not_ready' } }, withCatalog()], [{ json: { ok: true, location: { country: 'IQ' } } }, FLOW()], [{ json: { ok: true, location: { country: 'IQ' } } }, (b) => (b.action === 'carriers' ? { json: { ok: true, carriers: [] } } : FLOW()(b))], [{ json: { ok: true, location: { country: 'IQ' } } }, (b) => (b.action === 'carriers' ? { json: { ok: true, carriers: [{ name: 5 }, null, { id: 'x' }] } } : FLOW()(b))], [{ json: { ok: true, location: { country: 'iraq' } } }, withCatalog()]]) {
-    locAnswer = loc;
-    try {
-      const { page } = await openApp(flow, []);
-      await load(page);
-      assert.equal(await page.$$eval('#w1-sc-label', (l) => l.length), 1);
-      assert.equal(await page.$$eval('#w1-sc-nothere', (l) => l.length), 0);
-    } finally { locAnswer = null; }
+test('catalog: no catalog (the door does not know the action, an empty or odd list, no country) shows the form straight away; country_missing asks for the country first', { skip }, async () => {
+  for (const flow of [FLOW(), (b) => (b.action === 'carriers' ? { json: { ok: true, country: 'IQ', carriers: [] } } : FLOW()(b)), (b) => (b.action === 'carriers' ? { json: { ok: true, carriers: [{ id: 1 }, null] } } : FLOW()(b)), (b) => (b.action === 'carriers' ? { json: { ok: false, error: 'country_missing' } } : FLOW()(b))]) {
+    const { page } = await openApp(flow, []);
+    await load(page);
+    assert.equal(await page.$$eval('#w1-sc-label', (l) => l.length), 1);
+    assert.equal(await page.$$eval('#w1-sc-nothere', (l) => l.length), 0);
+    await page.close();
   }
+  const { page } = await openApp((b) => (b.action === 'carriers' ? { json: { ok: false, error: 'country_missing' } } : FLOW()(b)), []);
+  await load(page);
+  assert.match(await text(page), /Set your country first/);
+});
+
+test('chat: a text file is the first turn as a file document with its text; a PDF goes without text; the source site and the shared note are shown; keys are never typed here', { skip }, async () => {
+  const calls = [];
+  const chatAns = (b) => (b.action === 'chat' ? { json: { ok: true, step: 'ask', question: 'Which city?', documentText: 'doc', source: { host: 'docs.carrier.test' } } } : null);
+  const { page } = await openApp((b) => chatAns(b) || FLOW({ saveDraft: { json: { ok: true, version: 1, state: 'needs_info', hostReview: HR, missing: ['apiKey'], questions: [], sharedCarrier: 'filed' } } })(b), calls);
+  await load(page);
+  await tap(page, '[data-w1-sc="Carrier B"], #w1-sc-list button').catch(() => {});
+  await page.evaluate(() => { W1_SC.cur = { id: 'cc', label: 'X', route: 'api', state: 'draft', hostsConfirmed: false }; w1ScShow(); });
+  await page.waitForSelector('#w1-sc-chat-file');
+  await page.setInputFiles('#w1-sc-chat-file', { name: 'api.txt', mimeType: 'text/plain', buffer: Buffer.from('how to track') });
+  await page.waitForFunction(() => /Which city/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.match(await text(page), /docs\.carrier\.test/);
+  const first = chatCalls(calls)[0];
+  assert.deepEqual(first.document, { kind: 'file', name: 'api.txt', mime: 'text/plain', text: 'how to track' });
+  assert.equal(chatCalls(calls).length, 1);
+  await page.evaluate(() => { const c = w1ScChatState(); c.documentText = ''; c.turns = []; c.question = ''; });
+  await page.setInputFiles('#w1-sc-chat-file', { name: 'api.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  await page.waitForFunction(() => document.querySelectorAll('#w1-sc-chatlog div').length > 3);
+  const second = chatCalls(calls)[1];
+  assert.deepEqual(second.document, { kind: 'file', name: 'api.pdf', mime: 'application/pdf' });
+  await page.evaluate(() => { w1ScStep('saveDraft', { connectionId: 'cc', config: {} }, w1ScAfterDraft); });
+  await page.waitForFunction(() => /Saved for your country, without any login/.test(document.getElementById('w1-sc-msg').textContent));
 });
