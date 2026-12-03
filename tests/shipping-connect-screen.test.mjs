@@ -195,7 +195,7 @@ test('an unexplained carrier status asks what it means; the answer is sent once 
 
 test('reading the instructions: not available yet; questions; an address the document never mentions needs its own tap before saving', { skip }, async () => {
   let calls = [];
-  let t = await openApp(FLOW({ draft: { json: { ok: false, error: 'drafter_missing', message: 'x' } } }), calls);
+  let t = await openApp(FLOW({ draft: { json: { ok: false, error: 'drafter_missing', message: 'Reading the instructions automatically is not available yet.' } } }), calls);
   await load(t.page);
   await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc', { state: 'attached' });
   await fill(t.page, 'w1-sc-doc', 'doc'); await tap(t.page, '[data-w1-sc="Read the instructions"]');
@@ -312,7 +312,7 @@ test('a refused setup shows the door\'s problem paths as plain text; a refusal, 
     await tap(page, '[data-w1-sc="Use this setup"]');
     await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-msg').textContent), re.source);
     assert.equal(acts(calls, 'saveDraft').length, 1);
-    assert.doesNotMatch(await msg(page), /door words/);
+    if (door.json && door.json.message) assert.match(await msg(page), /door words/); // the door's own words are shown
   }
 });
 
@@ -412,7 +412,7 @@ test('chat: at 20 turns the chat stops and points to the other ways; when the do
   await t.page.waitForFunction(() => /long chat/.test(document.getElementById('w1-sc-chatlog').textContent));
   assert.equal(chatCalls(calls).length, 21);
   assert.equal(chatCalls(calls)[20].turns.length, 20);
-  for (const door of [{ json: { ok: false, error: 'bad_action', message: 'x' } }, { json: { ok: false, error: 'drafter_missing' } }]) {
+  for (const door of [{ json: { ok: false, error: 'bad_action', message: 'The chat helper is not available yet.' } }, { json: { ok: false, error: 'drafter_missing' } }]) {
     calls = [];
     const { page } = await openApp(FLOW({ chat: door }), calls);
     await load(page); await toChat(page);
@@ -509,4 +509,139 @@ test('chat: a text file is the first turn as a file document with its text; a PD
   await page.waitForFunction(() => !W1_SC.busy);
   await page.evaluate(() => { w1ScStep('saveDraft', { connectionId: 'cc', config: {} }, w1ScAfterDraft); });
   await page.waitForFunction(() => /Saved for your country, without any login/.test(document.getElementById('w1-sc-msg').textContent));
+});
+
+// ---- Rawan's first tries (link needed a login, paste was refused): what the paste sends, and every door answer shown in the door's own words ----
+const REFUSE = (error, message, extra) => ({ json: Object.assign({ ok: false, error, message, reason: 'E-' + error.toUpperCase(), next: 'paste_text', retryable: false, keepChat: true }, extra || {}) });
+const noOpening = async (page) => assert.equal((await text(page)).split('Tell us about the shipping company').length - 1, 1, 'the opening message is shown once');
+
+test('chat: sellerLanguage is sent only as the first part of the browser language and only when the door can accept it (never an empty, a long or an odd value)', { skip }, async () => {
+  for (const [lang, want] of [['en-US', 'en'], ['zh-Hans-CN', 'zh'], ['ar', 'ar'], ['', undefined], ['!!', undefined], ['x', undefined]]) {
+    const calls = [];
+    const { page } = await openApp((b) => (b.action === 'chat' ? { json: ASK1 } : FLOW()(b)), calls);
+    await page.evaluate((l) => Object.defineProperty(navigator, 'language', { get: () => l, configurable: true }), lang);
+    await load(page); await toChat(page);
+    await say(page, 'Our API: GET /track');
+    await page.waitForFunction(() => /name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+    const first = chatCalls(calls)[0];
+    assert.equal(first.sellerLanguage, want, 'language ' + JSON.stringify(lang));
+    assert.equal('sellerLanguage' in first, want !== undefined);
+    assert.deepEqual(Object.keys(first).sort(), want ? ['action', 'connectionId', 'document', 'sellerLanguage', 'token'] : ['action', 'connectionId', 'document', 'token']);
+    assert.deepEqual(first.document, { kind: 'text', text: 'Our API: GET /track' });
+    await page.close();
+  }
+});
+
+test('chat: a refusal is shown in the door\'s own words (message), with what to do next and the short code; the chat is kept and the next paste is a first turn again, answered ok without repeating the opening message', { skip }, async () => {
+  const calls = [];
+  const replies = [REFUSE('needs_login', 'That page asks for a login, so we cannot read it. Paste the text of the page instead.', { next: 'paste_text', reason: 'E-NEEDS-LOGIN' }), REFUSE('bad_input', 'Something in your message could not be accepted.', { field: 'sellerLanguage', next: 'change_input', reason: 'E-BAD-INPUT' }), { json: ASK1 }];
+  const { page } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'https://docs.carrier.test/api');
+  await page.waitForFunction(() => /asks for a login/.test(document.getElementById('w1-sc-chatlog').textContent));
+  let l = await log(page);
+  assert.match(l, /That page asks for a login, so we cannot read it\. Paste the text of the page instead\./);
+  assert.match(l, /\[E-NEEDS-LOGIN\]/); assert.doesNotMatch(l, /Something went wrong|We could not finish that/);
+  assert.deepEqual(chatCalls(calls)[0].document, { kind: 'link', url: 'https://docs.carrier.test/api' });
+  await say(page, 'Our API: GET /track');
+  await page.waitForFunction(() => /could not be accepted/.test(document.getElementById('w1-sc-chatlog').textContent));
+  l = await log(page);
+  assert.match(l, /Part not accepted: sellerLanguage/); assert.match(l, /Change what you sent and try again\./);
+  await say(page, 'Our API: GET /track');
+  await page.waitForFunction(() => /name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.equal(chatCalls(calls).length, 3);
+  for (const c of chatCalls(calls)) assert.ok('document' in c && !('turns' in c) && !('documentText' in c), 'every try is still a first turn');
+  await noOpening(page);
+  assert.equal(await page.$eval('#w1-sc-chat-input', (e) => e.value), '');
+  assert.equal(acts(calls, 'saveDraft').length, 0);
+  await page.close();
+});
+
+test('chat: every refusal code shows the door\'s message verbatim (needs_login, bad_link, fetch_failed, empty, needs_javascript, bad_input, answer_too_long, internal, ai_not_ready, daily_limit_reached)', { skip }, async () => {
+  const codes = ['needs_login', 'bad_link', 'fetch_failed', 'empty', 'needs_javascript', 'bad_input', 'answer_too_long', 'internal', 'ai_not_ready', 'daily_limit_reached'];
+  const replies = codes.map((c) => REFUSE(c, 'Door words for ' + c + '.', { retryable: c === 'internal' }));
+  const calls = [];
+  const { page } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  for (const c of codes) {
+    await say(page, 'try ' + c);
+    await page.waitForFunction((s) => document.getElementById('w1-sc-chatlog').textContent.indexOf(s) >= 0, 'Door words for ' + c + '.');
+  }
+  const l = await log(page);
+  assert.doesNotMatch(l, /Something went wrong|We could not finish that/);
+  assert.equal(chatCalls(calls).length, codes.length);
+  await noOpening(page);
+  await page.close();
+});
+
+test('chat: a key-looking message is not kept and the seller is pointed to the key box (the door\'s words are not needed to say so)', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp((b) => (b.action === 'chat' ? REFUSE('secret_in_chat', 'That looks like a key.', { next: 'change_input' }) : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'my password is hunter2hunter2');
+  await page.waitForFunction(() => /separate key boxes|own box|key or a password/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.doesNotMatch(await log(page), /hunter2/);
+  await page.close();
+});
+
+test('chat: an answer that is not understood, a summary without its config and an ask without a question are said in words; the chat and the text are kept; nothing goes back to the opening message', { skip }, async () => {
+  const calls = [];
+  const replies = [{ json: { ok: true, step: 'weird' } }, { json: { ok: true, step: 'ask' } }, { json: { ok: true, step: 'summary', summary: { lines: ['x'] } } }, { json: ASK1 }];
+  const { page } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  for (let i = 0; i < 3; i++) { await say(page, 'text ' + i); await page.waitForFunction((n) => document.getElementById('w1-sc-chatlog').textContent.split('does not understand').length - 1 >= n, i + 1); }
+  assert.doesNotMatch(await log(page), /Something went wrong/);
+  assert.match(await log(page), /text 0/); assert.match(await log(page), /text 2/);
+  await say(page, 'text 3');
+  await page.waitForFunction(() => /name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+  for (const c of chatCalls(calls)) assert.ok('document' in c && !('turns' in c));
+  await noOpening(page);
+  await page.close();
+});
+
+test('chat: a shipping company the setup cannot express yet (step unsupported) shows the door\'s message and the other ways; nothing is saved; the chat stops with the text kept', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp((b) => (b.action === 'chat' ? { json: { ok: true, step: 'unsupported', reason: 'oauth_user_consent', message: 'This company needs you to approve access on its own site first.', alternatives: ['send_list', 'tell_support'], documentText: 'DOC TEXT', truncated: false } } : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'Our API: GET /track');
+  await page.waitForFunction(() => /approve access on its own site/.test(document.getElementById('w1-sc-chatlog').textContent));
+  const l = await log(page);
+  assert.match(l, /Nothing was saved/); assert.doesNotMatch(l, /Something went wrong/);
+  assert.equal(await page.$eval('[data-w1-sc="Send"]', (e) => e.disabled), true);
+  assert.equal(acts(calls, 'saveDraft').length, 0);
+  await noOpening(page);
+  await page.close();
+});
+
+test('chat: a later answer over 800 characters is not sent (the text stays, in words); the question is cut to 400 characters; a later turn never carries an empty or odd field', { skip }, async () => {
+  const calls = [];
+  const LONGQ = Object.assign({}, ASK1, { question: 'Q'.repeat(450) });
+  const { page } = await openApp((b) => (b.action === 'chat' ? { json: calls.filter((c) => c.action === 'chat').length === 1 ? LONGQ : ASK2 } : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'Our API: GET /track');
+  await page.waitForFunction(() => /QQQQ/.test(document.getElementById('w1-sc-chatlog').textContent));
+  await say(page, 'A'.repeat(801));
+  await page.waitForFunction(() => /up to 800 characters/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.equal(chatCalls(calls).length, 1);
+  assert.equal(await page.$eval('#w1-sc-chat-input', (e) => e.value.length), 801);
+  await say(page, 'Fast Ship');
+  await page.waitForFunction(() => /Does it support cancelling/.test(document.getElementById('w1-sc-chatlog').textContent));
+  const second = chatCalls(calls)[1];
+  assert.equal(second.turns.length, 1); assert.equal(second.turns[0].question.length, 400); assert.equal(second.turns[0].answer, 'Fast Ship');
+  assert.equal(typeof second.documentText, 'string'); assert.ok(second.documentText.length > 0);
+  for (const k of Object.keys(second)) assert.ok(second[k] !== '' && second[k] !== null && second[k] !== undefined, k);
+  await page.close();
+});
+
+test('other steps show the door\'s message too: a refused saveDraft says the door\'s words, what to do next and the code; no refusal says "Something went wrong"', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ saveDraft: REFUSE('save_failed', 'The setup could not be stored just now.', { next: 'retry', retryable: true, reason: 'E-SAVE' }) }), calls);
+  await load(page);
+  await fill(page, 'w1-sc-label', 'N'); await tap(page, '[data-w1-sc="Start"]'); await page.waitForSelector('#w1-sc-ready', { state: 'attached' });
+  await fill(page, 'w1-sc-ready', '{"route":"api"}');
+  await tap(page, '[data-w1-sc="Use this setup"]');
+  await page.waitForFunction(() => /could not be stored just now/.test(document.getElementById('w1-sc-msg').textContent));
+  const m = await msg(page);
+  assert.match(m, /You can try again\./); assert.match(m, /\[E-SAVE\]/); assert.doesNotMatch(m, /Something went wrong/);
+  await page.close();
 });

@@ -23373,6 +23373,9 @@ const W1_SC_TEXT = {
   confirmTitle: 'Step 5: connect', confirmHelp: 'If the answer above is right, connect this shipping company.', connect: 'Yes, connect', connected: 'Connected. The shipping company is connected.',
   parcelsTitle: 'Add parcels', parcelsHelp: 'One tracking number per line (up to 20).', parcelsOrder: 'Order id (only with one number, optional)', addParcels: 'Add parcels', results: { added: 'Added', updated: 'Updated', unchanged: 'Unchanged', not_found: 'Not found at the shipping company', failed: 'Failed', not_tried: 'Not tried' },
   chatFile: 'Or choose a file with the instructions', fileTooBig: 'That file is too big. Paste the text or a link instead.', chatSource: 'We read the instructions from this site: ', sharedFiled: 'Saved for your country, without any login or key, so the next seller there can use it after it is approved.', sharedKnown: 'We already know this shipping company. Nothing new was saved.', sharedNote: 'This is the address of the shipping company you picked:', countryMissing: 'Set your country first (in Settings), then come back here.', pickedNote: 'You only type your own login in the next step.',
+  nextHint: { retry: 'You can try again.', paste_text: 'Paste the text of the instructions instead.', fix_key: 'The key for the reading service needs to be fixed in the Engine settings.', wait: 'Wait a moment, then try again.', change_input: 'Change what you sent and try again.', sign_in: 'Sign out and sign in again.', contact_support: 'Tell us in the chat and we will look at it.' },
+  fieldLabel: 'Part not accepted: ', unknownAnswer: 'The service sent an answer this app does not understand. Your text is kept. Try sending it again, or paste a ready-made setup below.', unsupportedTitle: 'This shipping company needs something this chat cannot set up yet.', unsupportedHelp: 'You can send us the list of parcels another way, or tell us and we will look at it. Nothing was saved.',
+  answerTooLong: 'Answers can be up to 800 characters. Send the instructions as the first message instead, or shorten this answer.', docTooLong: 'That text is too long to send. Paste only the part about tracking parcels.',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at the connection before you try again.',
   engine: { auth_failed: 'The shipping company did not accept your key.', not_found: 'The shipping company does not know that tracking number.', carrier_error: 'The shipping company had a problem. Try again later.', guard: 'The address was not allowed. Nothing was sent.' },
   codes: {
@@ -23389,6 +23392,8 @@ const W1_SC_TEXT = {
 };
 const W1_SC = { viaCatalog: false, countryMissing: false, off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false };
 
+// The door's own plain words (a refusal's `message`): text only, no control characters, cut to a safe length.
+function w1ScSafeText(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
 async function w1ScCall(action, extra) {
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
@@ -23401,7 +23406,7 @@ async function w1ScCall(action, extra) {
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [] };
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1ScSafeText(j.message, 600), reason: /^[A-Za-z0-9_-]{1,40}$/.test(String(j.reason || '')) ? String(j.reason) : '', next: ['retry', 'paste_text', 'fix_key', 'wait', 'change_input', 'sign_in', 'contact_support'].indexOf(j.next) >= 0 ? j.next : '', retryable: j.retryable === true, field: /^[A-Za-z]{1,30}$/.test(String(j.field || '')) ? String(j.field) : '', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [] };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -23410,8 +23415,15 @@ function w1ScErrorText(r) {
   if (c === 'tooMany') return W1_SC_TEXT.tooMany;
   if (c === 'network') return W1_SC_TEXT.network;
   if (c === 'test_failed' && r.engine && W1_SC_TEXT.engine[r.engine.code]) return W1_SC_TEXT.engine[r.engine.code];
-  const base = W1_SC_TEXT.codes[c] || W1_SC_TEXT.codes.failed;
-  return c === 'config_invalid' && r.errors && r.errors.length ? base + ' ' + W1_SC_TEXT.problems + ' ' + r.errors.join(', ') : base;
+  const door = r && typeof r.message === 'string' ? r.message : '';
+  let base = door || W1_SC_TEXT.codes[c] || W1_SC_TEXT.codes.failed;
+  if (c === 'config_invalid' && r.errors && r.errors.length) base += ' ' + W1_SC_TEXT.problems + ' ' + r.errors.join(', ');
+  // The door's own words first, then what to do next (from its `next`), then the part it named and its short code for support.
+  const hint = r && r.next ? (W1_SC_TEXT.nextHint[r.next] || '') : '';
+  if (hint) base += ' ' + hint;
+  if (r && r.field && door) base += ' (' + W1_SC_TEXT.fieldLabel + r.field + ')';
+  if (r && r.reason) base += ' [' + r.reason + ']';
+  return base;
 }
 function w1ScEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
 function w1ScStr(v) { return typeof v === 'string' ? v : ''; }
@@ -23519,6 +23531,8 @@ function w1ScShow() {
 // At the summary NOTHING is saved. After the seller's tap the existing saveDraft is called with { connectionId, config, documentText, confirmedHosts: hostsToConfirm }.
 const W1_SC_CHAT = 'chat';
 const W1_SC_MAX_TURNS = 20;
+// The door accepts a language as 2 or 3 letters (optionally with one more part). The browser may say more (for example zh-Hans-CN) or nothing: only the first part is sent, and only when it is valid.
+function w1ScLang() { const m = /^([A-Za-z]{2,3})(?:-|$)/.exec(String((typeof navigator !== 'undefined' && navigator && navigator.language) || '')); return m ? m[1].toLowerCase() : ''; }
 function w1ScChatState() { if (!W1_SC.chat) W1_SC.chat = { log: [], turns: [], question: '', documentText: '', linkHost: '', summary: null, unavailable: false }; return W1_SC.chat; }
 function w1ScChatPush(who, text) { const c = w1ScChatState(); if (text) c.log.push({ who: who, text: String(text).slice(0, 4000) }); }
 function w1ScChatDraw() {
@@ -23556,7 +23570,7 @@ function w1ScRenderChat(body) {
   const log = w1ScEl('div', '', 'border:1px solid var(--w1-edge);border-radius:10px;padding:6px;margin-top:6px;max-height:260px;overflow:auto;min-height:40px;');
   log.id = 'w1-sc-chatlog'; log.setAttribute('role', 'log'); log.setAttribute('aria-live', 'polite'); body.appendChild(log);
   const sm = w1ScEl('div', '', 'margin-top:6px;'); sm.id = 'w1-sc-summary'; body.appendChild(sm);
-  const inp = w1ScInput(body, 'w1-sc-chat-input', '', { area: true, rows: 3 }); inp.placeholder = W1_SC_TEXT.chatPlaceholder; inp.maxLength = 20000;
+  const inp = w1ScInput(body, 'w1-sc-chat-input', '', { area: true, rows: 3 }); inp.placeholder = W1_SC_TEXT.chatPlaceholder; inp.maxLength = 200000;
   body.appendChild(w1ScBtn(W1_SC_TEXT.chatSend, w1ScChatSend));
   body.appendChild(w1ScEl('div', W1_SC_TEXT.chatFile, 'font-size:12.5px;margin-top:8px;'));
   const fi = document.createElement('input'); fi.type = 'file'; fi.id = 'w1-sc-chat-file'; fi.accept = '.txt,.md,.json,.csv,.html,.htm,.xml,.yaml,.yml,.pdf,.doc,.docx,.png,.jpg,.jpeg,text/*,application/pdf';
@@ -23580,7 +23594,15 @@ function w1ScChatHandle(r, sent) {
     const sm = r.summary;
     c.summary = { lines: w1ScStrList(sm.lines), keys: (Array.isArray(sm.credentials) ? sm.credentials : []).map(function (k) { return k && typeof k === 'object' ? (w1ScStr(k.label) || w1ScStr(k.name)) : ''; }).filter(Boolean), hostsToConfirm: w1ScStrList(r.hostsToConfirm), config: r.config, hosts: w1ScStrList(r.hostsToConfirm) };
     if (!c.summary.lines.length) c.summary.lines = [w1ScStr(sm.carrier) || '-'];
-  } else { w1ScChatPush('us', W1_SC_TEXT.codes.failed); }
+  } else if (r.step === 'unsupported') {
+    // A shipping company the setup cannot express yet: the door's own words, then the other ways. Nothing is saved; the chat stops here.
+    c.turns = sent.turns; c.documentText = w1ScStr(r.documentText) || sent.documentText || ''; c.question = ''; c.summary = null; c.unavailable = true;
+    w1ScChatPush('us', w1ScSafeText(r.message, 600) || W1_SC_TEXT.unsupportedTitle);
+    w1ScChatPush('us', W1_SC_TEXT.unsupportedHelp);
+  } else {
+    // An answer this app does not understand is said in words. The chat and the text are kept as they were (nothing goes back to the opening message).
+    w1ScChatPush('us', W1_SC_TEXT.unknownAnswer);
+  }
   w1ScChatDraw();
 }
 function w1ScChatFail(r, sentBubble) {
@@ -23589,7 +23611,7 @@ function w1ScChatFail(r, sentBubble) {
     // The message looked like a key or a password: it is not kept anywhere (neither in the log nor in the turns), and the seller is pointed to the key box.
     const i = c.log.lastIndexOf(sentBubble); if (i >= 0) c.log.splice(i, 1);
     c.log.push({ who: 'us', text: W1_SC_TEXT.codes.secret_in_chat });
-  } else if (r.code === 'bad_action' || r.code === 'drafter_missing' || r.code === 'not_supported' || r.code === 'spend_not_approved') { c.unavailable = true; w1ScChatPush('us', W1_SC_TEXT.chatUnavailable); }
+  } else if (r.code === 'bad_action' || r.code === 'drafter_missing' || r.code === 'not_supported' || r.code === 'spend_not_approved') { c.unavailable = true; w1ScChatPush('us', r.message ? w1ScErrorText(r) : W1_SC_TEXT.chatUnavailable); w1ScChatPush('us', W1_SC_TEXT.chatFallback); }
   else w1ScChatPush('us', w1ScErrorText(r));
   w1ScChatDraw();
 }
@@ -23609,16 +23631,20 @@ function w1ScChatSend() {
   const inp = document.getElementById('w1-sc-chat-input'); const c = w1ScChatState();
   if (!inp || c.unavailable || W1_SC.busy) return;
   const text = String(inp.value || '').trim(); if (!text) return;
-  const language = String((navigator && navigator.language) || '').slice(0, 12);
+  const language = w1ScLang();
   let extra; let sent;
   if (!c.documentText && !c.turns.length && !c.question) {
     // First turn: the seller's message is the carrier's document (a single https link, or the text).
-    extra = { document: /^https:\/\/\S+$/.test(text) ? { kind: 'link', url: text } : { kind: 'text', text: text }, sellerLanguage: language };
+    extra = { document: /^https:\/\/\S+$/.test(text) ? { kind: 'link', url: text } : { kind: 'text', text: text } };
+    if (language) extra.sellerLanguage = language;
     sent = { turns: [], documentText: '' };
   } else {
     if (c.turns.length >= W1_SC_MAX_TURNS) { w1ScChatPush('us', W1_SC_TEXT.chatTooLong); c.unavailable = true; w1ScChatDraw(); return; }
-    const turns = c.turns.concat([{ question: c.question || '', answer: text }]);
-    extra = { documentText: c.documentText, turns: turns, sellerLanguage: language };
+    // The door takes an answer of up to 800 characters and a question of up to 400: a longer answer is not sent (the text stays in the box), a longer question is cut.
+    if (text.length > 800) { w1ScMsg(W1_SC_TEXT.answerTooLong, true); return; }
+    const turns = c.turns.concat([{ question: (c.question || '').slice(0, 400), answer: text }]);
+    extra = { documentText: c.documentText, turns: turns };
+    if (language) extra.sellerLanguage = language;
     if (c.linkHost) extra.linkHost = c.linkHost;
     sent = { turns: turns, documentText: c.documentText };
   }
@@ -23636,13 +23662,13 @@ function w1ScChatFile(f) {
   if (c.unavailable || W1_SC.busy || !W1_SC.cur) return;
   if (c.documentText || c.turns.length || c.question) return;
   if (f.size > W1_SC_FILE_MAX_BYTES) { w1ScMsg(W1_SC_TEXT.fileTooBig, true); return; }
-  const language = String((navigator && navigator.language) || '').slice(0, 12);
+  const language = w1ScLang();
   const name = String(f.name || 'file').slice(0, 120); const mime = String(f.type || '').slice(0, 100);
   const send = function (text) {
     const doc = { kind: 'file', name: name, mime: mime };
     if (text) doc.text = text;
     const bubble = { who: 'you', text: name }; c.log.push(bubble); w1ScChatDraw();
-    w1ScChatCall({ document: doc, sellerLanguage: language }, { turns: [], documentText: '' }, bubble);
+    w1ScChatCall(language ? { document: doc, sellerLanguage: language } : { document: doc }, { turns: [], documentText: '' }, bubble);
   };
   const textLike = /^text\//.test(mime) || /\.(txt|md|json|csv|html?|xml|ya?ml)$/i.test(name);
   if (!textLike) { send(''); return; }
