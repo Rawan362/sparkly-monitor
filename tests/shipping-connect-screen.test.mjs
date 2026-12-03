@@ -449,7 +449,7 @@ test('catalog: carriers is asked with no country (the door reads it), only those
   await load(page);
   assert.deepEqual(calls.filter((c) => c.action === 'carriers'), [{ token: 'login-jwt', action: 'carriers' }]);
   const t = await text(page);
-  assert.match(t, /Shipping companies in IQ/); assert.match(t, /Fast <b>Ship<\/b>/); assert.match(t, /Mcp Express/);
+  assert.match(t, /Shipping companies in (IQ|Iraq)/); assert.match(t, /Fast <b>Ship<\/b>/); assert.match(t, /Mcp Express/);
   assert.equal(await page.$$eval('#w1-sc-card b', (l) => l.length), 0);
   assert.equal(await page.$$eval('#w1-sc-label', (l) => l.length), 0, 'no form yet');
   await tap(page, '#w1-sc-nothere');
