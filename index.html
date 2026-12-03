@@ -23322,6 +23322,7 @@ const W1_CC_DOOR = {
   turnOnTarget: 'campaign',
   parentOf: { adset: 'campaign', ad: 'adset' },
   secretCode: 'secret_in_chat', badValueCode: 'bad_value',
+  keys: { countries: 'countries', language: 'language', audience: 'audience', names: 'names' }, acceptSuggestedNames: 'accept_suggested', objective: 'OUTCOME_ENGAGEMENT', capType: 'set_cap', capArg: 'newCap', actionConnect: 'connect', actionSetCap: 'set_cap',
   mediaKey: 'media', numberKeys: ['ageMin', 'ageMax', 'dailyBudget'],
   optionKinds: { page: 'pages', whatsappNumber: 'numbers', audience: 'interests', locations: 'places' }, searchKinds: ['interests', 'places'],
   media: { accept: 'image/jpeg,image/png,video/mp4,video/quicktime', maxImageMB: 8, maxVideoMB: 30, pollMs: 3000, pollMax: 40 }
@@ -23339,6 +23340,7 @@ const W1_CC_TEXT = {
   open: 'Ad campaigns', cardHelp: 'Make or change an ad campaign by answering one question at a time. Nothing runs and nothing is spent until you turn it on.', openBtn: 'Open the campaign chat',
   capReached: 'This chat has reached its limit of questions for one draft. Nothing was created. Start again to continue.', title: 'Ad campaign chat', close: 'Close', newCampaign: 'New campaign', manage: 'Change one I already have',
   send: 'Send', placeholder: 'Type your answer', search: 'Search', searchHint: 'Type a word to search', noKeys: 'Never type a key, a token or a password here.',
+  broadAudience: 'Everyone (broad audience)', connectHint: 'Connect Facebook Ads from the Connect card first, then press Check again.', checkAgain: 'Check again', useSuggestedNames: 'Use the suggested names', capHelp: 'Type your daily spending limit (a number). You will confirm it in a box before it is set.', capSet: 'Set the daily limit',
   secretRefused: 'That looks like a key or a password, so it was not sent or kept. Do not type keys here; connect Facebook from the Connect card instead.',
   waiting: 'Waiting for your answer: ', progress: ' settings still to answer', one: '1 setting still to answer', suggested: 'Suggested: ', accept: 'Use this',
   silentGap: 'A setting is missing but the question could not be shown, so nothing was created. Press Start again.', startAgain: 'Start again', needMore: 'Still needed before the summary: ',
@@ -23348,7 +23350,7 @@ const W1_CC_TEXT = {
   stepState: { unverified: 'Not verified', todo: 'Not yet', ready: 'Ready: check and confirm', done: 'Done and checked', failed: 'Not done' },
   confirm: 'Confirm', cancel: 'Cancel', ackText: 'I understand this cannot be undone.', expires: 'Valid until ', tryAgain: 'Try this step again', removeMade: 'Remove what was made',
   existsNow: 'What exists now: ', existsNone: 'nothing was created', notExists: 'What was not created: ', doneMsg: 'Done and checked.',
-  pickTitle: 'Which one?', pickNone: 'Nothing found.', actions: { pause: 'Pause', resume: 'Resume', rename: 'Rename', set_budget: 'Change the daily budget', remove: 'Delete' }, askName: 'New name:', askBudget: 'New daily budget (a number):',
+  pickTitle: 'Which one?', pickNone: 'Nothing found.', actions: { set_cap: 'Set the daily spending limit', pause: 'Pause', resume: 'Resume', rename: 'Rename', set_budget: 'Change the daily budget', remove: 'Delete' }, askName: 'New name:', askBudget: 'New daily budget (a number):',
   mediaTitle: 'Picture or video', mediaHelp: 'Pick the file here. The app uploads it; it is never sent through the chat.', mediaPick: 'Choose a file', mediaBad: 'Choose a JPG or PNG picture, or an MP4 or MOV video.', mediaBig: 'That file is too big.',
   videoNotReady: 'Video upload is not available yet. Nothing was sent.', checkFirst: ' Check your Facebook media first before you try again; the file was not sent a second time.', mediaUploading: 'Uploading...', mediaProcessing: 'Facebook is still processing the file.', mediaReady: 'The file is ready: ', mediaFailed: 'The file could not be used. Nothing was sent to your ad.',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Check what exists before you try again.', badValue: 'That answer is not valid. Please try again.',
@@ -23424,6 +23426,10 @@ function w1CcDrawQuestion(area) {
   if (typeof W1_CC.missing === 'number') { const n = W1_CC.missing; const pr = w1CcEl('div', n === 1 ? T.one : n + T.progress, 'font-size:12px;color:var(--text-muted);'); pr.id = 'w1-cc-progress'; area.appendChild(pr); }
   const qb = w1CcEl('div', T.waiting + q.text, 'font-weight:600;font-size:14px;margin:4px 0;'); qb.id = 'w1-cc-question'; area.appendChild(qb);
   if (q.kind === 'media') { w1CcDrawMedia(area); return; }
+  if (q.action === W1_CC_DOOR.actionConnect) { area.appendChild(w1CcEl('div', T.connectHint, 'font-size:13px;margin-top:4px;')); area.appendChild(w1CcBtn(T.checkAgain, function () { w1CcTurn(W1_CC_DOOR.actions.next, {}, null); })); return; }
+  if (q.action === W1_CC_DOOR.actionSetCap) { w1CcDrawCap(area); return; }
+  if (q.key === W1_CC_DOOR.keys.audience) area.appendChild(w1CcBtn(T.broadAudience, function () { w1CcAnswer('broad', T.broadAudience); }));
+  if (q.key === W1_CC_DOOR.keys.names) area.appendChild(w1CcBtn(T.useSuggestedNames, function () { w1CcAnswer(W1_CC_DOOR.acceptSuggestedNames, T.useSuggestedNames); }));
   q.choices.forEach(function (c) { area.appendChild(w1CcBtn(c.label, function () { w1CcAnswer(c.value, c.label); })); });
   if (q.suggested) { area.appendChild(w1CcEl('div', T.suggested + q.suggested, 'font-size:13px;margin-top:6px;')); area.appendChild(w1CcBtn(T.accept, function () { w1CcAnswer(q.suggested, q.suggested); })); }
   const search = W1_CC_DOOR.searchKinds.indexOf(q.optionKind) >= 0;
@@ -23433,6 +23439,19 @@ function w1CcDrawQuestion(area) {
     if (search) area.appendChild(w1CcBtn(T.search, function () { w1CcSearch(inp); }));
     else area.appendChild(w1CcBtn(T.send, function () { w1CcSendText(inp); }));
   }
+}
+// The daily limit is set through the changes door (prepare, one Confirm), then the chat asks its next question again.
+function w1CcDrawCap(area) {
+  const T = W1_CC_TEXT; area.appendChild(w1CcEl('div', T.capHelp, 'font-size:13px;margin-top:4px;'));
+  const inp = document.createElement('input'); inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.id = 'w1-cc-cap'; inp.style.cssText = 'padding:8px;border-radius:8px;border:1px solid var(--border);';
+  area.appendChild(inp);
+  area.appendChild(w1CcBtn(T.capSet, function () { w1CcSetCap(inp); }));
+}
+async function w1CcSetCap(inp) {
+  if (W1_CC.busy) return;
+  const n = Number(String(inp.value || '').replace(',', '.')); if (!isFinite(n) || n <= 0) return;
+  W1_CC.busy = true;
+  try { await w1CcPrepareChange({ type: W1_CC_DOOR.capType, [W1_CC_DOOR.capArg]: n }, { kind: W1_CC_DOOR.capType, onDone: function () { w1CcPush('us', W1_CC_TEXT.actions.set_cap + ': ' + W1_CC_TEXT.doneMsg); W1_CC.q = null; w1CcTurn(W1_CC_DOOR.actions.next, {}, null); }, onFail: function () { } }); } finally { W1_CC.busy = false; }
 }
 function w1CcNormOptions(list) {
   const F = W1_CC_FIELDS;
@@ -23447,7 +23466,7 @@ function w1CcNormGap(g) {
   const F = W1_CC_FIELDS; const o = g && typeof g === 'object' ? g : {}; const key = w1CcStr(o[F.gapKey]);
   const ch = w1CcNormOptions(o[F.gapOptions]); const optionKind = W1_CC_DOOR.optionKinds[key] || '';
   const kind = key === W1_CC_DOOR.mediaKey ? 'media' : (ch.length ? 'choice' : (W1_CC_DOOR.numberKeys.indexOf(key) >= 0 ? 'number' : 'text'));
-  return { key: key, code: w1CcStr(o[F.gapCode]) || key, text: w1CcStr(o[F.gapQuestion]).slice(0, 600), kind: kind, choices: ch, suggested: '', optionKind: optionKind };
+  return { key: key, code: w1CcStr(o[F.gapCode]) || key, text: w1CcStr(o[F.gapQuestion]).slice(0, 600), kind: kind, choices: ch, suggested: '', optionKind: optionKind, action: w1CcStr(o.action) };
 }
 
 // ---- the door's answers: never silent about a missing setting ----
@@ -23526,8 +23545,18 @@ async function w1CcList() {
     W1_CC.items = w1CcItems(r); if (!W1_CC.items.length) w1CcPush('us', W1_CC_TEXT.pickNone); w1CcDraw();
   } finally { W1_CC.busy = false; }
 }
+// The answer value in the shape the door checks (F2's contract): numbers as numbers, countries and languages as lists, the audience as 'broad' or interests with their names, the names as 'accept_suggested'.
+function w1CcShape(key, value, label) {
+  const D = W1_CC_DOOR; const v = typeof value === 'string' ? value.trim() : value;
+  if (D.numberKeys.indexOf(key) >= 0) { const n = Number(String(v).replace(',', '.')); return isFinite(n) ? n : v; }
+  if (key === D.keys.countries) return typeof v === 'string' ? v.split(/[\s,;]+/).filter(Boolean).map(function (c) { return c.toUpperCase(); }) : v;
+  if (key === D.keys.language) { if (typeof v !== 'string' || v.toLowerCase() === 'all') return 'all'; return v.split(/[\s,;]+/).filter(Boolean).map(function (c) { return c.toLowerCase(); }); }
+  if (key === D.keys.audience) { if (typeof v !== 'string' || v.toLowerCase() === 'broad') return 'broad'; return { interests: [{ id: v, name: String(label || v) }] }; }
+  return v;
+}
 function w1CcAnswer(value, label) {
   const F = W1_CC_FIELDS; const q = W1_CC.q; if (!q) return;
+  value = w1CcShape(q.key, value, label);
   const bubble = { who: 'you', text: String(label || (typeof value === 'string' ? value : '')).slice(0, 2000) }; W1_CC.log.push(bubble);
   w1CcTurn(W1_CC_DOOR.actions.answer, { [F.key]: q.key, [F.value]: value }, bubble);
 }
@@ -23536,7 +23565,7 @@ function w1CcSendText(inp) {
   if (!text) { w1CcPush('us', W1_CC_TEXT.waiting + q.text); w1CcDraw(); return; }   // an empty answer asks the same question again, out loud
   if (W1_CC_SECRET.test(text)) { w1CcPush('us', W1_CC_TEXT.secretRefused); w1CcDraw(); return; }   // nothing that looks like a secret is sent or kept
   if (q.kind === 'number') { const n = Number(text.replace(',', '.')); if (!isFinite(n) || n <= 0) { w1CcPush('us', W1_CC_TEXT.waiting + q.text); w1CcDraw(); return; } }
-  inp.value = ''; w1CcAnswer(q.kind === 'number' ? String(Number(text.replace(',', '.'))) : text, text);
+  inp.value = ''; w1CcAnswer(q.kind === 'number' ? Number(text.replace(',', '.')) : text, text);
 }
 
 // ---- the picture or video: picked in the app, uploaded by the app (its own door action), never through the chat ----
@@ -23591,7 +23620,7 @@ async function w1CcUpload(f) {
     w1CcMediaMsg(T.mediaReady + file.name);
   } finally { W1_CC.busy = false; }
   const bubble = { who: 'you', text: T.mediaReady + file.name }; W1_CC.log.push(bubble);
-  await w1CcTurn(W1_CC_DOOR.actions.answer, { [F.key]: W1_CC.q ? W1_CC.q.key : W1_CC_DOOR.mediaKey, [F.value]: id }, bubble);   // only the opaque media id goes to the chat, never the file
+  await w1CcTurn(W1_CC_DOOR.actions.answer, { [F.key]: W1_CC.q ? W1_CC.q.key : W1_CC_DOOR.mediaKey, [F.value]: { id: id, kind: isVid ? F.upKindVideo : 'image' } }, bubble);   // only the opaque media id and its kind go to the chat, never the file
 }
 
 // ---- the summary box, then one tap per step ----
@@ -23634,12 +23663,19 @@ async function w1CcPrepareStep(kind) {
   if (W1_CC.busy) return; W1_CC.busy = true;
   const F = W1_CC_FIELDS; const D = W1_CC_DOOR; const change = { type: D.stepType[kind] };
   if (kind === 'turn_on') change.targetId = w1CcCreated(D.turnOnTarget);
+  else if (kind === 'campaign') {
+    // The campaign is made from the confirmed draft: its name, the fixed objective and the daily budget (the door checks them against the draft again).
+    const dr = W1_CC.draft && typeof W1_CC.draft === 'object' ? W1_CC.draft : {};
+    const nm = dr.names && typeof dr.names === 'object' ? w1CcStr(dr.names.campaign) : ''; const bud = Number(dr.dailyBudget);
+    if (!nm || !isFinite(bud) || bud <= 0) { W1_CC.steps[kind] = 'failed'; w1CcPush('us', W1_CC_TEXT.silentGap); w1CcDraw(); W1_CC.busy = false; return; }
+    change.name = nm; change.objective = D.objective; change.dailyBudget = bud;
+  }
   else { change[F.draftArg] = W1_CC.draft; if (D.parentOf[kind]) change.parentId = w1CcCreated(D.parentOf[kind]); }
   try {
     const r = await w1CcPost(D.actions.prepare, { [F.change]: change }, D.changesUrl);
     if (r.off) { W1_CC.off = true; w1CcClose(); return; }
     if (r.ok !== true || !w1CcStr(r[F.token]) || !r[F.plan] || typeof r[F.plan] !== 'object') { W1_CC.steps[kind] = 'failed'; w1CcPush('us', w1CcErrorText(r.ok === true ? { code: 'failed' } : r)); w1CcDraw(); return; }
-    W1_CC.plan = { kind: kind, token: r[F.token], expires: r[F.expiresAt], summary: r[F.plan], onDone: function (res) { w1CcStepDone(kind, res); }, onFail: function () { W1_CC.steps[kind] = 'failed'; } };
+    W1_CC.plan = { kind: kind, change: change, token: r[F.token], expires: r[F.expiresAt], summary: r[F.plan], onDone: function (res) { w1CcStepDone(kind, res); }, onFail: function () { W1_CC.steps[kind] = 'failed'; } };
     w1CcDraw();
   } finally { W1_CC.busy = false; }
 }
@@ -23681,7 +23717,7 @@ function w1CcDrawPlan(area) {
 async function w1CcConfirm(ack) {
   if (W1_CC.busy || !W1_CC.plan) return;
   const F = W1_CC_FIELDS; const p = W1_CC.plan; W1_CC.plan = null; W1_CC.busy = true;
-  const body = { [F.token]: p.token }; if (p.summary[F.irreversible] === true) body[F.ack] = !!(ack && ack.checked);
+  const body = { [F.token]: p.token, [F.change]: p.change }; if (p.summary[F.irreversible] === true) body[F.ack] = !!(ack && ack.checked);
   let res = null; let err = null;
   try {
     const r = await w1CcPost(W1_CC_DOOR.actions.confirm, body, W1_CC_DOOR.changesUrl);
@@ -23697,7 +23733,7 @@ async function w1CcPrepareChange(change, plan) {
   const r = await w1CcPost(D.actions.prepare, { [F.change]: change }, D.changesUrl);
   if (r.off) { W1_CC.off = true; w1CcClose(); return false; }
   if (r.ok !== true || !w1CcStr(r[F.token]) || !r[F.plan] || typeof r[F.plan] !== 'object') { w1CcPush('us', w1CcErrorText(r.ok === true ? { code: 'failed' } : r)); w1CcDraw(); return false; }
-  W1_CC.plan = Object.assign({ token: r[F.token], expires: r[F.expiresAt], summary: r[F.plan] }, plan); w1CcDraw(); return true;
+  W1_CC.plan = Object.assign({ change: change, token: r[F.token], expires: r[F.expiresAt], summary: r[F.plan] }, plan); w1CcDraw(); return true;
 }
 // Removing what was made (last made first), with its own plan and the extra tick: the same prepare and confirm.
 async function w1CcRemoveMade() {

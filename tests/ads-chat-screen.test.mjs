@@ -168,13 +168,14 @@ test('lists the door offers (pages) show as taps; places are searched, then tapp
   assert.equal(calls.filter((c) => c.action === 'answer')[1].value, 'pl1');
 });
 
+const DRAFT = { names: { campaign: 'Camp A', adset: 'Set A', ad: 'Ad A' }, dailyBudget: 10, d: 1 };
 function flow(extra) {
-  const state = { confirms: 0, prepares: [] };
+  const state = { confirms: 0, prepares: [], confirmBodies: [] };
   const h = (b) => {
     if (b.action === 'checklist') return { json: { fields: [] } };
-    if (b.action === 'next') return { json: { step: 'summary', summary: SUMMARY, remaining: 0, draft: { d: 1 } } };
+    if (b.action === 'next') return { json: { step: 'summary', summary: SUMMARY, remaining: 0, draft: DRAFT } };
     if (b.action === 'prepare') { state.prepares.push(Object.assign({ door: b._door }, b.change)); return { json: { ok: true, needsConfirm: true, confirmToken: 'tok-' + b.change.type, expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { type: b.change.type, level: 'campaign', targetId: '1', targetName: 'Camp A', before: { status: 'none' }, after: { status: 'PAUSED', dailyBudget: 10, objective: 'MESSAGES' }, currency: 'USD', currencySupported: true, currencyNotice: '', maxDailyAmount: 10, totalDailyAfter: 20, dailyCap: 50, irreversible: false, warnings: ['Created paused.'] } } }; }
-    if (b.action === 'confirm') { state.confirms++; const k = b.confirmToken.replace('tok-', ''); const e = extra && extra(k, state); if (e) return e; return { json: { ok: true, status: 'done', verified: true, createdId: k === 'turn_on' ? undefined : '1000' + state.confirms, steps: k === 'turn_on' ? [{ level: 'adset', status: 'done' }, { level: 'ad', status: 'done' }, { level: 'campaign', status: 'done' }] : undefined } }; }
+    if (b.action === 'confirm') { state.confirms++; state.confirmBodies.push(b); const k = b.confirmToken.replace('tok-', ''); const e = extra && extra(k, state); if (e) return e; return { json: { ok: true, status: 'done', verified: true, createdId: k === 'turn_on' ? undefined : '1000' + state.confirms, steps: k === 'turn_on' ? [{ level: 'adset', status: 'done' }, { level: 'ad', status: 'done' }, { level: 'campaign', status: 'done' }] : undefined } }; }
     return { json: { ok: false, code: 'x' } };
   };
   return { h, state };
@@ -194,7 +195,11 @@ test('summary shows the exact budget and daily limit; three create taps in order
     await tap(page, 'Confirm'); await settle(page);
   }
   assert.deepEqual(state.prepares.map((p) => p.type), ['launch_campaign', 'create_adset', 'create_ad']);
-  assert.ok(state.prepares.every((p) => p.door === 'changes')); assert.deepEqual(state.prepares[0].draft, { d: 1 });
+  assert.ok(state.prepares.every((p) => p.door === 'changes')); assert.equal(state.prepares[0].name, 'Camp A'); assert.equal(state.prepares[0].objective, 'OUTCOME_ENGAGEMENT'); assert.equal(state.prepares[0].dailyBudget, 10); assert.equal(state.prepares[0].draft, undefined);
+  assert.deepEqual(state.prepares[1].draft, DRAFT); assert.deepEqual(state.prepares[2].draft, DRAFT);
+  // the confirm carries the same change (with the draft for the two create types, whose token holds the draft fingerprint)
+  assert.deepEqual(state.confirmBodies.slice(0, 3).map((c) => c.change.type), ['launch_campaign', 'create_adset', 'create_ad']);
+  assert.deepEqual(state.confirmBodies[1].change.draft, DRAFT); assert.equal(state.confirmBodies[1].change.parentId, '10001');
   assert.equal(state.prepares[0].parentId, undefined); assert.equal(state.prepares[1].parentId, '10001'); assert.equal(state.prepares[2].parentId, '10002');
   assert.equal(state.confirms, 3);
   assert.match(await page.$eval('[data-w1-cc-step="ad"]', (e) => e.textContent), /Done and checked/);
@@ -255,7 +260,7 @@ test('media is picked in the app and uploaded by the app (its own action); only 
   await tap(page, 'Choose a file'); await page.waitForTimeout(500);
   const up = calls.filter((c) => c.action === 'upload_media'); assert.equal(up.length, 1);
   assert.equal(up[0].fileName, 'a.png'); assert.equal(up[0].mime, 'image/png'); assert.equal(up[0].dataBase64, 'eA==');
-  const ans = calls.filter((c) => c.action === 'answer'); assert.equal(ans.length, 1); assert.equal(ans[0].key, 'media'); assert.equal(ans[0].value, 'm-1');
+  const ans = calls.filter((c) => c.action === 'answer'); assert.equal(ans.length, 1); assert.equal(ans[0].key, 'media'); assert.deepEqual(ans[0].value, { id: 'm-1', kind: 'image' });
   assert.ok(!JSON.stringify(ans[0]).includes('a.png') && !JSON.stringify(ans[0]).includes('eA=='));
   assert.ok(await page.$('#w1-cc-summary'));
 });
@@ -335,7 +340,7 @@ test('a video goes through the Seller Files door and only its https address reac
   assert.deepEqual(await page.evaluate(() => window.__fd), [['inboxAnswer', 'video/mp4', 'a.mp4', 1]]);
   const up = calls.filter((c) => c.action === 'upload_media'); assert.equal(up.length, 1);
   assert.equal(up[0].kind, 'video'); assert.equal(up[0].fileUrl, 'https://files.example.test/public/chat-media/s/inbox-answers/1-a.mp4'); assert.ok(!('dataBase64' in up[0]) && !('mime' in up[0]));
-  assert.equal(calls.filter((c) => c.action === 'answer')[0].value, 'v-2');
+  assert.deepEqual(calls.filter((c) => c.action === 'answer')[0].value, { id: 'v-2', kind: 'video' });
   // unconfirmed: message shown, the pick button is locked, a second tap sends nothing
   mode = 'unconfirmed'; const c2 = []; const o = await opened((b) => { c2.push(b.action); return handler(b); }, calls);
   await o.page.click('text=New campaign'); await settle(o.page);
@@ -370,4 +375,50 @@ test('a video over 30 MB (the storage limit) is refused on the screen and nothin
   await page.setInputFiles('#w1-cc-file', { name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(9 * 1024 * 1024) });
   await tap(page, 'Choose a file'); await settle(page);
   assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /too big/); assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
+});
+
+// ---- the final door contract (F2): value shapes, connect and set_cap gaps, the daily limit through the changes door ----
+const ASK = (key, extra) => ({ json: { ok: true, step: 'ask', gap: Object.assign({ key, code: 'need_' + key, question: 'Question for ' + key + '?' }, extra || {}), remaining: 1, draft: {} } });
+
+test('answers go in the shape the door checks: numbers as numbers, countries and languages as lists, the audience as broad or interests, names as accept_suggested', { skip }, async () => {
+  const seen = [];
+  const order = ['ageMin', 'countries', 'language', 'audience', 'names'];
+  const calls = [];
+  const { page } = await opened((b) => STATUS(b) || (b.action === 'next' ? ASK('ageMin') : (b.action === 'answer' ? (seen.push(b), ASK(order[seen.length] || 'names')) : { json: { ok: false, code: 'x' } })), calls);
+  await page.click('text=New campaign'); await settle(page);
+  await page.fill('#w1-cc-input', '25'); await tap(page, 'Send'); await settle(page);
+  await page.fill('#w1-cc-input', 'iq, sa'); await tap(page, 'Send'); await settle(page);
+  await page.fill('#w1-cc-input', 'AR, en'); await tap(page, 'Send'); await settle(page);
+  await tap(page, 'Everyone (broad audience)'); await settle(page);
+  assert.equal(seen[0].value, 25); assert.equal(typeof seen[0].value, 'number');
+  assert.deepEqual(seen[1].value, ['IQ', 'SA']); assert.deepEqual(seen[2].value, ['ar', 'en']); assert.equal(seen[3].value, 'broad');
+  await tap(page, 'Use the suggested names'); await settle(page);
+  assert.equal(seen[4].value, 'accept_suggested');
+});
+
+test('a connect gap shows the hint and Check again asks next once more; nothing is created', { skip }, async () => {
+  const calls = [];
+  const { page } = await opened((b) => STATUS(b) || (b.action === 'next' ? ASK('connection', { action: 'connect' }) : { json: { ok: false, code: 'x' } }), calls);
+  await page.click('text=New campaign'); await settle(page);
+  assert.match(await area(page), /Connect Facebook Ads from the Connect card first/);
+  await tap(page, 'Check again'); await settle(page);
+  assert.equal(calls.filter((c) => c.action === 'next').length, 2);
+  assert.equal(calls.filter((c) => c.action === 'prepare' || c.action === 'confirm').length, 0);
+});
+
+test('a set_cap gap sets the daily limit through the changes door: prepare, one Confirm with the same change, then the chat asks next again', { skip }, async () => {
+  const calls = []; let nexts = 0;
+  const { page } = await opened((b) => STATUS(b) || (b.action === 'next' ? (++nexts === 1 ? ASK('dailyLimit', { action: 'set_cap' }) : { json: { step: 'summary', summary: SUMMARY, remaining: 0, draft: DRAFT } })
+    : b.action === 'prepare' ? { json: { ok: true, confirmToken: 'tok-cap', expiresAt: new Date(Date.now() + 300000).toISOString(), summary: { type: 'set_cap', currency: 'USD', after: {} } } }
+    : b.action === 'confirm' ? { json: { ok: true, status: 'done', verified: true } } : { json: { ok: false, code: 'x' } }), calls);
+  await page.click('text=New campaign'); await settle(page);
+  await page.fill('#w1-cc-cap', '50'); await tap(page, 'Set the daily limit'); await settle(page);
+  const prep = calls.filter((c) => c.action === 'prepare'); assert.equal(prep.length, 1);
+  assert.deepEqual(prep[0].change, { type: 'set_cap', newCap: 50 });
+  assert.equal(calls.filter((c) => c.action === 'confirm').length, 0);
+  await tap(page, 'Confirm'); await settle(page);
+  const conf = calls.filter((c) => c.action === 'confirm'); assert.equal(conf.length, 1);
+  assert.deepEqual(conf[0].change, { type: 'set_cap', newCap: 50 }); assert.equal(conf[0].confirmToken, 'tok-cap');
+  assert.equal(nexts, 2);
+  assert.match(await page.$eval('#w1-cc-summary', (e) => e.textContent), /Daily budget: 10 USD/);
 });
