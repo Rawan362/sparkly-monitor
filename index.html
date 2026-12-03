@@ -4215,6 +4215,36 @@
   #w1-loc-overlay input::placeholder, #w1-sc-card input::placeholder, #w1-sc-card textarea::placeholder { color: var(--w1-subtle); opacity: 1; }
   #w1-loc-overlay input:focus-visible, #w1-loc-overlay button:focus-visible, #w1-sc-card input:focus-visible, #w1-sc-card textarea:focus-visible, #w1-sc-card select:focus-visible, #w1-sc-card button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* w1-theme-contrast:css:end */
+  /* w1-shipping-window:css:start */
+  #w1sh-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  #w1sh-header-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #w1sh-header-row button { border: none; background: none; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 4px; }
+  #w1sh-title { font-weight: 700; font-size: 17px; font-family: var(--font-display); flex: 1; text-align: center; }
+  #w1sh-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; }
+  #w1sh-wrap { max-width: 640px; margin: 0 auto; width: 100%; }
+  #w1sh-wrap * { max-width: 100%; overflow-wrap: anywhere; }
+  #w1sh-location { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+  #w1sh-location .w1sh-line { font-weight: 700; font-size: 16px; }
+  #w1sh-location .w1sh-sub { font-size: 13.5px; color: var(--w1-subtle); margin-top: 4px; }
+  #w1sh-notice { margin-top: 12px; font-size: 14px; line-height: 1.45; }
+  #w1sh-notice:empty { display: none; }
+  #w1sh-notice.w1sh-error { color: var(--w1-danger-text); }
+  #w1sh-notice.w1sh-info { color: var(--w1-subtle); }
+  #w1sh-mount #w1-sc-card { margin-top: 12px; padding: 16px; background: var(--panel); font-size: 15px; }
+  #w1sh-wrap button { min-height: 44px; font-size: 15px !important; }
+  #w1sh-wrap input, #w1sh-wrap textarea, #w1sh-wrap select { min-height: 44px; font-size: 16px !important; }
+  #w1sh-wrap button:focus-visible, #w1sh-wrap input:focus-visible, #w1sh-wrap textarea:focus-visible, #w1sh-wrap select:focus-visible, #w1sh-biz-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #w1sh-wrap select { background: var(--panel); color: var(--text); border: 1px solid var(--w1-edge); border-radius: 8px; padding: 8px 10px; }
+  #w1sh-wrap ::placeholder { color: var(--w1-subtle); opacity: 1; }
+  #w1sh-tab-content { color-scheme: light; }
+  html[data-theme="dark"] #w1sh-tab-content { color-scheme: dark; }
+  #w1sh-biz-link-row { padding: 10px 20px 14px; }
+  #w1sh-biz-link { min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--w1-edge); background: transparent; color: var(--text); font-size: 14.5px; cursor: pointer; }
+  @media (max-width: 520px) {
+    #w1sh-content { padding: 12px; }
+    #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
+  }
+  /* w1-shipping-window:css:end */
 </style>
 </head>
 <body>
@@ -4708,6 +4738,22 @@
       <div id="dx-content"></div>
     </div>
     <!-- w1-delete-screen:html:end -->
+    <!-- w1-shipping-window:html:start -->
+    <div id="w1sh-tab-content" style="display:none;">
+      <div id="w1sh-header-row">
+        <button type="button" onclick="closeShippingWindow()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <span id="w1sh-title">Shipping</span>
+        <span style="width:44px;"></span>
+      </div>
+      <div id="w1sh-content">
+        <div id="w1sh-wrap">
+          <div id="w1sh-location"></div>
+          <div id="w1sh-notice" role="status"></div>
+          <div id="w1sh-mount"></div>
+        </div>
+      </div>
+    </div>
+    <!-- w1-shipping-window:html:end -->
     <!-- w1-alert-check:html:start -->
     <div id="ac-tab-content" style="display:none;">
       <div id="ac-header-row">
@@ -5051,6 +5097,12 @@
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
         <span id="settings-label-business-row">Business settings</span>
       </div>
+      <!-- w1-shipping-window:row:start -->
+      <div class="settings-row" id="w1sh-menu-row" onclick="openShippingWindow('settings')">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+        <span id="w1sh-menu-label">Shipping</span>
+      </div>
+      <!-- w1-shipping-window:row:end -->
       <div class="settings-section-label" id="settings-label-account">Account</div>
       <div class="settings-row danger" onclick="logout()">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -5354,6 +5406,9 @@
       <div class="biz-fields">
         <div class="biz-field"><label>Meta Ad Account ID</label><input type="text" id="biz-ad-account-id" data-key="ad_account_id" data-table="seller_ad_config" placeholder="e.g. 123456789 (without act_)" onchange="saveBizField(this)"></div>
       </div>
+      <!-- w1-shipping-window:biz:start -->
+      <div id="w1sh-biz-link-row"><button type="button" id="w1sh-biz-link" onclick="openShippingWindow('business')">Shipping settings</button></div>
+      <!-- w1-shipping-window:biz:end -->
       <div id="biz-save-hint" class="biz-save-hint">Saved</div>
     </div>
     <div id="profile-tab-content" style="display:none;">
@@ -23379,18 +23434,18 @@ const W1_SC_TEXT = {
   tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at the connection before you try again.',
   engine: { auth_failed: 'The shipping company did not accept your key.', not_found: 'The shipping company does not know that tracking number.', carrier_error: 'The shipping company had a problem. Try again later.', guard: 'The address was not allowed. Nothing was sent.' },
   codes: {
-    not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', lookup_failed: 'This account could not be checked. Please sign out and sign in again.',
-    bad_action: 'That is not available.', bad_input: 'Please check the details and try again.', not_found: 'That connection was not found.', bad_state: 'That step is not possible now.',
-    config_invalid: 'The setup is not valid. Nothing was saved.', route_mismatch: 'That does not fit this connection.', draft_failed: 'The instructions could not be read. Nothing was saved.',
-    drafter_missing: 'Reading the instructions automatically is not available yet. Nothing was changed.', spend_not_approved: 'Reading the instructions automatically is not approved yet. Nothing was changed.',
-    token_invalid: 'This confirmation is not valid or has expired. Start that step again.', hosts_not_confirmed: 'Confirm the addresses first.', test_failed: 'The test did not work. Nothing was changed.',
-    not_supported: 'That is not supported.', needs_text_extraction: 'Paste the text of the instructions. Files that are not text cannot be read here.', empty: 'There is nothing to read. Paste the text first.',
-    bad_link: 'That link cannot be used. Use an https link.', fetch_failed: 'The link could not be opened.', guard: 'The address was not allowed. Nothing was sent.', save_failed: 'Nothing could be saved. Try again.',
-    not_declared: 'That key is not needed by this setup.', not_connected: 'This shipping company is not connected.', not_available_here: 'That is not available here.',
-    unconfirmed: 'No answer in time. Look at the connection before you try again.', secret_in_chat: 'That looks like a key or a password, so it was not kept. Please do not type keys here. You will be asked for them in their own box, later.', failed: 'Something went wrong. Nothing was changed.'
+    not_logged_in: 'Your sign-in has ended. Sign out and sign in again, then try once more.', no_seller: 'We could not find your business account. Sign out and sign in again.', lookup_failed: 'We could not check your account. Sign out and sign in again.',
+    bad_action: 'This version of the app asked for something the service does not support. Reload the app and try again.', bad_input: 'Some details are missing or not valid. Check them and try again.', not_found: 'That connection no longer exists. Press Refresh to see your list.', bad_state: 'That step is not possible yet. Finish the step before it, or press Refresh.',
+    config_invalid: 'The setup is not valid, so nothing was saved. Check the details and try again.', route_mismatch: 'That does not fit how this shipping company connects. Start a new connection.', draft_failed: 'We could not read the instructions, so nothing was saved. Paste the text or a link to the instructions again.',
+    drafter_missing: 'Reading instructions automatically is not switched on yet. Nothing was changed. Paste the instructions into the chat, or ask us to switch it on.', spend_not_approved: 'Reading instructions automatically is not approved yet, so nothing was changed. Try again later, or ask us to approve it.',
+    token_invalid: 'This confirmation is not valid or has expired. Start that step again.', hosts_not_confirmed: 'Confirm the addresses first, then continue.', test_failed: 'The test did not work, so nothing was changed. Check the keys and run the test again.',
+    not_supported: 'That is not supported yet. Choose another way to connect.', needs_text_extraction: 'Paste the text of the instructions. Files that are not text cannot be read here.', empty: 'There is nothing to read. Paste the text first.',
+    bad_link: 'That link cannot be used. Use a link that starts with https.', fetch_failed: 'The link could not be opened. Check the link, or paste the text of the instructions instead.', guard: 'That address was not allowed, so nothing was sent. Use the address from the shipping company instructions.', save_failed: 'Nothing could be saved. Try again in a moment.',
+    not_declared: 'That key is not needed by this setup. Leave it out.', not_connected: 'This shipping company is not connected. Connect it first.', not_available_here: 'That is not available in your country yet.',
+    unconfirmed: 'No answer in time. Look at the connection before you try again.', secret_in_chat: 'That looks like a key or a password, so it was not kept. Please do not type keys here. You will be asked for them in their own box, later.', failed: 'We could not finish that and nothing was changed. Press Refresh and try again. If it happens again, tell us in the chat.'
   }
 };
-const W1_SC = { viaCatalog: false, countryMissing: false, off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false };
+const W1_SC = { loadNote: '', viaCatalog: false, countryMissing: false, off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false };
 
 // The door's own plain words (a refusal's `message`): text only, no control characters, cut to a safe length.
 function w1ScSafeText(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
@@ -23435,11 +23490,13 @@ function w1ScMsg(text, isError) { const m = document.getElementById('w1-sc-msg')
 function w1ScCard() {
   let card = document.getElementById('w1-sc-card');
   if (card) return card;
-  const anchor = document.getElementById('biz-save-hint');
+  // The card lives in the Shipping window (its own screen in Settings). Without that window (older page) it would sit in Business settings as before.
+  const mount = document.getElementById('w1sh-mount');
+  const anchor = mount || document.getElementById('biz-save-hint');
   if (!anchor || !anchor.parentNode) return null;
   card = w1ScEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
   card.id = 'w1-sc-card';
-  anchor.parentNode.insertBefore(card, anchor);
+  if (mount) mount.appendChild(card); else anchor.parentNode.insertBefore(card, anchor);
   return card;
 }
 function w1ScHide() { const c = document.getElementById('w1-sc-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SC.shown = false; w1ScForget(); }
@@ -23934,28 +23991,19 @@ async function w1ScLoadCatalog() {
 // The list. The card is drawn only from a real answer.
 async function w1ScLoad() {
   if (W1_SC.off || W1_SC.busy || Date.now() < W1_SC.pausedUntil) return;
-  W1_SC.busy = true;
+  W1_SC.busy = true; W1_SC.loadNote = '';
   try {
     const r = await w1ScCall('list');
-    if (r.off) { W1_SC.off = true; w1ScHide(); return; }
-    if (r.nologin) { w1ScHide(); return; }
-    if (r.ok !== true || !Array.isArray(r.connections)) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; if (W1_SC.shown) w1ScMsg(w1ScErrorText(r), true); else w1ScHide(); return; }
+    if (r.off) { W1_SC.off = true; W1_SC.loadNote = 'off'; w1ScHide(); return; }
+    if (r.nologin) { W1_SC.loadNote = 'nologin'; w1ScHide(); return; }
+    if (r.ok !== true || !Array.isArray(r.connections)) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; W1_SC.loadNote = w1ScErrorText(r); if (W1_SC.shown) w1ScMsg(w1ScErrorText(r), true); else w1ScHide(); return; }
     W1_SC.conns = r.connections.filter(function (c) { return c && typeof c === 'object' && typeof c.id === 'string'; });
     await w1ScLoadCatalog();
     w1ScForget(); W1_SC.shown = true; w1ScShow();
   } finally { W1_SC.busy = false; }
 }
 
-// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
-(function () {
-  const prev = window.loadBizSettings;
-  if (typeof prev !== 'function') return;
-  window.loadBizSettings = async function () {
-    const out = await prev.apply(this, arguments);
-    try { if (!W1_SC.shown) w1ScLoad(); } catch (e) { /* the card stays hidden */ }
-    return out;
-  };
-})();
+// The list is read when the Shipping window is opened (see the w1-shipping-window block), not when Business settings load.
 </script>
 <!-- w1-shipping-connect-screen:js:end -->
 <!-- w1-location-flow:js:start -->
@@ -24229,7 +24277,7 @@ const W1_LOC_TEXT = {
   tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
   tooLongAddress: 'The address is too long (200 characters at most).', tooLongCity: 'The city is too long (100 characters at most).', badChars: 'Please use plain text without line breaks.',
   changedMeanwhile: 'Your location changed meanwhile or could not be confirmed. Close this, look at it again, then try once more.',
-  codes: { not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', bad_input: 'Please check the address, the city and the country and try again.', failed: 'Something went wrong. Nothing was saved. Try again.' }
+  codes: { not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', bad_input: 'Please check the address, the city and the country and try again.', failed: 'The location could not be saved, and nothing was changed. Check your connection and try again.' }
 };
 const W1_LOC = { list: null, on: false, off: false, busy: false, address: '', city: '', country: '', loaded: false, pending: null, pausedUntil: 0 };
 // The list the pop-up uses: the door's own `countries` answer when it has been read (so the seller can only pick what the door accepts), otherwise the list in this file.
@@ -24453,5 +24501,106 @@ async function w1LocSettingsLoad() {
 })();
 </script>
 <!-- w1-location-flow:js:end -->
+<!-- w1-shipping-window:js:start -->
+<script>
+// The Shipping window (build chat W1): its own screen in Settings, opened from the "Shipping" row (or from the small link in Business settings).
+// Top to bottom: (1) your country with a Change button (or "Set your location first"), (2) the connected shipping companies, (3) connect a new one, with the
+// "My carrier isn't here" path. (2) and (3) are the existing Shipping card (w1-shipping-connect-screen block) drawn inside this window; the location is read and changed with the
+// existing Location door functions. Doors used: Shipping Connect and Seller Location (both already built). Nothing new on the backend. Every error shows the door's plain reason
+// and what to do next. Text is plain English, set with textContent.
+const W1_SH_TEXT = {
+  title: 'Shipping', countryLine: 'Your country: ', change: 'Change', setFirst: 'Set your location first',
+  setFirstHelp: 'Shipping companies depend on your country. Add your address, city and country, then come back to this screen.', setBtn: 'Set my location',
+  refresh: 'Refresh', loading: 'Loading...',
+  locOff: 'Your location cannot be read right now. Press Refresh. If it stays like this, tell us in the chat.',
+  locRelogin: 'Your sign-in has ended. Sign out and sign in again, then open this screen.',
+  off: 'Shipping is not switched on for your account yet. Nothing is lost. Please try again later, or ask us to switch it on.',
+  relogin: 'Your sign-in has ended. Sign out and sign in again, then open this screen.',
+  failed: 'The shipping list could not be loaded. Press Refresh. If it stays like this, tell us in the chat.'
+};
+const W1_SH = { from: 'settings', seq: 0 };
+function w1ShNotice(text, kind) { const n = document.getElementById('w1sh-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' ? 'w1sh-error' : 'w1sh-info') : ''; }
+function w1ShBtn(text, fn, id) { const b = w1ScEl('button', text, 'padding:10px 16px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);cursor:pointer;margin:10px 8px 0 0;'); b.type = 'button'; if (id) b.id = id; b.addEventListener('click', fn); return b; }
+function w1ShDrawLocation(state, reason) {
+  const box = document.getElementById('w1sh-location'); if (!box) return;
+  while (box.firstChild) box.removeChild(box.firstChild);
+  if (state === 'loading') { box.appendChild(w1ScEl('div', W1_SH_TEXT.loading, 'font-size:14px;')); return; }
+  if (state === 'has') {
+    const name = w1LocCountryName(W1_LOC.country) || W1_LOC.country;
+    const l = w1ScEl('div', W1_SH_TEXT.countryLine + name); l.className = 'w1sh-line'; l.id = 'w1sh-country-line'; box.appendChild(l);
+    const sub = [W1_LOC.address, W1_LOC.city].filter(Boolean).join(', '); if (sub) { const d = w1ScEl('div', sub); d.className = 'w1sh-sub'; box.appendChild(d); }
+    box.appendChild(w1ShBtn(W1_SH_TEXT.change, function () { w1ShPopup(false); }, 'w1sh-change'));
+    return;
+  }
+  if (state === 'none') {
+    const l = w1ScEl('div', W1_SH_TEXT.setFirst); l.className = 'w1sh-line'; l.id = 'w1sh-country-line'; box.appendChild(l);
+    const d = w1ScEl('div', W1_SH_TEXT.setFirstHelp); d.className = 'w1sh-sub'; box.appendChild(d);
+    box.appendChild(w1ShBtn(W1_SH_TEXT.setBtn, function () { w1ShPopup(true); }, 'w1sh-set'));
+    return;
+  }
+  const l = w1ScEl('div', state === 'relogin' ? W1_SH_TEXT.locRelogin : (reason || W1_SH_TEXT.locOff)); l.className = 'w1sh-sub'; l.id = 'w1sh-country-line'; l.style.color = 'var(--w1-danger-text)'; box.appendChild(l);
+  if (state !== 'relogin') box.appendChild(w1ShBtn(W1_SH_TEXT.refresh, function () { w1ShLoad(true); }, 'w1sh-loc-refresh'));
+}
+// The same pop-up as the sign-up and the Settings card; it saves through the same Location door code. After a save the shipping list is read again (the country decides the list).
+async function w1ShPopup(empty) {
+  const token = await w1LocToken();
+  await w1LocLoadCountries(token);
+  w1LocPopup({ mode: 'change', values: empty ? { address: '', city: '', country: '' } : { address: W1_LOC.address, city: W1_LOC.city, country: W1_LOC.country }, onSubmit: async function (values) {
+    const t = await w1LocToken(); const msg = await w1LocChange(t, values);
+    if (!msg) { w1ShDrawLocation('has'); W1_SC.pausedUntil = 0; w1ScForget(); w1ShLoadShipping(); }
+    return msg;
+  } });
+}
+async function w1ShLoadLocation() {
+  w1ShDrawLocation('loading');
+  const token = await w1LocToken();
+  if (!token) { w1ShDrawLocation('relogin'); return; }
+  const g = await w1LocGet(token);
+  if (g.loc) { w1ShDrawLocation('has'); return; }
+  if (g.none) { w1ShDrawLocation('none'); return; }
+  w1ShDrawLocation('off', g.code && g.code !== 'odd' ? w1LocErrorBase({ code: g.code }) : '');
+}
+async function w1ShLoadShipping() {
+  w1ShNotice('', '');
+  await w1ScLoad();
+  const note = W1_SC.loadNote;
+  if (note === 'off') w1ShNotice(W1_SH_TEXT.off, 'info');
+  else if (note === 'nologin') w1ShNotice(W1_SH_TEXT.relogin, 'error');
+  else if (note) w1ShNotice(note + ' ' + W1_SH_TEXT.failed, 'error');
+  else if (!W1_SC.shown && !W1_SC.busy) w1ShNotice(W1_SH_TEXT.failed, 'error');
+  if (note) { const mount = document.getElementById('w1sh-mount'); if (mount && !document.getElementById('w1sh-retry')) mount.appendChild(w1ShBtn(W1_SH_TEXT.refresh, function () { w1ShLoad(true); }, 'w1sh-retry')); }
+  else { const r = document.getElementById('w1sh-retry'); if (r) r.remove(); }
+}
+async function w1ShLoad(force) {
+  const seq = ++W1_SH.seq;
+  if (force) { W1_SC.off = false; W1_SC.pausedUntil = 0; }
+  await w1ShLoadLocation();
+  if (seq !== W1_SH.seq) return;
+  // A connection that is being set up is kept when the window is opened again.
+  if (W1_SC.shown && W1_SC.cur && !force) return;
+  await w1ShLoadShipping();
+}
+window.openShippingWindow = async function (from) {
+  W1_SH.from = from === 'business' ? 'business' : 'settings';
+  const st = document.getElementById('settings-tab-content'); if (st) st.style.display = 'none';
+  const bt = document.getElementById('business-tab-content'); if (bt) bt.style.display = 'none';
+  const panel = document.getElementById('w1sh-tab-content'); if (!panel) return;
+  panel.style.display = 'flex';
+  panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
+  await w1ShLoad(false);
+};
+window.closeShippingWindow = function () {
+  const panel = document.getElementById('w1sh-tab-content'); if (panel) panel.style.display = 'none';
+  if (W1_SH.from === 'business') { const bt = document.getElementById('business-tab-content'); if (bt) bt.style.display = 'flex'; }
+  else { const st = document.getElementById('settings-tab-content'); if (st) st.style.display = 'block'; }
+};
+// Switching to another tab closes this window too.
+(function () {
+  const prev = window.hideAllSidebarPanels;
+  if (typeof prev !== 'function') return;
+  window.hideAllSidebarPanels = function () { const p = document.getElementById('w1sh-tab-content'); if (p) p.style.display = 'none'; return prev.apply(this, arguments); };
+})();
+</script>
+<!-- w1-shipping-window:js:end -->
 </body>
 </html>
