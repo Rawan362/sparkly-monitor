@@ -4208,6 +4208,20 @@
   #bk-confirm .bk-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
   #bk-confirm-go { background: var(--accent); color: #fff; border-color: var(--accent); }
 /* w1-import-barcode:css:end */
+/* w1-stock-invoices-screen:css:start */
+  #si-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  #si-header-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #si-header-row button { border: none; background: none; color: var(--text); cursor: pointer; display: flex; padding: 4px; }
+  #si-title { font-size: 16px; font-weight: 700; }
+  #si-content { flex: 1; overflow-y: auto; padding: 14px; }
+  .si-qty { width: 80px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13px; }
+  #si-tab-content .bk-card input, #si-tab-content .bk-card select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13px; }
+  #si-confirm { position: absolute; inset: 0; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 5; }
+  #si-confirm .bk-box { background: var(--panel); border-radius: 14px; padding: 20px; max-width: 420px; width: 100%; }
+  #si-confirm-summary { font-size: 16px; line-height: 1.4; margin-bottom: 10px; }
+  #si-confirm .bk-buttons { display: flex; gap: 10px; margin-top: 12px; }
+  #si-confirm .bk-buttons button { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 14px; cursor: pointer; }
+/* w1-stock-invoices-screen:css:end */
 </style>
 </head>
 <body>
@@ -4736,6 +4750,25 @@
       </div>
     </div>
     <!-- w1-import-barcode:html:end -->
+    <!-- w1-stock-invoices-screen:html:start -->
+    <div id="si-tab-content" style="display:none;">
+      <div id="si-header-row">
+        <button type="button" onclick="closeStockInvoices()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <span id="si-title">Stock and invoices</span>
+        <span style="width:32px;"></span>
+      </div>
+      <div id="si-content"></div>
+      <div id="si-confirm" role="dialog" aria-modal="true">
+        <div class="bk-box">
+          <div id="si-confirm-summary"></div>
+          <div class="bk-buttons">
+            <button type="button" id="si-confirm-cancel" onclick="w1SiCancelConfirm()">Cancel</button>
+            <button type="button" id="si-confirm-go" onclick="w1SiPressConfirm()">Confirm</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- w1-stock-invoices-screen:html:end -->
     <div id="debts-tab-content" style="display:none;">
       <div id="debts-list-view">
         <div id="debts-header-row">
@@ -5036,6 +5069,12 @@
         <span id="bk-menu-label">Import and barcodes</span>
       </div>
       <!-- w1-import-barcode:row:end -->
+      <!-- w1-stock-invoices-screen:row:start -->
+      <div class="settings-row" id="si-menu-row" style="display:none;" onclick="openStockInvoices()">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>
+        <span id="si-menu-label">Stock and invoices</span>
+      </div>
+      <!-- w1-stock-invoices-screen:row:end -->
       <div class="settings-row" onclick="openDebtsPanel()">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
         <span id="settings-label-debts-row">Customer Debts</span>
@@ -23305,5 +23344,344 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-stock-invoices-screen:js:start -->
+<script>
+// Stock and invoices screen (build chat W1). Inert: W1_SI.flag is false, so the menu row stays hidden and nothing is called.
+// Door: POST /webhook/seller-stock-invoices (same door as Import and barcodes), actions stockList, stockSet, invoiceCreate, invoiceFromOrder.
+// The seller comes only from the login. Every write goes through this screen's own confirm panel and is sent once, never resent.
+// "Done" is shown only when the door says ok. Undo of a stock change or an invoice lives in the Undo section of Import and barcodes.
+// All names the door uses are in W1_SI_DOOR, all words in W1_SI_TEXT.
+const W1_SI_DOOR = {
+  actions: { list: 'stockList', set: 'stockSet', create: 'invoiceCreate', fromOrder: 'invoiceFromOrder' },
+  pricing: ['wholesale', 'retail', 'price list'],
+  payment: ['paid', 'partial', 'debt'],
+  doorMessageCodes: ['bad_input', 'no_product', 'no_tier', 'discount_too_big', 'paid_too_much']
+};
+const W1_SI_TEXT = {
+  menu: 'Stock and invoices', stockTitle: 'Stock', invoiceTitle: 'New invoice', orderTitle: 'Show an invoice again',
+  loading: 'Loading your products...', noProducts: 'You have no products yet.', low: 'Low', untracked: 'Not tracked yet', tracked: 'Tracked',
+  quantity: 'Quantity', save: 'Save quantity', refresh: 'Refresh',
+  confirmStock1: 'Set the stock of ', confirmStock2: ' to ', confirmStock3: '? You can undo this in Import and barcodes.',
+  stockSaved: 'Stock saved.', badQuantity: 'Type a whole number of zero or more.',
+  pickProduct: 'Choose a product', addLine: 'Add to the invoice', noLines: 'No products on the invoice yet.', remove: 'Remove',
+  customerName: 'Customer name (optional)', customerPhone: 'Customer phone (optional)', pricing: 'Prices', paymentStatus: 'Payment',
+  pricingNames: { wholesale: 'Wholesale', retail: 'Retail', 'price list': 'Price list' },
+  paymentNames: { paid: 'Paid', partial: 'Part paid', debt: 'Not paid yet' },
+  discountPercent: 'Discount (%)', shipping: 'Shipping', taxPercent: 'Tax (%)', amountPaid: 'Amount paid',
+  create: 'Create the invoice', creating: 'Creating...', newInvoice: 'Start another invoice',
+  confirmInvoice1: 'Create an invoice with ', confirmInvoice2: ' line(s)? It is saved once.',
+  created: 'Invoice created.', subtotal: 'Subtotal', discount: 'Discount', tax: 'Tax', total: 'Total', paid: 'Paid', balance: 'Balance due',
+  badLines: 'Add at least one product with a quantity of 1 or more.', badNumber: 'A number on the invoice is not valid.',
+  orderPlaceholder: 'Order number', show: 'Show', noOrder: 'Type an order number first.',
+  confirm: 'Confirm', cancel: 'Cancel', working: 'Working...',
+  relogin: 'Please sign out and sign in again, then try once more.',
+  notAvailable: 'This screen is not available yet. Please try again later.',
+  noConnection: 'Could not reach the server. Check your internet connection and try again.',
+  failed: 'Something went wrong. Check your products and orders before you try again.',
+  unconfirmed: 'We did not get a confirmation in time. Do not try again: check your orders first, so nothing is done twice.',
+  codes: {
+    bad_input: 'Some of what you typed is not valid.', no_product: 'A product was not found (it may have been removed). Refresh and try again.',
+    no_tier: 'A product has no price for this price choice.', discount_too_big: 'The discount is bigger than the invoice.',
+    paid_too_much: 'The amount paid is bigger than the invoice total.', save_failed: 'The change could not be saved. Check your products and orders before you try again.',
+    read_failed: 'We could not read your data right now. Try again in a moment.'
+  }
+};
+const W1_SI = { flag: false, busy: false, products: [], untracked: [], defaultThreshold: null, lines: [], sent: false, pending: null, loaded: false };
+
+function w1SiDoorText(r, key) {
+  const code = r && (r.error || r.code);
+  if (code === 'relogin' || code === 'not_logged_in' || code === 'no_seller') return W1_SI_TEXT.relogin;
+  if (code === 'not_available') return W1_SI_TEXT.notAvailable;
+  if (code === 'network') return W1_SI_TEXT.noConnection;
+  if (code === 'unconfirmed') return W1_SI_TEXT.unconfirmed;
+  if (W1_SI_DOOR.doorMessageCodes.indexOf(code) >= 0 && r && typeof r.message === 'string' && r.message) return r.message;
+  if (W1_SI_TEXT.codes[code]) return W1_SI_TEXT.codes[code];
+  return W1_SI_TEXT.failed;
+}
+function w1SiMsg(id, text, isError) {
+  const el = document.getElementById(id);
+  if (el) { el.textContent = text; el.className = 'bk-msg' + (isError ? ' error' : ''); }
+}
+function w1SiAllProducts() {
+  return W1_SI.products.map(function(p) { return { id: p.id, name: p.name }; }).concat(W1_SI.untracked.map(function(p) { return { id: p.id, name: p.name }; }));
+}
+function w1SiNum(v) {
+  if (v === '' || v === null || v === undefined) return null;
+  const n = Number(v);
+  return isFinite(n) && n >= 0 ? n : NaN;
+}
+
+async function w1SiLoad() {
+  if (!W1_SI.flag) return;
+  w1SiMsg('si-stock-msg', W1_SI_TEXT.loading, false);
+  const r = await callSellerStock(W1_SI_DOOR.actions.list);
+  if (!r || r.ok !== true) { w1SiMsg('si-stock-msg', w1SiDoorText(r), true); return; }
+  W1_SI.products = Array.isArray(r.products) ? r.products : [];
+  W1_SI.untracked = Array.isArray(r.untracked) ? r.untracked : [];
+  W1_SI.defaultThreshold = r.defaultThreshold;
+  W1_SI.loaded = true;
+  w1SiMsg('si-stock-msg', '', false);
+  w1SiDrawStock();
+  w1SiDrawPicker();
+}
+
+function w1SiDrawStock() {
+  const box = document.getElementById('si-stock-rows');
+  if (!box) return;
+  box.textContent = '';
+  if (!W1_SI.products.length && !W1_SI.untracked.length) { box.appendChild(bkEl('p', 'bk-p', W1_SI_TEXT.noProducts)); return; }
+  W1_SI.products.concat(W1_SI.untracked).forEach(function(p) {
+    const isTracked = p.quantity !== undefined && p.quantity !== null;
+    const row = bkEl('div', 'bk-row'); row.setAttribute('data-si-product', String(p.id));
+    row.appendChild(bkEl('span', '', String(p.name || '')));
+    row.appendChild(bkEl('span', 'bk-small', isTracked ? W1_SI_TEXT.tracked : W1_SI_TEXT.untracked));
+    if (p.low) row.appendChild(bkEl('span', 'bk-msg error', W1_SI_TEXT.low));
+    const inp = document.createElement('input'); inp.type = 'number'; inp.min = '0'; inp.step = '1'; inp.className = 'si-qty';
+    inp.value = isTracked ? String(p.quantity) : '';
+    inp.setAttribute('aria-label', W1_SI_TEXT.quantity);
+    row.appendChild(inp);
+    row.appendChild(bkBtn(W1_SI_TEXT.save, function() { w1SiAskStock(p, inp.value); }));
+    box.appendChild(row);
+  });
+}
+
+function w1SiOpenConfirm(pending, text) {
+  W1_SI.pending = pending;
+  const s = document.getElementById('si-confirm-summary'); if (s) s.textContent = text;
+  const p = document.getElementById('si-confirm'); if (p) p.style.display = 'flex';
+}
+function w1SiCloseConfirm() {
+  W1_SI.pending = null;
+  const p = document.getElementById('si-confirm'); if (p) p.style.display = 'none';
+}
+window.w1SiCancelConfirm = function() { w1SiCloseConfirm(); };
+
+function w1SiAskStock(p, value) {
+  const q = value === '' ? NaN : Number(value);
+  if (!isFinite(q) || q < 0 || Math.floor(q) !== q) { w1SiMsg('si-stock-msg', W1_SI_TEXT.badQuantity, true); return; }
+  w1SiMsg('si-stock-msg', '', false);
+  w1SiOpenConfirm({ kind: 'stock', productId: p.id, quantity: q },
+    W1_SI_TEXT.confirmStock1 + String(p.name || '') + W1_SI_TEXT.confirmStock2 + bkNum(q) + W1_SI_TEXT.confirmStock3);
+}
+
+function w1SiDrawPicker() {
+  const sel = document.getElementById('si-product');
+  if (!sel) return;
+  sel.textContent = '';
+  const o0 = document.createElement('option'); o0.value = ''; o0.textContent = W1_SI_TEXT.pickProduct; sel.appendChild(o0);
+  w1SiAllProducts().forEach(function(p) { const o = document.createElement('option'); o.value = String(p.id); o.textContent = String(p.name || ''); sel.appendChild(o); });
+}
+function w1SiDrawLines() {
+  const box = document.getElementById('si-lines');
+  if (!box) return;
+  box.textContent = '';
+  if (!W1_SI.lines.length) { box.appendChild(bkEl('p', 'bk-small', W1_SI_TEXT.noLines)); return; }
+  W1_SI.lines.forEach(function(l, i) {
+    const row = bkEl('div', 'bk-row'); row.setAttribute('data-si-line', String(i));
+    row.appendChild(bkEl('span', '', l.name + ' x ' + bkNum(l.quantity)));
+    const b = bkBtn(W1_SI_TEXT.remove, function() { if (W1_SI.sent) return; W1_SI.lines.splice(i, 1); w1SiDrawLines(); });
+    row.appendChild(b);
+    box.appendChild(row);
+  });
+}
+function w1SiAddLine() {
+  if (W1_SI.sent) return;
+  const id = document.getElementById('si-product').value;
+  const q = Number(document.getElementById('si-line-qty').value);
+  const hit = w1SiAllProducts().filter(function(p) { return String(p.id) === id; })[0];
+  if (!hit || !isFinite(q) || q < 1 || Math.floor(q) !== q) { w1SiMsg('si-invoice-msg', W1_SI_TEXT.badLines, true); return; }
+  w1SiMsg('si-invoice-msg', '', false);
+  W1_SI.lines.push({ productId: hit.id, name: String(hit.name || ''), quantity: q });
+  w1SiDrawLines();
+}
+
+// Builds the exact request from the form. Returns null (and tells the seller) when something is not valid.
+function w1SiBuildInvoice() {
+  if (!W1_SI.lines.length) { w1SiMsg('si-invoice-msg', W1_SI_TEXT.badLines, true); return null; }
+  const v = function(id) { const e = document.getElementById(id); return e ? e.value : ''; };
+  const discount = w1SiNum(v('si-discount')); const shipping = w1SiNum(v('si-shipping')); const tax = w1SiNum(v('si-tax')); const paid = w1SiNum(v('si-paid'));
+  if ([discount, shipping, tax, paid].some(function(n) { return n !== null && isNaN(n); })) { w1SiMsg('si-invoice-msg', W1_SI_TEXT.badNumber, true); return null; }
+  const req = {
+    items: W1_SI.lines.map(function(l) { return { productId: l.productId, quantity: l.quantity }; }),
+    pricingMode: v('si-pricing'), paymentStatus: v('si-payment'), language: currentLang
+  };
+  if (W1_SI_DOOR.pricing.indexOf(req.pricingMode) < 0 || W1_SI_DOOR.payment.indexOf(req.paymentStatus) < 0) { w1SiMsg('si-invoice-msg', W1_SI_TEXT.badNumber, true); return null; }
+  const name = v('si-cname').trim(); const phone = v('si-cphone').trim();
+  if (name) req.customerName = name;
+  if (phone) req.customerPhone = phone;
+  if (discount !== null) req.discountPercent = discount;
+  if (shipping !== null) req.shipping = shipping;
+  if (tax !== null) req.taxPercent = tax;
+  if (paid !== null && req.paymentStatus === 'partial') req.amountPaid = paid;
+  return req;
+}
+function w1SiAskInvoice() {
+  if (W1_SI.sent || W1_SI.busy) return;
+  const req = w1SiBuildInvoice();
+  if (!req) return;
+  w1SiMsg('si-invoice-msg', '', false);
+  w1SiOpenConfirm({ kind: 'invoice', request: req }, W1_SI_TEXT.confirmInvoice1 + String(req.items.length) + W1_SI_TEXT.confirmInvoice2);
+}
+
+window.w1SiPressConfirm = async function() {
+  const p = W1_SI.pending;
+  if (!p || W1_SI.busy) return;
+  W1_SI.busy = true;
+  const go = document.getElementById('si-confirm-go'); if (go) go.disabled = true;
+  try {
+    if (p.kind === 'stock') {
+      const r = await callSellerStock(W1_SI_DOOR.actions.set, { productId: p.productId, quantity: p.quantity });
+      w1SiCloseConfirm();
+      if (r && r.ok === true) { w1SiMsg('si-stock-msg', W1_SI_TEXT.stockSaved, false); await w1SiLoadKeep(W1_SI_TEXT.stockSaved); }
+      else w1SiMsg('si-stock-msg', w1SiDoorText(r), true);
+      return;
+    }
+    // Invoice: sent once. After any answer the form is locked until "Start another invoice".
+    W1_SI.sent = true;
+    const r = await callSellerStock(W1_SI_DOOR.actions.create, p.request);
+    w1SiCloseConfirm();
+    if (r && r.ok === true) {
+      w1SiMsg('si-invoice-msg', W1_SI_TEXT.created, false);
+      w1SiShowInvoice(r.invoice || {}, 'si-invoice-result');
+    } else {
+      w1SiMsg('si-invoice-msg', w1SiDoorText(r), true);
+      const code = r && (r.error || r.code);
+      // A plain refusal wrote nothing, so the seller may fix the form and try again. Anything unclear stays locked.
+      if (W1_SI_DOOR.doorMessageCodes.indexOf(code) >= 0 || code === 'relogin' || code === 'not_logged_in' || code === 'not_available') W1_SI.sent = false;
+    }
+    const nb = document.getElementById('si-new'); if (nb) nb.style.display = W1_SI.sent ? '' : 'none';
+    const cb = document.getElementById('si-create'); if (cb) cb.disabled = W1_SI.sent;
+  } finally { W1_SI.busy = false; if (go) go.disabled = false; }
+};
+async function w1SiLoadKeep(text) { await w1SiLoad(); w1SiMsg('si-stock-msg', text, false); }
+
+function w1SiMoney(inv, n) {
+  const d = Number(inv.currencyDigits); const v = Number(n);
+  const x = isFinite(v) ? v : 0;
+  let s;
+  try { s = x.toLocaleString(currentLang, { minimumFractionDigits: isFinite(d) ? d : 0, maximumFractionDigits: isFinite(d) ? d : 2 }); } catch (e) { s = String(x); }
+  return s + (inv.currency ? ' ' + String(inv.currency) : '');
+}
+function w1SiShowInvoice(inv, targetId) {
+  const box = document.getElementById(targetId);
+  if (!box) return;
+  box.textContent = '';
+  (Array.isArray(inv.lines) ? inv.lines : []).forEach(function(l) {
+    box.appendChild(bkEl('div', 'bk-row', String(l.name || l.productName || '') + ' x ' + bkNum(l.quantity) + '  ' + w1SiMoney(inv, l.total !== undefined ? l.total : l.lineTotal)));
+  });
+  [['subtotal', inv.subtotal], ['discount', inv.discount], ['tax', inv.tax], ['total', inv.total], ['paid', inv.amountPaid], ['balance', inv.balanceDue]].forEach(function(x) {
+    if (x[1] === undefined || x[1] === null) return;
+    box.appendChild(bkEl('div', 'bk-row', W1_SI_TEXT[x[0]] + ': ' + w1SiMoney(inv, x[1])));
+  });
+}
+async function w1SiShowOrder() {
+  const id = document.getElementById('si-order').value.trim();
+  if (!id) { w1SiMsg('si-order-msg', W1_SI_TEXT.noOrder, true); return; }
+  w1SiMsg('si-order-msg', W1_SI_TEXT.working, false);
+  const r = await callSellerStock(W1_SI_DOOR.actions.fromOrder, { orderId: id, language: currentLang });
+  if (r && r.ok === true) { w1SiMsg('si-order-msg', '', false); w1SiShowInvoice(r.invoice || {}, 'si-order-result'); }
+  else w1SiMsg('si-order-msg', w1SiDoorText(r), true);
+}
+function w1SiNewInvoice() {
+  W1_SI.sent = false; W1_SI.lines = [];
+  w1SiDrawLines();
+  ['si-cname', 'si-cphone', 'si-discount', 'si-shipping', 'si-tax', 'si-paid'].forEach(function(id) { const e = document.getElementById(id); if (e) e.value = ''; });
+  const res = document.getElementById('si-invoice-result'); if (res) res.textContent = '';
+  w1SiMsg('si-invoice-msg', '', false);
+  const nb = document.getElementById('si-new'); if (nb) nb.style.display = 'none';
+  const cb = document.getElementById('si-create'); if (cb) cb.disabled = false;
+}
+
+function w1SiField(row, label, id, type) {
+  const wrap = bkEl('label', 'bk-small', label + ' ');
+  const inp = document.createElement('input'); inp.type = type || 'text'; inp.id = id;
+  if (type === 'number') { inp.min = '0'; inp.step = 'any'; }
+  wrap.appendChild(inp); row.appendChild(wrap);
+}
+function w1SiSelect(row, label, id, values, names) {
+  const wrap = bkEl('label', 'bk-small', label + ' ');
+  const sel = document.createElement('select'); sel.id = id;
+  values.forEach(function(v) { const o = document.createElement('option'); o.value = v; o.textContent = names[v] || v; sel.appendChild(o); });
+  wrap.appendChild(sel); row.appendChild(wrap);
+}
+
+function w1SiRender() {
+  const box = document.getElementById('si-content');
+  if (!box) return;
+  box.textContent = '';
+  box.appendChild(bkEl('div', 'bk-title', W1_SI_TEXT.stockTitle));
+  const sc = bkEl('div', 'bk-card');
+  const sm = bkEl('div', 'bk-msg'); sm.id = 'si-stock-msg'; sc.appendChild(sm);
+  const rows = bkEl('div'); rows.id = 'si-stock-rows'; sc.appendChild(rows);
+  const rr = bkEl('div', 'bk-row'); rr.appendChild(bkBtn(W1_SI_TEXT.refresh, function() { w1SiLoad(); }, 'si-refresh')); sc.appendChild(rr);
+  box.appendChild(sc);
+
+  box.appendChild(bkEl('div', 'bk-title', W1_SI_TEXT.invoiceTitle));
+  const ic = bkEl('div', 'bk-card');
+  const pr = bkEl('div', 'bk-row');
+  const sel = document.createElement('select'); sel.id = 'si-product'; pr.appendChild(sel);
+  const q = document.createElement('input'); q.type = 'number'; q.min = '1'; q.step = '1'; q.value = '1'; q.id = 'si-line-qty'; q.className = 'si-qty'; pr.appendChild(q);
+  pr.appendChild(bkBtn(W1_SI_TEXT.addLine, function() { w1SiAddLine(); }, 'si-add'));
+  ic.appendChild(pr);
+  const lines = bkEl('div'); lines.id = 'si-lines'; ic.appendChild(lines);
+  const r1 = bkEl('div', 'bk-row');
+  w1SiField(r1, W1_SI_TEXT.customerName, 'si-cname'); w1SiField(r1, W1_SI_TEXT.customerPhone, 'si-cphone', 'tel');
+  ic.appendChild(r1);
+  const r2 = bkEl('div', 'bk-row');
+  w1SiSelect(r2, W1_SI_TEXT.pricing, 'si-pricing', W1_SI_DOOR.pricing, W1_SI_TEXT.pricingNames);
+  w1SiSelect(r2, W1_SI_TEXT.paymentStatus, 'si-payment', W1_SI_DOOR.payment, W1_SI_TEXT.paymentNames);
+  ic.appendChild(r2);
+  const r3 = bkEl('div', 'bk-row');
+  w1SiField(r3, W1_SI_TEXT.discountPercent, 'si-discount', 'number'); w1SiField(r3, W1_SI_TEXT.shipping, 'si-shipping', 'number');
+  w1SiField(r3, W1_SI_TEXT.taxPercent, 'si-tax', 'number'); w1SiField(r3, W1_SI_TEXT.amountPaid, 'si-paid', 'number');
+  ic.appendChild(r3);
+  const msg = bkEl('div', 'bk-msg'); msg.id = 'si-invoice-msg'; ic.appendChild(msg);
+  const br = bkEl('div', 'bk-row');
+  br.appendChild(bkBtn(W1_SI_TEXT.create, function() { w1SiAskInvoice(); }, 'si-create'));
+  const nb = bkBtn(W1_SI_TEXT.newInvoice, function() { w1SiNewInvoice(); }, 'si-new'); nb.style.display = 'none'; br.appendChild(nb);
+  ic.appendChild(br);
+  const res = bkEl('div'); res.id = 'si-invoice-result'; ic.appendChild(res);
+  box.appendChild(ic);
+
+  box.appendChild(bkEl('div', 'bk-title', W1_SI_TEXT.orderTitle));
+  const oc = bkEl('div', 'bk-card');
+  const or = bkEl('div', 'bk-row');
+  const oi = document.createElement('input'); oi.type = 'text'; oi.id = 'si-order'; oi.placeholder = W1_SI_TEXT.orderPlaceholder; or.appendChild(oi);
+  or.appendChild(bkBtn(W1_SI_TEXT.show, function() { w1SiShowOrder(); }, 'si-show'));
+  oc.appendChild(or);
+  const om = bkEl('div', 'bk-msg'); om.id = 'si-order-msg'; oc.appendChild(om);
+  const ores = bkEl('div'); ores.id = 'si-order-result'; oc.appendChild(ores);
+  box.appendChild(oc);
+
+  W1_SI.lines = []; W1_SI.sent = false;
+  w1SiDrawLines(); w1SiDrawPicker();
+}
+
+window.openStockInvoices = function() {
+  if (!W1_SI.flag) return;
+  document.getElementById('settings-tab-content').style.display = 'none';
+  const panel = document.getElementById('si-tab-content');
+  panel.style.display = 'flex';
+  panel.classList.remove('screen-transition');
+  void panel.offsetWidth;
+  panel.classList.add('screen-transition');
+  w1SiCloseConfirm();
+  w1SiRender();
+  w1SiLoad();
+};
+window.closeStockInvoices = function() {
+  w1SiCloseConfirm();
+  document.getElementById('si-tab-content').style.display = 'none';
+  document.getElementById('settings-tab-content').style.display = 'block';
+};
+// The row is hidden while the flag is off. With the flag on it appears only after the door answers (door gating).
+(function() {
+  const row = document.getElementById('si-menu-row');
+  if (!row) return;
+  if (!W1_SI.flag) { row.style.display = 'none'; return; }
+  w1GateRegister('si-menu-row', SELLER_STOCK_URL, 'availability');
+})();
+</script>
+<!-- w1-stock-invoices-screen:js:end -->
 </body>
 </html>
