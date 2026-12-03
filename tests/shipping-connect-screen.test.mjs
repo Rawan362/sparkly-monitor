@@ -94,6 +94,7 @@ async function openApp(answer, calls, token) {
         SELLER_CHAT_ID = 'seller-test';
         document.getElementById('app').style.display = 'flex';
         document.getElementById('business-tab-content').style.display = 'flex';
+        document.getElementById('w1sh-tab-content').style.display = 'flex'; // the card lives in the Shipping window
         window.getValidAuthToken = async () => tok;
       }, token === undefined ? 'login-jwt' : token);
       break;
@@ -199,7 +200,7 @@ test('reading the instructions: not available yet; questions; an address the doc
   await load(t.page);
   await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc', { state: 'attached' });
   await fill(t.page, 'w1-sc-doc', 'doc'); await tap(t.page, '[data-w1-sc="Read the instructions"]');
-  await t.page.waitForFunction(() => /not available yet/.test(document.getElementById('w1-sc-msg').textContent));
+  await t.page.waitForFunction(() => /not switched on yet/.test(document.getElementById('w1-sc-msg').textContent));
   assert.equal(acts(calls, 'draft').length, 1);
   calls = [];
   t = await openApp(FLOW({ draft: { json: { ok: true, needsMore: true, questions: ['What is the base address?'] } } }), calls);
@@ -303,7 +304,7 @@ test('a ready-made setup: checked as text first, then saveDraft once with the co
 });
 
 test('a refused setup shows the door\'s problem paths as plain text; a refusal, 429 or lost connection is never resent', { skip }, async () => {
-  for (const [door, re] of [[{ json: { ok: false, error: 'config_invalid', message: 'door words', errors: ['route', 'allowedHosts[0]'] } }, /Problems found: route, allowedHosts\[0\]/], [{ json: { ok: false, error: 'route_mismatch' } }, /does not fit this connection/], [{ status: 429 }, /Too many tries/], [{ abort: true }, /No answer\. Nothing was resent/]]) {
+  for (const [door, re] of [[{ json: { ok: false, error: 'config_invalid', message: 'door words', errors: ['route', 'allowedHosts[0]'] } }, /Problems found: route, allowedHosts\[0\]/], [{ json: { ok: false, error: 'route_mismatch' } }, /does not fit how this shipping company connects/], [{ status: 429 }, /Too many tries/], [{ abort: true }, /No answer\. Nothing was resent/]]) {
     const calls = [];
     const { page } = await openApp(FLOW({ saveDraft: door }), calls);
     await load(page);

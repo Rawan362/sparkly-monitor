@@ -70,6 +70,7 @@ async function openApp(theme) {
         SELLER_CHAT_ID = 'seller-test';
         document.getElementById('app').style.display = 'flex';
         document.getElementById('business-tab-content').style.display = 'flex';
+        document.getElementById('w1sh-tab-content').style.display = 'flex'; // the shipping card lives in the Shipping window
         window.getValidAuthToken = async () => 'login-jwt';
       }, theme);
       break;

@@ -170,7 +170,7 @@ test('fail open: door off (503, 404, 502, not_available, not_ready, refused conn
 });
 
 test('a save the door refuses stays on the pop-up with plain words and is not repeated by itself; 429 too', { skip }, async () => {
-  for (const [save, re] of [[{ json: { ok: false, error: 'bad_input', message: 'door words' } }, /check the address/], [{ status: 429 }, /Too many tries/], [{ json: { ok: false, error: 'failed' } }, /Nothing was saved/]]) {
+  for (const [save, re] of [[{ json: { ok: false, error: 'bad_input', message: 'door words' } }, /check the address/], [{ status: 429 }, /Too many tries/], [{ json: { ok: false, error: 'failed' } }, /nothing was changed/]]) {
     const { page, calls } = await openApp({ loc: (b) => (b.action === 'get' ? GET_NONE : save) });
     await page.evaluate(() => startApp()); await page.waitForSelector('#w1-loc-overlay');
     await fillAll(page, { address: 'Street 1', city: 'Baghdad', name: 'Iraq', country: 'IQ' });
