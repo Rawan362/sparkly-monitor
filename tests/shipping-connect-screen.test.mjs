@@ -200,7 +200,7 @@ test('reading the instructions: not available yet; questions; an address the doc
   await load(t.page);
   await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc', { state: 'attached' });
   await fill(t.page, 'w1-sc-doc', 'doc'); await tap(t.page, '[data-w1-sc="Read the instructions"]');
-  await t.page.waitForFunction(() => /not switched on yet/.test(document.getElementById('w1-sc-msg').textContent));
+  await t.page.waitForFunction(() => /not available yet/.test(document.getElementById('w1-sc-msg').textContent));
   assert.equal(acts(calls, 'draft').length, 1);
   calls = [];
   t = await openApp(FLOW({ draft: { json: { ok: true, needsMore: true, questions: ['What is the base address?'] } } }), calls);
