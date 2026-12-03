@@ -422,3 +422,59 @@ test('a set_cap gap sets the daily limit through the changes door: prepare, one 
   assert.equal(nexts, 2);
   assert.match(await page.$eval('#w1-cc-summary', (e) => e.textContent), /Daily budget: 10 USD/);
 });
+
+// ---- Theme contrast of the Ads chat panel (light and dark) ----
+// Measures every visible text, input, button and border inside the root; returns the list of failures.
+function measureCc() {
+  return (sel) => {
+    const cv = document.createElement('canvas'); cv.width = 1; cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+    const rgba = (css) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = css; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3]]; };
+    const lum = (c) => { const f = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+    const ratio = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] === 255) return c; } return rgba(getComputedStyle(document.body).backgroundColor).slice(3)[0] === 255 ? rgba(getComputedStyle(document.body).backgroundColor) : rgba(getComputedStyle(document.documentElement).backgroundColor); };
+    const out = []; let checked = 0;
+    const root = document.querySelector(sel); if (!root) return { missing: true, out, checked };
+    const els = [root].concat([...root.querySelectorAll('*')]);
+    for (const el of els) {
+      const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const bg = bgOf(el);
+      const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+      const isField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
+      const large = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.66 && parseInt(cs.fontWeight, 10) >= 700);
+      if (own || (isField && (el.value || el.placeholder))) {
+        const fg = rgba(cs.color); const r = ratio(fg, bg); checked++;
+        if (r < (large ? 3 : 4.5)) out.push((el.id || el.tagName) + ' text ' + r.toFixed(2));
+      }
+      if (isField && el.placeholder && !el.value) {
+        const pc = rgba(getComputedStyle(el, '::placeholder').color); const r = ratio(pc, bgOf(el)); checked++;
+        if (r < 4.5) out.push((el.id || el.tagName) + ' placeholder ' + r.toFixed(2));
+      }
+      if (isField || el.tagName === 'BUTTON') {
+        const bw = parseFloat(cs.borderTopWidth);
+        const fill = rgba(cs.backgroundColor);
+        const parent = bgOf(el.parentElement || el);
+        if (bw > 0 && cs.borderTopStyle !== 'none') { const r = ratio(rgba(cs.borderTopColor), parent); checked++; if (r < 3) out.push((el.id || el.tagName) + ' border ' + r.toFixed(2)); }
+        else if (!own && !isField) { /* icon-only button: nothing to measure */ }
+        else if (fill[3] === 255 && bw === 0) { const r = ratio(fill, parent); /* a filled button needs no border; its text is measured above */ void r; }
+      }
+    }
+    return { out, checked };
+  };
+}
+
+
+for (const theme of ['light', 'dark']) {
+  test('ads chat panel (' + theme + '): card, question, fields, placeholder, buttons and borders contrast', { skip }, async () => {
+    const calls = [];
+    const { page } = await opened((b) => STATUS(b) || { json: Q1 }, calls);
+    await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
+    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+    await page.click('text=New campaign'); await settle(page);
+    const card = await page.evaluate(() => getComputedStyle(document.getElementById('w1-cc-card')).backgroundColor);
+    const lum = card.match(/\d+/g).map(Number); const bright = (lum[0] + lum[1] + lum[2]) / 3;
+    assert.ok(theme === 'dark' ? bright < 100 : bright > 200, 'card brightness ' + bright);
+    const r = await page.evaluate(measureCc(), '#w1-cc-card');
+    assert.ok(r.checked >= 5, 'checked ' + r.checked);
+    assert.deepEqual(r.out, []);
+  });
+}

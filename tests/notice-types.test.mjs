@@ -186,3 +186,39 @@ test('a notice text with HTML in it is shown as text, not as markup', { skip }, 
   assert.equal(it.message, '<img src=x onerror=alert(1)>');
   assert.equal(await page.$('.notification-item img'), null);
 });
+
+// ---- four more notice types (Seller Alerts door, backend PR 437): the broadcast heads-up and three owner notices ----
+const MORE_TYPES = {
+  broadcast_heads_up: 'Broadcast goes out tomorrow',
+  storage_cleanup_done: 'Storage cleanup finished',
+  storage_cleanup_failed: 'Storage cleanup problem',
+  seller_not_identified: 'Message not matched to a seller'
+};
+const MORE_ROWS = Object.keys(MORE_TYPES).map((type, i) => ({ id: 200 + i, type, title: 'T ' + type, message: 'M ' + type }));
+
+test('each of the four more types shows its label, one icon, its title and message as text; only the broadcast heads-up has a tap target', { skip }, async () => {
+  const { page, errors } = await openPanel(MORE_ROWS, []);
+  for (const row of MORE_ROWS) {
+    const it = await itemOf(page, row.id);
+    assert.equal(it.label, MORE_TYPES[row.type], row.type);
+    assert.equal(it.icons, 1, 'icon for ' + row.type);
+    assert.equal(it.title, 'T ' + row.type); assert.equal(it.message, 'M ' + row.type);
+    if (row.type === 'broadcast_heads_up') assert.equal(it.onclick, 'w1OpenBroadcastFromNotice(' + row.id + ')');
+    else assert.equal(it.onclick, 'discussNotification(' + row.id + ')', row.type);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('tapping the broadcast heads-up marks it read once, closes the panel and opens Business settings at the Broadcast section', { skip }, async () => {
+  const patches = [];
+  const { page } = await openPanel(MORE_ROWS, patches);
+  await page.evaluate(() => { window.__biz = 0; window.openBusinessPanel = async () => { window.__biz++; }; });
+  await page.click('.notification-item[data-id="200"] .notification-item-body');
+  await page.waitForFunction(() => window.__biz === 1);
+  assert.equal(await page.$eval('#seller-notifications-tab-content', (e) => e.style.display), 'none');
+  const marks = patches.filter((p) => p.url.includes('id=eq.200'));
+  assert.equal(marks.length, 1); assert.deepEqual(JSON.parse(marks[0].body), { is_read: true });
+  assert.equal(await page.evaluate(() => window.__chats), 0);
+  await page.close();
+});
