@@ -4208,6 +4208,13 @@
   #bk-confirm .bk-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
   #bk-confirm-go { background: var(--accent); color: #fff; border-color: var(--accent); }
 /* w1-import-barcode:css:end */
+  /* w1-theme-contrast:css:start */
+  :root { --w1-subtle: color-mix(in srgb, var(--text-muted) 60%, var(--text)); --w1-edge: var(--text-muted); --w1-danger-text: color-mix(in srgb, var(--danger) 70%, var(--text)); }
+  #w1-loc-overlay, #w1-sc-card { color-scheme: light; }
+  html[data-theme="dark"] #w1-loc-overlay, html[data-theme="dark"] #w1-sc-card { color-scheme: dark; }
+  #w1-loc-overlay input::placeholder, #w1-sc-card input::placeholder, #w1-sc-card textarea::placeholder { color: var(--w1-subtle); opacity: 1; }
+  #w1-loc-overlay input:focus-visible, #w1-loc-overlay button:focus-visible, #w1-sc-card input:focus-visible, #w1-sc-card textarea:focus-visible, #w1-sc-card select:focus-visible, #w1-sc-card button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* w1-theme-contrast:css:end */
 </style>
 </head>
 <body>
@@ -23409,10 +23416,10 @@ function w1ScErrorText(r) {
 function w1ScEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
 function w1ScStr(v) { return typeof v === 'string' ? v : ''; }
 function w1ScBtn(text, fn) {
-  const b = w1ScEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
+  const b = w1ScEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
   b.type = 'button'; b.setAttribute('data-w1-sc', text); b.addEventListener('click', fn); return b;
 }
-function w1ScMsg(text, isError) { const m = document.getElementById('w1-sc-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1ScMsg(text, isError) { const m = document.getElementById('w1-sc-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--w1-subtle)'; }
 function w1ScCard() {
   let card = document.getElementById('w1-sc-card');
   if (card) return card;
@@ -23428,7 +23435,7 @@ function w1ScForget() { W1_SC.viaCatalog = false; W1_SC.chat = null; W1_SC.lastT
 function w1ScInput(parent, id, label, opts) {
   parent.appendChild(w1ScEl('div', label, 'font-size:12.5px;margin-top:8px;'));
   const n = document.createElement(opts && opts.area ? 'textarea' : 'input'); n.id = id; if (!(opts && opts.area)) n.type = (opts && opts.type) || 'text'; if (opts && opts.rows) n.rows = opts.rows;
-  n.autocomplete = 'off'; n.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; parent.appendChild(n); return n;
+  n.autocomplete = 'off'; n.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid var(--w1-edge);background:var(--panel);color:var(--text);font-size:14px;box-sizing:border-box;'; parent.appendChild(n); return n;
 }
 function w1ScVal(id) { const e = document.getElementById(id); return e ? String(e.value || '') : ''; }
 function w1ScCodText(c) { if (!c || typeof c !== 'object') return ''; const a = w1ScStr(c.amount); return a ? a + ' ' + w1ScStr(c.currency) + (c.collected === true ? ' (collected)' : '') : ''; }
@@ -23452,7 +23459,7 @@ function w1ScRenderList(body) {
   W1_SC.conns.forEach(function (c) {
     const it = w1ScEl('div', '', 'border-top:1px solid var(--border);padding:8px 0;');
     it.appendChild(w1ScEl('div', (w1ScStr(c.label) || '-') + '  |  ' + (W1_SC_TEXT.routes[c.route] || ''), 'font-weight:600;font-size:14px;'));
-    it.appendChild(w1ScEl('div', W1_SC_TEXT.states[c.state] || w1ScStr(c.state), 'font-size:12.5px;color:var(--text-muted);'));
+    it.appendChild(w1ScEl('div', W1_SC_TEXT.states[c.state] || w1ScStr(c.state), 'font-size:12.5px;color:var(--w1-subtle);'));
     it.appendChild(w1ScBtn(W1_SC_TEXT.continue, function () {
       W1_SC.cur = c; W1_SC.missing = [];
       // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
@@ -23469,15 +23476,15 @@ function w1ScRenderList(body) {
   // Only the shipping companies of the seller's country (the catalog), with a button for the others. Without a catalog (the door has none, the country is not known, anything odd)
   // the form for a link or a chat is shown straight away, as before.
   const catalog = W1_SC.carriers.length > 0;
-  if (W1_SC.countryMissing) nb.appendChild(w1ScEl('div', W1_SC_TEXT.countryMissing, 'font-size:12.5px;color:var(--danger);margin-top:4px;'));
+  if (W1_SC.countryMissing) nb.appendChild(w1ScEl('div', W1_SC_TEXT.countryMissing, 'font-size:12.5px;color:var(--w1-danger-text);margin-top:4px;'));
   if (catalog) {
     const cn = w1ScCountryName(W1_SC.country);
-    nb.appendChild(w1ScEl('div', W1_SC_TEXT.carriersTitle + (cn || W1_SC.country) + '. ' + W1_SC_TEXT.carriersPick, 'font-size:12.5px;color:var(--text-muted);margin-top:4px;'));
+    nb.appendChild(w1ScEl('div', W1_SC_TEXT.carriersTitle + (cn || W1_SC.country) + '. ' + W1_SC_TEXT.carriersPick, 'font-size:12.5px;color:var(--w1-subtle);margin-top:4px;'));
     W1_SC.carriers.forEach(function (c) { nb.appendChild(w1ScBtn(c.name, function () { w1ScStartCarrier(c); })); });
     const nh = w1ScBtn(W1_SC_TEXT.notHere, function () { W1_SC.showForm = true; w1ScShow(); }); nh.id = 'w1-sc-nothere'; nb.appendChild(nh);
   }
   if (!catalog || W1_SC.showForm) {
-    if (catalog) nb.appendChild(w1ScEl('div', W1_SC_TEXT.notHereHelp, 'font-size:12.5px;color:var(--text-muted);margin-top:8px;'));
+    if (catalog) nb.appendChild(w1ScEl('div', W1_SC_TEXT.notHereHelp, 'font-size:12.5px;color:var(--w1-subtle);margin-top:8px;'));
     w1ScInput(nb, 'w1-sc-label', W1_SC_TEXT.label);
     nb.appendChild(w1ScEl('div', W1_SC_TEXT.route, 'font-size:12.5px;margin-top:8px;'));
     const sel = document.createElement('select'); sel.id = 'w1-sc-route'; sel.style.cssText = 'padding:8px;border-radius:8px;';
@@ -23520,8 +23527,8 @@ function w1ScChatDraw() {
   const c = w1ScChatState();
   c.log.forEach(function (m) {
     const mine = m.who === 'you';
-    const b = w1ScEl('div', '', 'max-width:90%;margin:4px 0;padding:6px 10px;border-radius:12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word;' + (mine ? 'margin-left:auto;background:var(--border);' : 'border:1px solid var(--border);'));
-    b.appendChild(w1ScEl('div', mine ? W1_SC_TEXT.chatYou : W1_SC_TEXT.chatUs, 'font-size:11px;color:var(--text-muted);'));
+    const b = w1ScEl('div', '', 'max-width:90%;margin:4px 0;padding:6px 10px;border-radius:12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word;' + (mine ? 'margin-left:auto;background:var(--border);' : 'border:1px solid var(--w1-edge);'));
+    b.appendChild(w1ScEl('div', mine ? W1_SC_TEXT.chatYou : W1_SC_TEXT.chatUs, 'font-size:11px;color:var(--w1-subtle);'));
     b.appendChild(w1ScEl('div', m.text));
     log.appendChild(b);
   });
@@ -23532,11 +23539,11 @@ function w1ScChatDraw() {
     s.lines.forEach(function (l) { sm.appendChild(w1ScEl('div', l, 'font-size:13px;')); });
     if (s.keys.length) sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatKeys + s.keys.join(', '), 'font-size:13px;margin-top:4px;'));
     if (s.hostsToConfirm.length) {
-      sm.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;'));
-      s.hostsToConfirm.forEach(function (h) { sm.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); });
+      sm.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--w1-danger-text);margin-top:6px;font-weight:600;'));
+      s.hostsToConfirm.forEach(function (h) { sm.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--w1-danger-text);')); });
     }
     sm.appendChild(w1ScBtn(W1_SC_TEXT.chatYes, w1ScChatConfirm));
-    sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatNotYet, 'font-size:12px;color:var(--text-muted);'));
+    sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatNotYet, 'font-size:12px;color:var(--w1-subtle);'));
   } }
   const send = document.querySelector('[data-w1-sc="Send"]'); if (send) send.disabled = c.unavailable;
   log.scrollTop = log.scrollHeight;
@@ -23544,9 +23551,9 @@ function w1ScChatDraw() {
 function w1ScRenderChat(body) {
   w1ScChatState();
   body.appendChild(w1ScEl('div', W1_SC_TEXT.chatTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatHelp, 'font-size:12.5px;color:var(--text-muted);'));
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatNoKeys, 'font-size:12.5px;color:var(--danger);'));
-  const log = w1ScEl('div', '', 'border:1px solid var(--border);border-radius:10px;padding:6px;margin-top:6px;max-height:260px;overflow:auto;min-height:40px;');
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatNoKeys, 'font-size:12.5px;color:var(--w1-danger-text);'));
+  const log = w1ScEl('div', '', 'border:1px solid var(--w1-edge);border-radius:10px;padding:6px;margin-top:6px;max-height:260px;overflow:auto;min-height:40px;');
   log.id = 'w1-sc-chatlog'; log.setAttribute('role', 'log'); log.setAttribute('aria-live', 'polite'); body.appendChild(log);
   const sm = w1ScEl('div', '', 'margin-top:6px;'); sm.id = 'w1-sc-summary'; body.appendChild(sm);
   const inp = w1ScInput(body, 'w1-sc-chat-input', '', { area: true, rows: 3 }); inp.placeholder = W1_SC_TEXT.chatPlaceholder; inp.maxLength = 20000;
@@ -23659,7 +23666,7 @@ function w1ScRenderDocument(body) {
   fold.appendChild(w1ScEl('summary', W1_SC_TEXT.chatFallback, 'font-size:13px;cursor:pointer;'));
   body = fold.appendChild(w1ScEl('div'));
   body.appendChild(w1ScEl('div', W1_SC_TEXT.docTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.docHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.docHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
   w1ScInput(body, 'w1-sc-doc', W1_SC_TEXT.docText, { area: true, rows: 6 });
   w1ScInput(body, 'w1-sc-link', W1_SC_TEXT.docLink);
   if (W1_SC.questions.length) {
@@ -23669,7 +23676,7 @@ function w1ScRenderDocument(body) {
   }
   body.appendChild(w1ScBtn(W1_SC_TEXT.docRead, w1ScDraft));
   body.appendChild(w1ScEl('div', W1_SC_TEXT.readyTitle, 'font-weight:600;font-size:13.5px;margin-top:14px;'));
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.readyHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.readyHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
   w1ScInput(body, 'w1-sc-ready', W1_SC_TEXT.readyBox, { area: true, rows: 6 });
   body.appendChild(w1ScBtn(W1_SC_TEXT.readyUse, w1ScReady));
   const host = document.getElementById('w1-sc-body'); if (host) host.appendChild(fold);
@@ -23677,10 +23684,10 @@ function w1ScRenderDocument(body) {
 
 function w1ScRenderHosts(body, hr) {
   body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
   const not = Array.isArray(hr.notInDocument) ? hr.notInDocument : [];
   if (W1_SC.viaCatalog) { body.appendChild(w1ScEl('div', W1_SC_TEXT.sharedNote, 'font-size:13px;margin-top:6px;font-weight:600;')); not.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;')); }); }
-  else if (not.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;')); not.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); }); }
+  else if (not.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--w1-danger-text);margin-top:6px;font-weight:600;')); not.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--w1-danger-text);')); }); }
   const ch = Array.isArray(hr.credentialHosts) ? hr.credentialHosts : [];
   if (ch.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.credentialHosts, 'font-size:12.5px;margin-top:6px;')); ch.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;')); }); }
   const rest = (Array.isArray(hr.hosts) ? hr.hosts : []).filter(function (h) { return ch.indexOf(h) < 0 && not.indexOf(h) < 0; });
@@ -23693,14 +23700,14 @@ function w1ScRenderHosts(body, hr) {
 function w1ScRenderPending(body) {
   const p = W1_SC.hostsToConfirm;
   body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;'));
-  p.hosts.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); });
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--w1-danger-text);margin-top:6px;font-weight:600;'));
+  p.hosts.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--w1-danger-text);')); });
   body.appendChild(w1ScBtn(W1_SC_TEXT.hostsOk, w1ScSaveDraft));
 }
 
 function w1ScRenderKeys(body) {
   body.appendChild(w1ScEl('div', W1_SC_TEXT.keysTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.keyHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.keyHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
   const labels = {}; const hr = W1_SC.hostReview; if (hr && Array.isArray(hr.credentials)) hr.credentials.forEach(function (k) { if (k && k.name) labels[k.name] = w1ScStr(k.label); });
   W1_SC.missing.forEach(function (name, i) {
     const inp = w1ScInput(body, 'w1-sc-key-' + i, labels[name] || name, { type: 'password' });
@@ -23717,7 +23724,7 @@ function w1ScRenderTest(body) {
   body.appendChild(w1ScBtn(W1_SC_TEXT.testBtn, w1ScTest));
   if (t && t.result) {
     const r = t.result;
-    body.appendChild(w1ScEl('div', W1_SC_TEXT.testShown, 'font-size:12.5px;color:var(--text-muted);margin-top:8px;'));
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.testShown, 'font-size:12.5px;color:var(--w1-subtle);margin-top:8px;'));
     const row = function (l, v) { if (v) body.appendChild(w1ScEl('div', l + ': ' + v, 'font-size:13px;')); };
     row(W1_SC_TEXT.status, W1_SC_STATUS[r.status] || ''); row(W1_SC_TEXT.carrierSaid, w1ScStr(r.rawStatus)); row(W1_SC_TEXT.where, w1ScStr(r.location)); row(W1_SC_TEXT.expected, w1ScStr(r.expectedAt)); row(W1_SC_TEXT.cod, w1ScCodText(r.cod));
   }
@@ -23734,14 +23741,14 @@ function w1ScRenderTest(body) {
   }
   if (t && t.confirmToken) {
     body.appendChild(w1ScEl('div', W1_SC_TEXT.confirmTitle, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
-    body.appendChild(w1ScEl('div', W1_SC_TEXT.confirmHelp, 'font-size:12.5px;color:var(--text-muted);'));
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.confirmHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
     body.appendChild(w1ScBtn(W1_SC_TEXT.connect, w1ScConfirm));
   }
 }
 
 function w1ScRenderParcels(body) {
   body.appendChild(w1ScEl('div', W1_SC_TEXT.parcelsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.parcelsHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.parcelsHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
   w1ScInput(body, 'w1-sc-parcels', W1_SC_TEXT.tracking, { area: true, rows: 4 });
   w1ScInput(body, 'w1-sc-order', W1_SC_TEXT.parcelsOrder);
   body.appendChild(w1ScBtn(W1_SC_TEXT.addParcels, w1ScAddParcels));
@@ -24242,14 +24249,14 @@ function w1LocPopup(opts) {
   const old = document.getElementById('w1-loc-overlay'); if (old) old.remove();
   const ov = w1LocEl('div', '', 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;');
   ov.id = 'w1-loc-overlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
-  const card = w1LocEl('div', '', 'background:var(--surface,#fff);color:var(--text);border-radius:14px;padding:20px;max-width:420px;width:100%;box-sizing:border-box;max-height:92vh;overflow:auto;border:1px solid var(--border);');
+  const card = w1LocEl('div', '', 'background:var(--panel);color:var(--text);border-radius:14px;padding:20px;max-width:420px;width:100%;box-sizing:border-box;max-height:92vh;overflow:auto;border:1px solid var(--border);');
   card.appendChild(w1LocEl('div', W1_LOC_TEXT.title, 'font-weight:700;font-size:18px;'));
-  card.appendChild(w1LocEl('div', W1_LOC_TEXT.sub, 'font-size:13px;color:var(--text-muted);margin:4px 0 8px;'));
-  const err = w1LocEl('div', '', 'font-size:13px;color:var(--danger);margin:6px 0;'); err.id = 'w1-loc-error'; err.setAttribute('role', 'alert');
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.sub, 'font-size:13px;color:var(--w1-subtle);margin:4px 0 8px;'));
+  const err = w1LocEl('div', '', 'font-size:13px;color:var(--w1-danger-text);margin:6px 0;'); err.id = 'w1-loc-error'; err.setAttribute('role', 'alert');
   const field = function (id, label, value) {
     card.appendChild(w1LocEl('div', label, 'font-size:12.5px;margin-top:8px;'));
     const i = document.createElement('input'); i.type = 'text'; i.id = id; i.value = value || ''; i.maxLength = 200; i.autocomplete = id === 'w1-loc-address' ? 'street-address' : (id === 'w1-loc-city' ? 'address-level2' : 'off');
-    i.style.cssText = 'width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; card.appendChild(i); return i;
+    i.style.cssText = 'width:100%;padding:9px;border-radius:8px;border:1px solid var(--w1-edge);background:var(--panel);color:var(--text);font-size:14px;box-sizing:border-box;'; card.appendChild(i); return i;
   };
   const v = opts.values || {};
   const addr = field('w1-loc-address', W1_LOC_TEXT.address, v.address);
@@ -24258,13 +24265,13 @@ function w1LocPopup(opts) {
   let chosen = typeof v.country === 'string' ? v.country : '';
   const cs = document.createElement('input'); cs.type = 'text'; cs.id = 'w1-loc-country'; cs.placeholder = W1_LOC_TEXT.countrySearch; cs.autocomplete = 'off'; cs.value = chosen ? w1LocCountryName(chosen) : '';
   cs.setAttribute('role', 'combobox'); cs.setAttribute('aria-expanded', 'true'); cs.setAttribute('aria-controls', 'w1-loc-list');
-  cs.style.cssText = 'width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; card.appendChild(cs);
-  const list = w1LocEl('div', '', 'max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:8px;margin-top:4px;'); list.id = 'w1-loc-list'; list.setAttribute('role', 'listbox'); card.appendChild(list);
+  cs.style.cssText = 'width:100%;padding:9px;border-radius:8px;border:1px solid var(--w1-edge);background:var(--panel);color:var(--text);font-size:14px;box-sizing:border-box;'; card.appendChild(cs);
+  const list = w1LocEl('div', '', 'max-height:150px;overflow:auto;border:1px solid var(--w1-edge);background:var(--panel);border-radius:8px;margin-top:4px;'); list.id = 'w1-loc-list'; list.setAttribute('role', 'listbox'); card.appendChild(list);
   const draw = function () {
     while (list.firstChild) list.removeChild(list.firstChild);
     const q = String(cs.value || '').trim().toLowerCase();
     const hits = w1LocList().filter(function (c) { return !q || c[1].toLowerCase().indexOf(q) >= 0 || c[0].toLowerCase() === q; });
-    if (!hits.length) { list.appendChild(w1LocEl('div', W1_LOC_TEXT.noMatch, 'padding:8px;font-size:13px;color:var(--text-muted);')); return; }
+    if (!hits.length) { list.appendChild(w1LocEl('div', W1_LOC_TEXT.noMatch, 'padding:8px;font-size:13px;color:var(--w1-subtle);')); return; }
     hits.forEach(function (c) {
       const o = w1LocEl('button', c[1], 'display:block;width:100%;text-align:start;padding:7px 10px;border:0;background:' + (c[0] === chosen ? 'var(--border)' : 'transparent') + ';color:var(--text);font-size:13.5px;cursor:pointer;');
       o.type = 'button'; o.setAttribute('role', 'option'); o.setAttribute('data-code', c[0]); o.setAttribute('aria-selected', c[0] === chosen ? 'true' : 'false');
@@ -24276,7 +24283,7 @@ function w1LocPopup(opts) {
   draw();
   card.appendChild(err);
   const row = w1LocEl('div', '', 'display:flex;gap:8px;margin-top:10px;');
-  const go = w1LocEl('button', opts.mode === 'change' ? W1_LOC_TEXT.save : W1_LOC_TEXT.next, 'flex:1;padding:10px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer;'); go.type = 'button'; go.id = 'w1-loc-go';
+  const go = w1LocEl('button', opts.mode === 'change' ? W1_LOC_TEXT.save : W1_LOC_TEXT.next, 'flex:1;padding:10px;border-radius:10px;border:0;background:var(--accent);color:var(--on-accent);font-weight:600;cursor:pointer;'); go.type = 'button'; go.id = 'w1-loc-go';
   go.addEventListener('click', async function () {
     const values = { address: String(addr.value || '').trim(), city: String(city.value || '').trim(), country: chosen };
     if (values.address.length < 3) { err.textContent = W1_LOC_TEXT.needAddress; return; }
@@ -24292,7 +24299,7 @@ function w1LocPopup(opts) {
     ov.remove();
   });
   row.appendChild(go);
-  if (opts.mode === 'change') { const cn = w1LocEl('button', W1_LOC_TEXT.cancel, 'padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;'); cn.type = 'button'; cn.id = 'w1-loc-cancel'; cn.addEventListener('click', function () { ov.remove(); if (opts.onCancel) opts.onCancel(); }); row.appendChild(cn); }
+  if (opts.mode === 'change') { const cn = w1LocEl('button', W1_LOC_TEXT.cancel, 'padding:10px 14px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);cursor:pointer;'); cn.type = 'button'; cn.id = 'w1-loc-cancel'; cn.addEventListener('click', function () { ov.remove(); if (opts.onCancel) opts.onCancel(); }); row.appendChild(cn); }
   card.appendChild(row);
   ov.appendChild(card); document.body.appendChild(ov);
   addr.focus();
@@ -24390,7 +24397,7 @@ function w1LocDrawCard() {
   const has = W1_LOC.address || W1_LOC.city || W1_LOC.country;
   const line = has ? [W1_LOC.address, W1_LOC.city, w1LocCountryName(W1_LOC.country)].filter(Boolean).join(', ') : W1_LOC_TEXT.settingsNone;
   const l = w1LocEl('div', line, 'font-size:13.5px;margin:4px 0;'); l.id = 'w1-locset-line'; card.appendChild(l);
-  const b = w1LocEl('button', W1_LOC_TEXT.settingsChange, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;cursor:pointer;'); b.type = 'button'; b.id = 'w1-locset-change';
+  const b = w1LocEl('button', W1_LOC_TEXT.settingsChange, 'padding:8px 14px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);font-size:13.5px;cursor:pointer;'); b.type = 'button'; b.id = 'w1-locset-change';
   b.addEventListener('click', async function () {
     await w1LocLoadCountries(await w1LocToken());
     w1LocPopup({ mode: 'change', values: { address: W1_LOC.address, city: W1_LOC.city, country: W1_LOC.country }, onSubmit: async function (values) {
