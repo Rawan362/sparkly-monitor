@@ -5675,7 +5675,6 @@ window.addEventListener('load', () => { debugLog('=== PAGE LOADED ==='); });
 
 const SUPABASE_URL = 'https://qfmmoobwzuhiimmjixes.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFmbW1vb2J3enVoaWltbWppeGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2OTMzNDcsImV4cCI6MjA5NDI2OTM0N30.ZC81X_-Fe3tjPDhL7s6oemlTJDuIWRnguDIq3ZklxeA';
-const MANUAL_SEND_WEBHOOK = 'https://sparklly.site/webhook/monitor-manual-send';
 // Plain typed text goes through its own small workflow that reports the REAL WhatsApp result.
 // (Photos, files, voice notes and locations still use the older workflow above.)
 const SELLER_SEND_TEXT_WEBHOOK = 'https://sparklly.site/webhook/seller-send-text';
@@ -10262,7 +10261,7 @@ function showSignUpScreen(errorMsg) {
       <h1>Create your account</h1>
       <p class="login-sub">Set up your Sparkly AI seller account</p>
       ${errorMsg ? `<div id="login-error">${escapeHtml(errorMsg)}</div>` : ''}
-      <input id="signup-business" placeholder="Business name" autocomplete="organization">
+      ${(typeof W1_LOC !== 'undefined' && W1_LOC.on) ? '' : '<input id="signup-business" placeholder="Business name" autocomplete="organization">'}
       <input id="signup-email" type="email" placeholder="Email" autocomplete="email">
       <input id="signup-password" type="password" placeholder="Password (min 8 characters)" autocomplete="new-password">
       <button id="signup-btn" onclick="doSignUp()">Create account</button>
@@ -10270,15 +10269,17 @@ function showSignUpScreen(errorMsg) {
       <a href="privacy.html" target="_blank" style="font-size:11.5px;color:var(--text-muted);text-align:center;margin-top:4px;">Privacy Policy</a>
     </div>
   `;
-  document.getElementById('signup-business').focus();
+  const _sb = document.getElementById('signup-business') || document.getElementById('signup-email'); if (_sb) _sb.focus();
 }
 
 window.doSignUp = async function() {
-  const businessName = document.getElementById('signup-business').value.trim();
+  // With the location flow on, the business name is asked later in its own pop-up (after the location pop-up), not on this form.
+  const _newFlow = typeof W1_LOC !== 'undefined' && W1_LOC.on === true;
+  const businessName = _newFlow ? '' : document.getElementById('signup-business').value.trim();
   const email = document.getElementById('signup-email').value.trim();
   const password = document.getElementById('signup-password').value;
   const btn = document.getElementById('signup-btn');
-  if (!businessName || !email || !password) { showSignUpScreen('Please fill in all fields.'); return; }
+  if ((!_newFlow && !businessName) || !email || !password) { showSignUpScreen('Please fill in all fields.'); return; }
   if (password.length < 8) { showSignUpScreen('Password must be at least 8 characters.'); return; }
   btn.disabled = true;
   btn.textContent = 'Creating account...';
@@ -10315,8 +10316,9 @@ window.doSignUp = async function() {
     // The seller row is made by the Seller Own Row door with the NEW login's own token (nothing is written to the sellers table with the
     // public key any more). Without a token (the email is not confirmed yet) nothing can be created now: the typed business name is kept on
     // this device and the row is created at the first login after the email is confirmed.
+    if (_newFlow && authData.access_token) { await w1LoginAfterAuth(authData, email); return; }   // new order: the location pop-up, then the business name pop-up, then the app
     if (!authData.access_token) {
-      w1KeepPendingName(email, businessName);
+      if (businessName) w1KeepPendingName(email, businessName);
       showLoginScreen('Account created! Check ' + email + ' and click the confirmation link, then sign in below.', 'ok');
       return;
     }
@@ -13455,7 +13457,11 @@ Object.assign(NOTIFICATION_TYPE_LABELS, {
   whatsapp_not_connected: 'WhatsApp not connected',
   overdue_orders: 'Overdue orders',
   silent_customers: 'Silent customers',
-  cod_not_collected: 'Cash on delivery not collected'
+  cod_not_collected: 'Cash on delivery not collected',
+  broadcast_heads_up: 'Broadcast goes out tomorrow',
+  storage_cleanup_done: 'Storage cleanup finished',
+  storage_cleanup_failed: 'Storage cleanup problem',
+  seller_not_identified: 'Message not matched to a seller'
 });
 const W1_NOTICE_ICON_PATHS = {
   order_confirmed: '<polyline points="20 6 9 17 4 12"/>',
@@ -13465,9 +13471,15 @@ const W1_NOTICE_ICON_PATHS = {
   whatsapp_not_connected: '<line x1="1" y1="1" x2="23" y2="23"/><path d="M16.7 11.1A9 9 0 0 0 9.2 5.4"/><path d="M5 12.6a9 9 0 0 0 4.2 2.4"/><line x1="12" y1="20" x2="12.01" y2="20"/>',
   overdue_orders: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   silent_customers: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
-  cod_not_collected: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'
+  cod_not_collected: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  broadcast_heads_up: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
+  storage_cleanup_done: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  storage_cleanup_failed: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  seller_not_identified: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'
 };
 const W1_NOTICE_OPENS_CHATS = ['customer_needs_you', 'not_a_customer'];
+// The broadcast heads-up opens the Broadcast settings (Business settings). The three storage and unmatched-message notices are owner notices with no tap target.
+const W1_NOTICE_OPENS_BROADCAST = ['broadcast_heads_up'];
 // The icon in front of the type label; an empty string for every older type.
 function w1NoticeIcon(type) {
   const path = Object.prototype.hasOwnProperty.call(W1_NOTICE_ICON_PATHS, type) ? W1_NOTICE_ICON_PATHS[type] : '';
@@ -13476,6 +13488,7 @@ function w1NoticeIcon(type) {
 }
 // The tap action for a new type that opens the chats list; an empty string for everything else (the older rules then decide).
 function w1NoticeTap(n) {
+  if (W1_NOTICE_OPENS_BROADCAST.indexOf(n && n.type) >= 0) return 'w1OpenBroadcastFromNotice(' + Number(n.id) + ')';
   return W1_NOTICE_OPENS_CHATS.indexOf(n && n.type) >= 0 ? 'w1OpenChatsFromNotice(' + Number(n.id) + ')' : '';
 }
 // Marks the notice as read (as the other notice taps do), then shows the chats list.
@@ -13487,6 +13500,21 @@ window.w1OpenChatsFromNotice = async function(id) {
   try { checkNotificationsDot(); } catch (e) { /* not important */ }
   closeNotificationsPanel();
   goToChats();
+};
+// Marks the heads-up as read, then opens Business settings at the Broadcast section (audience, interval, message, switch).
+window.w1OpenBroadcastFromNotice = async function(id) {
+  try {
+    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    await w1NfQuietRead(id, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, { method: 'PATCH', headers, body: JSON.stringify({ is_read: true }) }); });
+  } catch (e) { /* the settings still open */ }
+  try { checkNotificationsDot(); } catch (e) { /* not important */ }
+  closeNotificationsPanel();
+  if (typeof window.openBusinessPanel === 'function') {
+    Promise.resolve(window.openBusinessPanel()).then(function() {
+      const el = document.getElementById('biz-broadcast-message') || document.getElementById('biz-toggle-broadcast_active');
+      if (el) el.scrollIntoView();
+    });
+  }
 };
 // w1-notice-types:js:end
 
@@ -22731,6 +22759,8 @@ async function w1ResolveSeller(authData, email) {
   const me = await w1OwnRowCall('me', authData.access_token);
   if (!me || me.ok !== true) { showLoginScreen(w1OwnRowErrorText(me)); return null; }
   if (me.hasSeller === true && me.chatId) return String(me.chatId);
+  // The location flow (switch off by default): the location pop-up comes first, then the business name as before.
+  if (typeof w1LocCollectForNew === 'function') await w1LocCollectForNew(authData);
   const kept = w1ReadPendingName(email);
   if (!kept) { w1ShowBusinessNameScreen(authData, email, ''); return null; }
   const made = await w1OwnRowCall('createSeller', authData.access_token, { businessName: kept });
@@ -23683,5 +23713,1090 @@ window.closeStockInvoices = function() {
 })();
 </script>
 <!-- w1-stock-invoices-screen:js:end -->
+<!-- w1-shipping-connect-screen:js:start -->
+<script>
+// "Shipping companies" (Business settings): connect a shipping company step by step and add parcels to a connected one. It talks only to the Shipping Connect
+// door (POST /webhook/shipping-connect, backend: shipping-store notes; the seller always comes from the login, no seller id is sent). The steps are the
+// door's own, in order: start, the carrier document, the addresses (the seller's own tap before any key is sent), each key in a secure input, a test with ONE
+// real tracking number that is SHOWN, and the seller's own tap to connect. "Connected" is said only when the door answers connected. Every write is sent once
+// and never again; secrets and tokens are kept in memory for the current step only and never written to storage. The card is created and shown only after
+// the door has answered the list, so while the door is off (503/404/502, not_available, not_ready, refused connection, no login, any odd answer) nothing
+// appears and nothing is changed. No table, no older path.
+const W1_SC_URL = 'https://sparklly.site/webhook/shipping-connect';
+const W1_SC_STATUS = { created: 'Created', picked_up: 'Picked up', in_transit: 'On the way', out_for_delivery: 'Out for delivery', delivered: 'Delivered', failed_attempt: 'Delivery failed', refused: 'Refused', returned: 'Returned', on_hold: 'On hold', unknown: 'Not explained yet' };
+const W1_SC_MAPPABLE = ['created', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'failed_attempt', 'refused', 'returned', 'on_hold'];
+const W1_SC_TEXT = {
+  title: 'Shipping companies', none: 'No shipping company is connected yet.', refresh: 'Refresh', back: 'Back', working: 'Working...',
+  states: { draft: 'Not finished', needs_info: 'Needs more information', ready_to_test: 'Ready to test', awaiting_confirm: 'Waiting for your confirmation', connected: 'Connected', failed: 'Failed', disabled: 'Stopped' },
+  routes: { api: 'API', mcp: 'MCP link', file: 'Spreadsheet' },
+  newTitle: 'Connect a new shipping company', carriersTitle: 'Shipping companies in ', carriersPick: 'Choose yours:', notHere: 'My carrier isn\'t here', notHereHelp: 'You can connect it with a link to its instructions, or by chatting with us.', label: 'Name', route: 'Connected by', start: 'Start', continue: 'Continue', stop: 'Stop', stopAsk: 'Stop this connection? Parcels will no longer be followed.',
+  docTitle: 'Step 1: the shipping company\'s instructions', docHelp: 'Paste the text of its API instructions, or a link to them.', docText: 'Paste the instructions', docLink: 'Or a link (https)', docRead: 'Read the instructions',
+  drafterMissing: 'Reading the instructions automatically is not available yet. Nothing was changed.',
+  chatTitle: 'Tell us about the shipping company', chatHelp: 'Send its instructions (paste the text or a link). We will ask one short question at a time.', chatNoKeys: 'Do not type keys or passwords here. They go in the separate key boxes later.',
+  chatPlaceholder: 'Type here', chatSend: 'Send', chatYou: 'You', chatUs: 'Sparkly', chatWorking: 'Thinking...', chatSummary: 'Please check this:', chatYes: 'Yes, that is right', chatNotYet: 'Not right? Type what to change above.',
+  chatKeys: 'Keys we will ask for later, in their own boxes: ', chatTruncated: 'Only the first part of your instructions was read.', chatTooLong: 'That is a long chat. Please use the other ways below.', chatUnavailable: 'The chat helper is not available yet. You can paste a ready-made setup below, or the instructions in the plain box.', chatFallback: 'Other ways: paste the instructions in a plain box or a ready-made setup',
+  readyTitle: 'Or paste a ready-made setup', readyHelp: 'If you already have the setup text for this shipping company, paste it here.', readyBox: 'Setup text', readyUse: 'Use this setup', readyBad: 'That is not valid setup text. Nothing was sent.', readyBig: 'That setup text is too long. Nothing was sent.', problems: 'Problems found:',
+  questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
+  hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
+  keysTitle: 'Step 3: your keys', keyHelp: 'Type each key here. It is saved encrypted and is never shown again.', saveKey: 'Save key', keySaved: 'Saved.',
+  testTitle: 'Step 4: test with one real tracking number', testBtn: 'Test', tracking: 'Tracking number', testShown: 'The shipping company answered:', status: 'Status', carrierSaid: 'The carrier said', where: 'Last place', expected: 'Expected', cod: 'Cash on delivery',
+  statusAsk: 'What does this carrier status mean?', statusSave: 'Save meaning', pickStatus: 'Choose...',
+  confirmTitle: 'Step 5: connect', confirmHelp: 'If the answer above is right, connect this shipping company.', connect: 'Yes, connect', connected: 'Connected. The shipping company is connected.',
+  parcelsTitle: 'Add parcels', parcelsHelp: 'One tracking number per line (up to 20).', parcelsOrder: 'Order id (only with one number, optional)', addParcels: 'Add parcels', results: { added: 'Added', updated: 'Updated', unchanged: 'Unchanged', not_found: 'Not found at the shipping company', failed: 'Failed', not_tried: 'Not tried' },
+  chatFile: 'Or choose a file with the instructions', fileTooBig: 'That file is too big. Paste the text or a link instead.', chatSource: 'We read the instructions from this site: ', sharedFiled: 'Saved for your country, without any login or key, so the next seller there can use it after it is approved.', sharedKnown: 'We already know this shipping company. Nothing new was saved.', sharedNote: 'This is the address of the shipping company you picked:', countryMissing: 'Set your country first (in Settings), then come back here.', pickedNote: 'You only type your own login in the next step.',
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at the connection before you try again.',
+  engine: { auth_failed: 'The shipping company did not accept your key.', not_found: 'The shipping company does not know that tracking number.', carrier_error: 'The shipping company had a problem. Try again later.', guard: 'The address was not allowed. Nothing was sent.' },
+  codes: {
+    not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', lookup_failed: 'This account could not be checked. Please sign out and sign in again.',
+    bad_action: 'That is not available.', bad_input: 'Please check the details and try again.', not_found: 'That connection was not found.', bad_state: 'That step is not possible now.',
+    config_invalid: 'The setup is not valid. Nothing was saved.', route_mismatch: 'That does not fit this connection.', draft_failed: 'The instructions could not be read. Nothing was saved.',
+    drafter_missing: 'Reading the instructions automatically is not available yet. Nothing was changed.', spend_not_approved: 'Reading the instructions automatically is not approved yet. Nothing was changed.',
+    token_invalid: 'This confirmation is not valid or has expired. Start that step again.', hosts_not_confirmed: 'Confirm the addresses first.', test_failed: 'The test did not work. Nothing was changed.',
+    not_supported: 'That is not supported.', needs_text_extraction: 'Paste the text of the instructions. Files that are not text cannot be read here.', empty: 'There is nothing to read. Paste the text first.',
+    bad_link: 'That link cannot be used. Use an https link.', fetch_failed: 'The link could not be opened.', guard: 'The address was not allowed. Nothing was sent.', save_failed: 'Nothing could be saved. Try again.',
+    not_declared: 'That key is not needed by this setup.', not_connected: 'This shipping company is not connected.', not_available_here: 'That is not available here.',
+    unconfirmed: 'No answer in time. Look at the connection before you try again.', secret_in_chat: 'That looks like a key or a password, so it was not kept. Please do not type keys here. You will be asked for them in their own box, later.', failed: 'Something went wrong. Nothing was changed.'
+  }
+};
+const W1_SC = { viaCatalog: false, countryMissing: false, off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false };
+
+async function w1ScCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_SC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [] };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1ScErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_SC_TEXT.tooMany;
+  if (c === 'network') return W1_SC_TEXT.network;
+  if (c === 'test_failed' && r.engine && W1_SC_TEXT.engine[r.engine.code]) return W1_SC_TEXT.engine[r.engine.code];
+  const base = W1_SC_TEXT.codes[c] || W1_SC_TEXT.codes.failed;
+  return c === 'config_invalid' && r.errors && r.errors.length ? base + ' ' + W1_SC_TEXT.problems + ' ' + r.errors.join(', ') : base;
+}
+function w1ScEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+function w1ScStr(v) { return typeof v === 'string' ? v : ''; }
+function w1ScBtn(text, fn) {
+  const b = w1ScEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-sc', text); b.addEventListener('click', fn); return b;
+}
+function w1ScMsg(text, isError) { const m = document.getElementById('w1-sc-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1ScCard() {
+  let card = document.getElementById('w1-sc-card');
+  if (card) return card;
+  const anchor = document.getElementById('biz-save-hint');
+  if (!anchor || !anchor.parentNode) return null;
+  card = w1ScEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
+  card.id = 'w1-sc-card';
+  anchor.parentNode.insertBefore(card, anchor);
+  return card;
+}
+function w1ScHide() { const c = document.getElementById('w1-sc-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SC.shown = false; w1ScForget(); }
+function w1ScForget() { W1_SC.viaCatalog = false; W1_SC.chat = null; W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; }
+function w1ScInput(parent, id, label, opts) {
+  parent.appendChild(w1ScEl('div', label, 'font-size:12.5px;margin-top:8px;'));
+  const n = document.createElement(opts && opts.area ? 'textarea' : 'input'); n.id = id; if (!(opts && opts.area)) n.type = (opts && opts.type) || 'text'; if (opts && opts.rows) n.rows = opts.rows;
+  n.autocomplete = 'off'; n.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; parent.appendChild(n); return n;
+}
+function w1ScVal(id) { const e = document.getElementById(id); return e ? String(e.value || '') : ''; }
+function w1ScCodText(c) { if (!c || typeof c !== 'object') return ''; const a = w1ScStr(c.amount); return a ? a + ' ' + w1ScStr(c.currency) + (c.collected === true ? ' (collected)' : '') : ''; }
+
+function w1ScFrame() {
+  const card = w1ScCard(); if (!card) return null;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1ScEl('div', W1_SC_TEXT.title, 'font-weight:600;margin-bottom:6px;'));
+  const bar = w1ScEl('div');
+  if (W1_SC.cur) bar.appendChild(w1ScBtn(W1_SC_TEXT.back, function () { w1ScForget(); w1ScLoad(); }));
+  else bar.appendChild(w1ScBtn(W1_SC_TEXT.refresh, function () { w1ScLoad(); }));
+  card.appendChild(bar);
+  const msg = w1ScEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-sc-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  const body = w1ScEl('div'); body.id = 'w1-sc-body'; card.appendChild(body);
+  return body;
+}
+
+function w1ScRenderList(body) {
+  if (!W1_SC.conns.length) body.appendChild(w1ScEl('div', W1_SC_TEXT.none, 'font-size:13px;'));
+  W1_SC.conns.forEach(function (c) {
+    const it = w1ScEl('div', '', 'border-top:1px solid var(--border);padding:8px 0;');
+    it.appendChild(w1ScEl('div', (w1ScStr(c.label) || '-') + '  |  ' + (W1_SC_TEXT.routes[c.route] || ''), 'font-weight:600;font-size:14px;'));
+    it.appendChild(w1ScEl('div', W1_SC_TEXT.states[c.state] || w1ScStr(c.state), 'font-size:12.5px;color:var(--text-muted);'));
+    it.appendChild(w1ScBtn(W1_SC_TEXT.continue, function () {
+      W1_SC.cur = c; W1_SC.missing = [];
+      // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
+      if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
+        w1ScShow();
+        w1ScStep('refresh', { connectionId: c.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; w1ScShow(); });
+      } else w1ScShow();
+    }));
+    if (c.state !== 'disabled') it.appendChild(w1ScBtn(W1_SC_TEXT.stop, function () { w1ScStop(c); }));
+    body.appendChild(it);
+  });
+  const nb = w1ScEl('div', '', 'border-top:1px solid var(--border);margin-top:8px;padding-top:8px;');
+  nb.appendChild(w1ScEl('div', W1_SC_TEXT.newTitle, 'font-weight:600;font-size:13.5px;'));
+  // Only the shipping companies of the seller's country (the catalog), with a button for the others. Without a catalog (the door has none, the country is not known, anything odd)
+  // the form for a link or a chat is shown straight away, as before.
+  const catalog = W1_SC.carriers.length > 0;
+  if (W1_SC.countryMissing) nb.appendChild(w1ScEl('div', W1_SC_TEXT.countryMissing, 'font-size:12.5px;color:var(--danger);margin-top:4px;'));
+  if (catalog) {
+    const cn = w1ScCountryName(W1_SC.country);
+    nb.appendChild(w1ScEl('div', W1_SC_TEXT.carriersTitle + (cn || W1_SC.country) + '. ' + W1_SC_TEXT.carriersPick, 'font-size:12.5px;color:var(--text-muted);margin-top:4px;'));
+    W1_SC.carriers.forEach(function (c) { nb.appendChild(w1ScBtn(c.name, function () { w1ScStartCarrier(c); })); });
+    const nh = w1ScBtn(W1_SC_TEXT.notHere, function () { W1_SC.showForm = true; w1ScShow(); }); nh.id = 'w1-sc-nothere'; nb.appendChild(nh);
+  }
+  if (!catalog || W1_SC.showForm) {
+    if (catalog) nb.appendChild(w1ScEl('div', W1_SC_TEXT.notHereHelp, 'font-size:12.5px;color:var(--text-muted);margin-top:8px;'));
+    w1ScInput(nb, 'w1-sc-label', W1_SC_TEXT.label);
+    nb.appendChild(w1ScEl('div', W1_SC_TEXT.route, 'font-size:12.5px;margin-top:8px;'));
+    const sel = document.createElement('select'); sel.id = 'w1-sc-route'; sel.style.cssText = 'padding:8px;border-radius:8px;';
+    ['api', 'mcp'].forEach(function (r) { const o = document.createElement('option'); o.value = r; o.textContent = W1_SC_TEXT.routes[r]; sel.appendChild(o); });
+    nb.appendChild(sel);
+    nb.appendChild(w1ScBtn(W1_SC_TEXT.start, w1ScStart));
+  }
+  body.appendChild(nb);
+}
+
+// The steps of one connection, in the door's order. Each step shows only what that connection needs now.
+function w1ScShow() {
+  const body = w1ScFrame(); if (!body) return;
+  const c = W1_SC.cur; if (!c) { w1ScRenderList(body); return; }
+  body.appendChild(w1ScEl('div', (w1ScStr(c.label) || '-') + '  |  ' + (W1_SC_TEXT.states[c.state] || ''), 'font-weight:600;'));
+  if (c.state === 'connected') { w1ScRenderParcels(body); return; }
+  if (c.state === 'disabled') return;
+  const hr = W1_SC.hostReview;
+  // Step 2 first when the addresses still wait for the seller's tap.
+  if (hr && c.hostsConfirmed !== true) { w1ScRenderHosts(body, hr); return; }
+  if (W1_SC.hostsToConfirm) { w1ScRenderPending(body); return; }
+  if (c.hostsConfirmed !== true && !(c.state === 'ready_to_test' || c.state === 'awaiting_confirm')) { w1ScRenderDocument(body); return; }
+  if (W1_SC.missing.length) { w1ScRenderKeys(body); return; }
+  w1ScRenderTest(body);
+}
+
+// ---- The chat. One conversation per connection, kept in memory only. The server keeps no chat: every turn sends the document text and the WHOLE conversation so far.
+// The seller's words are sent as plain text; keys and passwords never go through it (they have their own secure boxes in the next steps; a message that looks like a key
+// is refused by the door with secret_in_chat and is not kept here). Door action: `chat` on the connect door.
+// Request: { connectionId, document? (first turn) | documentText + linkHost? (later turns), turns: [{question, answer}] (up to 20), sellerLanguage }.
+// Answer: { step:'ask', question, documentText, linkHost?, truncated } or { step:'summary', summary:{carrier, route, canTrack, actions, hosts, credentials:[{name,label}], statusWords, lines}, config, hostsToConfirm, documentText, linkHost? }.
+// At the summary NOTHING is saved. After the seller's tap the existing saveDraft is called with { connectionId, config, documentText, confirmedHosts: hostsToConfirm }.
+const W1_SC_CHAT = 'chat';
+const W1_SC_MAX_TURNS = 20;
+function w1ScChatState() { if (!W1_SC.chat) W1_SC.chat = { log: [], turns: [], question: '', documentText: '', linkHost: '', summary: null, unavailable: false }; return W1_SC.chat; }
+function w1ScChatPush(who, text) { const c = w1ScChatState(); if (text) c.log.push({ who: who, text: String(text).slice(0, 4000) }); }
+function w1ScChatDraw() {
+  const log = document.getElementById('w1-sc-chatlog'); if (!log) return;
+  while (log.firstChild) log.removeChild(log.firstChild);
+  const c = w1ScChatState();
+  c.log.forEach(function (m) {
+    const mine = m.who === 'you';
+    const b = w1ScEl('div', '', 'max-width:90%;margin:4px 0;padding:6px 10px;border-radius:12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word;' + (mine ? 'margin-left:auto;background:var(--border);' : 'border:1px solid var(--border);'));
+    b.appendChild(w1ScEl('div', mine ? W1_SC_TEXT.chatYou : W1_SC_TEXT.chatUs, 'font-size:11px;color:var(--text-muted);'));
+    b.appendChild(w1ScEl('div', m.text));
+    log.appendChild(b);
+  });
+  const sm = document.getElementById('w1-sc-summary');
+  if (sm) { while (sm.firstChild) sm.removeChild(sm.firstChild); if (c.summary) {
+    const s = c.summary;
+    sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatSummary, 'font-weight:600;font-size:13px;'));
+    s.lines.forEach(function (l) { sm.appendChild(w1ScEl('div', l, 'font-size:13px;')); });
+    if (s.keys.length) sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatKeys + s.keys.join(', '), 'font-size:13px;margin-top:4px;'));
+    if (s.hostsToConfirm.length) {
+      sm.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;'));
+      s.hostsToConfirm.forEach(function (h) { sm.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); });
+    }
+    sm.appendChild(w1ScBtn(W1_SC_TEXT.chatYes, w1ScChatConfirm));
+    sm.appendChild(w1ScEl('div', W1_SC_TEXT.chatNotYet, 'font-size:12px;color:var(--text-muted);'));
+  } }
+  const send = document.querySelector('[data-w1-sc="Send"]'); if (send) send.disabled = c.unavailable;
+  log.scrollTop = log.scrollHeight;
+}
+function w1ScRenderChat(body) {
+  w1ScChatState();
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatNoKeys, 'font-size:12.5px;color:var(--danger);'));
+  const log = w1ScEl('div', '', 'border:1px solid var(--border);border-radius:10px;padding:6px;margin-top:6px;max-height:260px;overflow:auto;min-height:40px;');
+  log.id = 'w1-sc-chatlog'; log.setAttribute('role', 'log'); log.setAttribute('aria-live', 'polite'); body.appendChild(log);
+  const sm = w1ScEl('div', '', 'margin-top:6px;'); sm.id = 'w1-sc-summary'; body.appendChild(sm);
+  const inp = w1ScInput(body, 'w1-sc-chat-input', '', { area: true, rows: 3 }); inp.placeholder = W1_SC_TEXT.chatPlaceholder; inp.maxLength = 20000;
+  body.appendChild(w1ScBtn(W1_SC_TEXT.chatSend, w1ScChatSend));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.chatFile, 'font-size:12.5px;margin-top:8px;'));
+  const fi = document.createElement('input'); fi.type = 'file'; fi.id = 'w1-sc-chat-file'; fi.accept = '.txt,.md,.json,.csv,.html,.htm,.xml,.yaml,.yml,.pdf,.doc,.docx,.png,.jpg,.jpeg,text/*,application/pdf';
+  fi.addEventListener('change', function () { const f = fi.files && fi.files[0]; fi.value = ''; if (f) w1ScChatFile(f); });
+  body.appendChild(fi);
+  w1ScChatDraw();
+}
+function w1ScStrList(v) { return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string' && x; }) : []; }
+function w1ScChatHandle(r, sent) {
+  const c = w1ScChatState();
+  if (r.step === 'ask' && w1ScStr(r.question)) {
+    c.turns = sent.turns;                       // the turn is kept only now that the door accepted it
+    c.documentText = w1ScStr(r.documentText) || sent.documentText || ''; c.linkHost = w1ScStr(r.linkHost);
+    c.question = r.question; c.summary = null;
+    w1ScChatPush('us', r.question);
+    if (r.truncated === true) w1ScChatPush('us', W1_SC_TEXT.chatTruncated);
+    if (r.source && typeof r.source === 'object' && w1ScStr(r.source.host)) w1ScChatPush('us', W1_SC_TEXT.chatSource + w1ScStr(r.source.host).slice(0, 120));
+  } else if (r.step === 'summary' && r.summary && typeof r.summary === 'object' && r.config && typeof r.config === 'object') {
+    c.turns = sent.turns;
+    c.documentText = w1ScStr(r.documentText) || sent.documentText || ''; c.linkHost = w1ScStr(r.linkHost); c.question = '';
+    const sm = r.summary;
+    c.summary = { lines: w1ScStrList(sm.lines), keys: (Array.isArray(sm.credentials) ? sm.credentials : []).map(function (k) { return k && typeof k === 'object' ? (w1ScStr(k.label) || w1ScStr(k.name)) : ''; }).filter(Boolean), hostsToConfirm: w1ScStrList(r.hostsToConfirm), config: r.config, hosts: w1ScStrList(r.hostsToConfirm) };
+    if (!c.summary.lines.length) c.summary.lines = [w1ScStr(sm.carrier) || '-'];
+  } else { w1ScChatPush('us', W1_SC_TEXT.codes.failed); }
+  w1ScChatDraw();
+}
+function w1ScChatFail(r, sentBubble) {
+  const c = w1ScChatState();
+  if (r.code === 'secret_in_chat') {
+    // The message looked like a key or a password: it is not kept anywhere (neither in the log nor in the turns), and the seller is pointed to the key box.
+    const i = c.log.lastIndexOf(sentBubble); if (i >= 0) c.log.splice(i, 1);
+    c.log.push({ who: 'us', text: W1_SC_TEXT.codes.secret_in_chat });
+  } else if (r.code === 'bad_action' || r.code === 'drafter_missing' || r.code === 'not_supported' || r.code === 'spend_not_approved') { c.unavailable = true; w1ScChatPush('us', W1_SC_TEXT.chatUnavailable); }
+  else w1ScChatPush('us', w1ScErrorText(r));
+  w1ScChatDraw();
+}
+async function w1ScChatCall(extra, sent, bubble) {
+  if (W1_SC.busy || !W1_SC.cur) return;
+  W1_SC.busy = true; w1ScMsg(W1_SC_TEXT.chatWorking, false);
+  let good = null; let failed = null;
+  try {
+    const r = await w1ScCall(W1_SC_CHAT, Object.assign({ connectionId: W1_SC.cur.id }, extra));
+    if (r.nologin) { w1ScMsg(W1_SC_TEXT.codes.not_logged_in, true); return; }
+    if (r.off) { W1_SC.off = true; w1ScHide(); return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; failed = r; return; }
+    w1ScMsg('', false); good = r;
+  } finally { W1_SC.busy = false; if (failed) { w1ScMsg('', false); w1ScChatFail(failed, bubble); } if (good) w1ScChatHandle(good, sent); }
+}
+function w1ScChatSend() {
+  const inp = document.getElementById('w1-sc-chat-input'); const c = w1ScChatState();
+  if (!inp || c.unavailable || W1_SC.busy) return;
+  const text = String(inp.value || '').trim(); if (!text) return;
+  const language = String((navigator && navigator.language) || '').slice(0, 12);
+  let extra; let sent;
+  if (!c.documentText && !c.turns.length && !c.question) {
+    // First turn: the seller's message is the carrier's document (a single https link, or the text).
+    extra = { document: /^https:\/\/\S+$/.test(text) ? { kind: 'link', url: text } : { kind: 'text', text: text }, sellerLanguage: language };
+    sent = { turns: [], documentText: '' };
+  } else {
+    if (c.turns.length >= W1_SC_MAX_TURNS) { w1ScChatPush('us', W1_SC_TEXT.chatTooLong); c.unavailable = true; w1ScChatDraw(); return; }
+    const turns = c.turns.concat([{ question: c.question || '', answer: text }]);
+    extra = { documentText: c.documentText, turns: turns, sellerLanguage: language };
+    if (c.linkHost) extra.linkHost = c.linkHost;
+    sent = { turns: turns, documentText: c.documentText };
+  }
+  inp.value = '';
+  c.summary = null;
+  const bubble = { who: 'you', text: text.slice(0, 4000) }; c.log.push(bubble); w1ScChatDraw();
+  w1ScChatCall(extra, sent, bubble);
+}
+// A file with the carrier's instructions is the FIRST turn of the chat. Text-like files are read here as text (up to W1_SC_FILE_TEXT_MAX characters); a PDF, Word file or
+// picture is sent as a file without text, and the door says whether it (or a service) can read it; otherwise the seller is asked to paste the text. Nothing is stored here.
+const W1_SC_FILE_MAX_BYTES = 5 * 1024 * 1024;
+const W1_SC_FILE_TEXT_MAX = 200000;
+function w1ScChatFile(f) {
+  const c = w1ScChatState();
+  if (c.unavailable || W1_SC.busy || !W1_SC.cur) return;
+  if (c.documentText || c.turns.length || c.question) return;
+  if (f.size > W1_SC_FILE_MAX_BYTES) { w1ScMsg(W1_SC_TEXT.fileTooBig, true); return; }
+  const language = String((navigator && navigator.language) || '').slice(0, 12);
+  const name = String(f.name || 'file').slice(0, 120); const mime = String(f.type || '').slice(0, 100);
+  const send = function (text) {
+    const doc = { kind: 'file', name: name, mime: mime };
+    if (text) doc.text = text;
+    const bubble = { who: 'you', text: name }; c.log.push(bubble); w1ScChatDraw();
+    w1ScChatCall({ document: doc, sellerLanguage: language }, { turns: [], documentText: '' }, bubble);
+  };
+  const textLike = /^text\//.test(mime) || /\.(txt|md|json|csv|html?|xml|ya?ml)$/i.test(name);
+  if (!textLike) { send(''); return; }
+  const rd = new FileReader();
+  rd.onload = function () { send(String(rd.result || '').slice(0, W1_SC_FILE_TEXT_MAX)); };
+  rd.onerror = function () { w1ScMsg(W1_SC_TEXT.codes.failed, true); };
+  rd.readAsText(f);
+}
+// The seller's tap on the plain-words summary: only now anything is saved (a draft), then the address tap and the key boxes follow.
+function w1ScChatConfirm() {
+  const c = w1ScChatState(); const s = c.summary; if (!s || !W1_SC.cur) return;
+  c.summary = null; w1ScChatDraw();
+  const extra = { connectionId: W1_SC.cur.id, config: s.config, documentText: c.documentText };
+  if (s.hostsToConfirm.length) extra.confirmedHosts = s.hostsToConfirm;
+  w1ScStep('saveDraft', extra, w1ScAfterDraft);
+}
+
+function w1ScRenderDocument(body) {
+  w1ScRenderChat(body);
+  const fold = document.createElement('details'); fold.id = 'w1-sc-fold'; fold.style.cssText = 'margin-top:12px;';
+  fold.appendChild(w1ScEl('summary', W1_SC_TEXT.chatFallback, 'font-size:13px;cursor:pointer;'));
+  body = fold.appendChild(w1ScEl('div'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.docTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.docHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  w1ScInput(body, 'w1-sc-doc', W1_SC_TEXT.docText, { area: true, rows: 6 });
+  w1ScInput(body, 'w1-sc-link', W1_SC_TEXT.docLink);
+  if (W1_SC.questions.length) {
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.questions, 'font-size:12.5px;margin-top:8px;'));
+    W1_SC.questions.forEach(function (q) { body.appendChild(w1ScEl('div', typeof q === 'string' ? q : w1ScStr(q && q.text), 'font-size:13px;')); });
+    w1ScInput(body, 'w1-sc-notes', W1_SC_TEXT.notes, { area: true, rows: 3 });
+  }
+  body.appendChild(w1ScBtn(W1_SC_TEXT.docRead, w1ScDraft));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.readyTitle, 'font-weight:600;font-size:13.5px;margin-top:14px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.readyHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  w1ScInput(body, 'w1-sc-ready', W1_SC_TEXT.readyBox, { area: true, rows: 6 });
+  body.appendChild(w1ScBtn(W1_SC_TEXT.readyUse, w1ScReady));
+  const host = document.getElementById('w1-sc-body'); if (host) host.appendChild(fold);
+}
+
+function w1ScRenderHosts(body, hr) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  const not = Array.isArray(hr.notInDocument) ? hr.notInDocument : [];
+  if (W1_SC.viaCatalog) { body.appendChild(w1ScEl('div', W1_SC_TEXT.sharedNote, 'font-size:13px;margin-top:6px;font-weight:600;')); not.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;')); }); }
+  else if (not.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;')); not.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); }); }
+  const ch = Array.isArray(hr.credentialHosts) ? hr.credentialHosts : [];
+  if (ch.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.credentialHosts, 'font-size:12.5px;margin-top:6px;')); ch.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;')); }); }
+  const rest = (Array.isArray(hr.hosts) ? hr.hosts : []).filter(function (h) { return ch.indexOf(h) < 0 && not.indexOf(h) < 0; });
+  if (rest.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.otherHosts, 'font-size:12.5px;margin-top:6px;')); rest.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;')); }); }
+  const creds = Array.isArray(hr.credentials) ? hr.credentials : [];
+  if (creds.length) { body.appendChild(w1ScEl('div', W1_SC_TEXT.yourKeys, 'font-size:12.5px;margin-top:6px;')); creds.forEach(function (k) { if (k && typeof k === 'object') body.appendChild(w1ScEl('div', w1ScStr(k.label) || w1ScStr(k.name), 'font-size:13px;')); }); }
+  body.appendChild(w1ScBtn(W1_SC_TEXT.hostsOk, w1ScConfirmHosts));
+}
+
+function w1ScRenderPending(body) {
+  const p = W1_SC.hostsToConfirm;
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.hostsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.notInDocument, 'font-size:13px;color:var(--danger);margin-top:6px;font-weight:600;'));
+  p.hosts.forEach(function (h) { body.appendChild(w1ScEl('div', String(h), 'font-size:13px;color:var(--danger);')); });
+  body.appendChild(w1ScBtn(W1_SC_TEXT.hostsOk, w1ScSaveDraft));
+}
+
+function w1ScRenderKeys(body) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.keysTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.keyHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  const labels = {}; const hr = W1_SC.hostReview; if (hr && Array.isArray(hr.credentials)) hr.credentials.forEach(function (k) { if (k && k.name) labels[k.name] = w1ScStr(k.label); });
+  W1_SC.missing.forEach(function (name, i) {
+    const inp = w1ScInput(body, 'w1-sc-key-' + i, labels[name] || name, { type: 'password' });
+    inp.setAttribute('data-name', name); inp.setAttribute('autocomplete', 'new-password');
+    body.appendChild(w1ScBtn(W1_SC_TEXT.saveKey, function () { w1ScSaveKey(name, inp); }));
+  });
+}
+
+function w1ScRenderTest(body) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.testTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  const t = W1_SC.test;
+  const trackBox = w1ScInput(body, 'w1-sc-track', W1_SC_TEXT.tracking);
+  if (W1_SC.lastTrack) trackBox.value = W1_SC.lastTrack;
+  body.appendChild(w1ScBtn(W1_SC_TEXT.testBtn, w1ScTest));
+  if (t && t.result) {
+    const r = t.result;
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.testShown, 'font-size:12.5px;color:var(--text-muted);margin-top:8px;'));
+    const row = function (l, v) { if (v) body.appendChild(w1ScEl('div', l + ': ' + v, 'font-size:13px;')); };
+    row(W1_SC_TEXT.status, W1_SC_STATUS[r.status] || ''); row(W1_SC_TEXT.carrierSaid, w1ScStr(r.rawStatus)); row(W1_SC_TEXT.where, w1ScStr(r.location)); row(W1_SC_TEXT.expected, w1ScStr(r.expectedAt)); row(W1_SC_TEXT.cod, w1ScCodText(r.cod));
+  }
+  if (t && Array.isArray(t.unknown) && t.unknown.length) {
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.statusAsk, 'font-weight:600;font-size:13px;margin-top:8px;'));
+    t.unknown.forEach(function (raw, i) {
+      body.appendChild(w1ScEl('div', String(raw), 'font-size:13px;'));
+      const sel = document.createElement('select'); sel.id = 'w1-sc-status-' + i; sel.setAttribute('data-raw', String(raw)); sel.style.cssText = 'padding:6px;border-radius:8px;';
+      const o0 = document.createElement('option'); o0.value = ''; o0.textContent = W1_SC_TEXT.pickStatus; sel.appendChild(o0);
+      W1_SC_MAPPABLE.forEach(function (s) { const o = document.createElement('option'); o.value = s; o.textContent = W1_SC_STATUS[s]; sel.appendChild(o); });
+      body.appendChild(sel);
+      body.appendChild(w1ScBtn(W1_SC_TEXT.statusSave, function () { w1ScAnswerStatus(String(raw), sel.value); }));
+    });
+  }
+  if (t && t.confirmToken) {
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.confirmTitle, 'font-weight:600;font-size:13.5px;margin-top:10px;'));
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.confirmHelp, 'font-size:12.5px;color:var(--text-muted);'));
+    body.appendChild(w1ScBtn(W1_SC_TEXT.connect, w1ScConfirm));
+  }
+}
+
+function w1ScRenderParcels(body) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.parcelsTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.parcelsHelp, 'font-size:12.5px;color:var(--text-muted);'));
+  w1ScInput(body, 'w1-sc-parcels', W1_SC_TEXT.tracking, { area: true, rows: 4 });
+  w1ScInput(body, 'w1-sc-order', W1_SC_TEXT.parcelsOrder);
+  body.appendChild(w1ScBtn(W1_SC_TEXT.addParcels, w1ScAddParcels));
+  const out = w1ScEl('div'); out.id = 'w1-sc-results'; body.appendChild(out);
+}
+
+// ---- calls. Each write is one call; a refusal, a 429 or a lost connection is shown and never resent. ----
+async function w1ScStep(action, extra, onOk) {
+  if (W1_SC.busy) return;
+  W1_SC.busy = true; w1ScMsg(W1_SC_TEXT.working, false);
+  let good = null;
+  try {
+    const r = await w1ScCall(action, extra);
+    if (r.nologin) { w1ScMsg(W1_SC_TEXT.codes.not_logged_in, true); return; }
+    if (r.off) { W1_SC.off = true; w1ScHide(); return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; w1ScMsg(w1ScErrorText(r), true); return; }
+    w1ScMsg('', false);
+    good = r;
+  } finally { W1_SC.busy = false; if (good) onOk(good); }
+}
+function w1ScSetConn(patch) { if (W1_SC.cur) W1_SC.cur = Object.assign({}, W1_SC.cur, patch); }
+
+function w1ScStart() {
+  const label = w1ScVal('w1-sc-label').trim(); const route = w1ScVal('w1-sc-route') || 'api';
+  if (!label) return;
+  w1ScStep('start', { label: label, route: route }, function (r) { w1ScAfterStart(r, label, route); });
+}
+function w1ScAfterStart(r, label, route) {
+  const c = r.connection && typeof r.connection === 'object' ? r.connection : null; if (!c || !c.id) { w1ScMsg(W1_SC_TEXT.codes.failed, true); return; }
+  W1_SC.cur = { id: c.id, label: w1ScStr(c.label) || label, route: c.route || route, state: c.state || 'draft', hostsConfirmed: false };
+  w1ScShow();
+}
+// A shipping company from the catalog of the seller's country (the catalog id is sent so the door can use what it knows about that company).
+function w1ScStartCarrier(c) {
+  if (!c || !c.name) return;
+  w1ScStep('start', { label: c.name, route: c.route || 'api' }, function (r) {
+    w1ScAfterStart(r, c.name, c.route || 'api');
+    if (!W1_SC.cur) return;
+    // No AI and no spend: the door copies the public setup of the picked company into this connection. The seller then taps the addresses and types only their own login.
+    W1_SC.viaCatalog = true;
+    w1ScStep('useCarrier', { connectionId: W1_SC.cur.id, carrierId: c.id }, function (u) { W1_SC.viaCatalog = true; w1ScAfterDraft(u); w1ScMsg(W1_SC_TEXT.pickedNote, false); });
+  });
+}
+function w1ScDocument() {
+  const text = w1ScVal('w1-sc-doc').trim(); const link = w1ScVal('w1-sc-link').trim();
+  if (text) return { kind: 'text', text: text };
+  if (link) return { kind: 'link', url: link };
+  return null;
+}
+function w1ScSharedNote(r) {
+  const v = r && typeof r.sharedCarrier === 'string' ? r.sharedCarrier : '';
+  if (v === 'filed' || v === 'updated') return W1_SC_TEXT.sharedFiled;
+  if (v === 'known') return W1_SC_TEXT.sharedKnown;
+  return '';
+}
+function w1ScAfterDraft(r) {
+  if (r.hostReview && typeof r.hostReview === 'object') { W1_SC.hostReview = r.hostReview; W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; W1_SC.questions = []; W1_SC.hostsToConfirm = null; w1ScSetConn({ state: w1ScStr(r.state) || W1_SC.cur.state, hostsConfirmed: false }); }
+  else if (Array.isArray(r.hostsToConfirm) && r.pendingConfig) { W1_SC.hostsToConfirm = { hosts: r.hostsToConfirm, config: r.pendingConfig }; }
+  else if (r.needsMore === true) { W1_SC.questions = Array.isArray(r.questions) ? r.questions : []; }
+  w1ScShow();
+  const note = w1ScSharedNote(r); if (note) w1ScMsg(note, false);
+}
+function w1ScDraft() {
+  const doc = w1ScDocument(); if (!doc || !W1_SC.cur) return;
+  const extra = { connectionId: W1_SC.cur.id, document: doc };
+  const notes = w1ScVal('w1-sc-notes').trim(); if (notes) extra.sellerNotes = notes;
+  w1ScStep('draft', extra, w1ScAfterDraft);
+}
+// A ready-made setup the seller already has: checked as text here (it must be one JSON object), then sent once with saveDraft. The door validates it again and
+// answers with the addresses to confirm. Nothing about it is stored on this device.
+function w1ScReady() {
+  if (!W1_SC.cur) return;
+  const raw = w1ScVal('w1-sc-ready').trim(); if (!raw) return;
+  if (raw.length > 65536) { w1ScMsg(W1_SC_TEXT.readyBig, true); return; }
+  let cfg = null;
+  try { cfg = JSON.parse(raw); } catch (e) { cfg = null; }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) { w1ScMsg(W1_SC_TEXT.readyBad, true); return; }
+  w1ScStep('saveDraft', { connectionId: W1_SC.cur.id, config: cfg }, w1ScAfterDraft);
+}
+function w1ScSaveDraft() {
+  const p = W1_SC.hostsToConfirm; if (!p || !W1_SC.cur) return;
+  w1ScStep('saveDraft', { connectionId: W1_SC.cur.id, config: p.config, confirmedHosts: p.hosts }, w1ScAfterDraft);
+}
+function w1ScConfirmHosts() {
+  const hr = W1_SC.hostReview; if (!hr || !W1_SC.cur || typeof hr.token !== 'string') return;
+  w1ScStep('confirmHosts', { connectionId: W1_SC.cur.id, confirmToken: hr.token }, function () { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; w1ScShow(); });
+}
+function w1ScSaveKey(name, inp) {
+  const value = String(inp.value || ''); if (!value || !W1_SC.cur) return;
+  w1ScStep('setCredential', { connectionId: W1_SC.cur.id, name: name, value: value }, function (r) {
+    inp.value = '';
+    W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : W1_SC.missing.filter(function (n) { return n !== name; });
+    w1ScSetConn({ state: w1ScStr(r.state) || W1_SC.cur.state });
+    w1ScShow(); w1ScMsg(W1_SC_TEXT.keySaved, false);
+  });
+}
+function w1ScTest() {
+  const tr = w1ScVal('w1-sc-track').trim(); if (!tr || !W1_SC.cur) return;
+  W1_SC.lastTrack = tr;
+  w1ScStep('test', { connectionId: W1_SC.cur.id, trackingNumber: tr }, function (r) {
+    if (r.outcome === 'needs_credentials') { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; W1_SC.test = null; w1ScShow(); return; }
+    if (r.outcome === 'needs_status_answer') { W1_SC.test = { result: r.result || null, unknown: Array.isArray(r.unknownStatuses) ? r.unknownStatuses : [], confirmToken: null }; w1ScShow(); return; }
+    if (r.outcome === 'shown' && typeof r.confirmToken === 'string') { W1_SC.test = { result: r.result || null, unknown: [], confirmToken: r.confirmToken }; w1ScSetConn({ state: 'awaiting_confirm' }); w1ScShow(); return; }
+    w1ScMsg(W1_SC_TEXT.codes.failed, true);
+  });
+}
+function w1ScAnswerStatus(raw, status) {
+  if (!raw || !status || !W1_SC.cur) return;
+  w1ScStep('answerStatus', { connectionId: W1_SC.cur.id, rawStatus: raw, status: status }, function () {
+    if (W1_SC.test && Array.isArray(W1_SC.test.unknown)) W1_SC.test.unknown = W1_SC.test.unknown.filter(function (x) { return x !== raw; });
+    w1ScShow();
+  });
+}
+function w1ScConfirm() {
+  const t = W1_SC.test; if (!t || !t.confirmToken || !W1_SC.cur) return;
+  const token = t.confirmToken; W1_SC.test = null;
+  w1ScStep('confirm', { connectionId: W1_SC.cur.id, confirmToken: token }, function (r) {
+    if (r.state === 'connected') { w1ScSetConn({ state: 'connected' }); w1ScShow(); w1ScMsg(W1_SC_TEXT.connected, false); } else w1ScMsg(W1_SC_TEXT.codes.failed, true);
+  });
+}
+function w1ScStop(c) {
+  if (!window.confirm(W1_SC_TEXT.stopAsk)) return;
+  w1ScStep('disable', { connectionId: c.id }, function () { w1ScLoad(); });
+}
+function w1ScAddParcels() {
+  if (!W1_SC.cur) return;
+  const nums = w1ScVal('w1-sc-parcels').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 20);
+  if (!nums.length) return;
+  const extra = { connectionId: W1_SC.cur.id, trackingNumbers: nums };
+  const ord = w1ScVal('w1-sc-order').trim(); if (ord && nums.length === 1) extra.orderId = ord;
+  w1ScStep('addParcels', extra, function (r) {
+    const out = document.getElementById('w1-sc-results'); if (!out) return;
+    while (out.firstChild) out.removeChild(out.firstChild);
+    (Array.isArray(r.results) ? r.results : []).forEach(function (x) {
+      if (x && typeof x === 'object') out.appendChild(w1ScEl('div', w1ScStr(x.trackingNumber) + ': ' + (W1_SC_TEXT.results[x.outcome] || w1ScStr(x.outcome)) + (x.status ? ' (' + (W1_SC_STATUS[x.status] || '') + ')' : ''), 'font-size:13px;'));
+    });
+  });
+}
+
+// The catalog of the seller's country comes only from the Connect door (action `carriers {}` -> { ok, country, carriers:[{ id, name, ... }] }; the door reads the country from the
+// seller's own location, a country in the request is ignored; `country_missing` asks the seller to set the country first). No carrier name is written in this screen. Anything else (a door that does not know it, an empty list, no country)
+// means no catalog: the form for a link or a chat is shown as before.
+function w1ScCountryName(code) { try { if (typeof w1LocCountryName === 'function') return w1LocCountryName(code); } catch (e) { /* the code is shown */ } return ''; }
+async function w1ScLoadCatalog() {
+  W1_SC.carriers = []; W1_SC.country = ''; W1_SC.showForm = false; W1_SC.countryMissing = false;
+  try {
+    const r = await w1ScCall('carriers', {});
+    if (r.ok !== true && r.code === 'country_missing') { W1_SC.countryMissing = true; return; }
+    if (r.ok !== true || !Array.isArray(r.carriers)) return;
+    const code = typeof r.country === 'string' && /^[A-Z]{2}$/.test(r.country) ? r.country : '';
+    const list = r.carriers.filter(function (c) { return c && typeof c === 'object' && typeof c.name === 'string' && c.name && typeof c.id === 'string' && c.id; })
+      .map(function (c) { return { id: c.id, name: c.name.slice(0, 80), route: c.route === 'mcp' ? 'mcp' : 'api' }; }).slice(0, 60);
+    if (list.length && code) { W1_SC.country = code; W1_SC.carriers = list; }
+  } catch (e) { W1_SC.carriers = []; }
+}
+
+// The list. The card is drawn only from a real answer.
+async function w1ScLoad() {
+  if (W1_SC.off || W1_SC.busy || Date.now() < W1_SC.pausedUntil) return;
+  W1_SC.busy = true;
+  try {
+    const r = await w1ScCall('list');
+    if (r.off) { W1_SC.off = true; w1ScHide(); return; }
+    if (r.nologin) { w1ScHide(); return; }
+    if (r.ok !== true || !Array.isArray(r.connections)) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; if (W1_SC.shown) w1ScMsg(w1ScErrorText(r), true); else w1ScHide(); return; }
+    W1_SC.conns = r.connections.filter(function (c) { return c && typeof c === 'object' && typeof c.id === 'string'; });
+    await w1ScLoadCatalog();
+    w1ScForget(); W1_SC.shown = true; w1ScShow();
+  } finally { W1_SC.busy = false; }
+}
+
+// Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { if (!W1_SC.shown) w1ScLoad(); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-shipping-connect-screen:js:end -->
+<!-- w1-location-flow:js:start -->
+<script>
+// The location flow (build chat W1): the seller's address, city and country, asked in one pop-up. The new sign-up order is: (1) this location pop-up, (2) the business name pop-up
+// (the one that already exists), (3) the app. A seller who already exists, the owner included, sees this pop-up once, at the next login, before the app starts. Settings has a card to
+// change the location (and the country) later. The door is the Seller Location door (POST /webhook/seller-location, backend PR 398; the seller always comes from the login, no seller id is sent):
+// `get` -> { ok, hasLocation, needsLocation, location:{ address, city, country, countryName } | null } (needsLocation true: ask once, existing sellers and the owner too); `countries` (login only) -> the list the
+// door accepts; `save` { address, city, country } (all required, address up to 200, city up to 100, country from the list); `changeCountry` { country } (settings: only the country changes); refusals
+// { ok:false, error:'bad_input', field, reason:'required'|'too_long'|'bad_chars'|'unknown_country' }; a 503 means "not available yet".
+// Everything fails open: a door that is off (503/404/502, not_available, not_ready, refused connection), no login token (a device linked by code), or any odd answer
+// makes the app behave exactly as before. The sign-up and login changes also sit behind the switch W1_LOC.on, which is OFF in this code: it is turned on in a one-line change
+// after the door is live. The settings card needs no switch (it appears only after the door answers).
+const W1_LOC_URL = 'https://sparklly.site/webhook/seller-location';
+const W1_LOC_COUNTRIES = [
+  ['AF', 'Afghanistan'],
+  ['AX', 'Aland Islands'],
+  ['AL', 'Albania'],
+  ['DZ', 'Algeria'],
+  ['AS', 'American Samoa'],
+  ['AD', 'Andorra'],
+  ['AO', 'Angola'],
+  ['AI', 'Anguilla'],
+  ['AQ', 'Antarctica'],
+  ['AG', 'Antigua and Barbuda'],
+  ['AR', 'Argentina'],
+  ['AM', 'Armenia'],
+  ['AW', 'Aruba'],
+  ['AU', 'Australia'],
+  ['AT', 'Austria'],
+  ['AZ', 'Azerbaijan'],
+  ['BS', 'Bahamas'],
+  ['BH', 'Bahrain'],
+  ['BD', 'Bangladesh'],
+  ['BB', 'Barbados'],
+  ['BY', 'Belarus'],
+  ['BE', 'Belgium'],
+  ['BZ', 'Belize'],
+  ['BJ', 'Benin'],
+  ['BM', 'Bermuda'],
+  ['BT', 'Bhutan'],
+  ['BO', 'Bolivia'],
+  ['BQ', 'Bonaire, Sint Eustatius and Saba'],
+  ['BA', 'Bosnia and Herzegovina'],
+  ['BW', 'Botswana'],
+  ['BV', 'Bouvet Island'],
+  ['BR', 'Brazil'],
+  ['IO', 'British Indian Ocean Territory'],
+  ['BN', 'Brunei'],
+  ['BG', 'Bulgaria'],
+  ['BF', 'Burkina Faso'],
+  ['BI', 'Burundi'],
+  ['CV', 'Cabo Verde'],
+  ['KH', 'Cambodia'],
+  ['CM', 'Cameroon'],
+  ['CA', 'Canada'],
+  ['KY', 'Cayman Islands'],
+  ['CF', 'Central African Republic'],
+  ['TD', 'Chad'],
+  ['CL', 'Chile'],
+  ['CN', 'China'],
+  ['CX', 'Christmas Island'],
+  ['CC', 'Cocos (Keeling) Islands'],
+  ['CO', 'Colombia'],
+  ['KM', 'Comoros'],
+  ['CG', 'Congo'],
+  ['CD', 'Congo (Democratic Republic)'],
+  ['CK', 'Cook Islands'],
+  ['CR', 'Costa Rica'],
+  ['CI', 'Cote d\'Ivoire'],
+  ['HR', 'Croatia'],
+  ['CU', 'Cuba'],
+  ['CW', 'Curacao'],
+  ['CY', 'Cyprus'],
+  ['CZ', 'Czechia'],
+  ['DK', 'Denmark'],
+  ['DJ', 'Djibouti'],
+  ['DM', 'Dominica'],
+  ['DO', 'Dominican Republic'],
+  ['EC', 'Ecuador'],
+  ['EG', 'Egypt'],
+  ['SV', 'El Salvador'],
+  ['GQ', 'Equatorial Guinea'],
+  ['ER', 'Eritrea'],
+  ['EE', 'Estonia'],
+  ['SZ', 'Eswatini'],
+  ['ET', 'Ethiopia'],
+  ['FK', 'Falkland Islands'],
+  ['FO', 'Faroe Islands'],
+  ['FJ', 'Fiji'],
+  ['FI', 'Finland'],
+  ['FR', 'France'],
+  ['GF', 'French Guiana'],
+  ['PF', 'French Polynesia'],
+  ['TF', 'French Southern Territories'],
+  ['GA', 'Gabon'],
+  ['GM', 'Gambia'],
+  ['GE', 'Georgia'],
+  ['DE', 'Germany'],
+  ['GH', 'Ghana'],
+  ['GI', 'Gibraltar'],
+  ['GR', 'Greece'],
+  ['GL', 'Greenland'],
+  ['GD', 'Grenada'],
+  ['GP', 'Guadeloupe'],
+  ['GU', 'Guam'],
+  ['GT', 'Guatemala'],
+  ['GG', 'Guernsey'],
+  ['GN', 'Guinea'],
+  ['GW', 'Guinea-Bissau'],
+  ['GY', 'Guyana'],
+  ['HT', 'Haiti'],
+  ['HM', 'Heard Island and McDonald Islands'],
+  ['VA', 'Holy See'],
+  ['HN', 'Honduras'],
+  ['HK', 'Hong Kong'],
+  ['HU', 'Hungary'],
+  ['IS', 'Iceland'],
+  ['IN', 'India'],
+  ['ID', 'Indonesia'],
+  ['IR', 'Iran'],
+  ['IQ', 'Iraq'],
+  ['IE', 'Ireland'],
+  ['IM', 'Isle of Man'],
+  ['IL', 'Israel'],
+  ['IT', 'Italy'],
+  ['JM', 'Jamaica'],
+  ['JP', 'Japan'],
+  ['JE', 'Jersey'],
+  ['JO', 'Jordan'],
+  ['KZ', 'Kazakhstan'],
+  ['KE', 'Kenya'],
+  ['KI', 'Kiribati'],
+  ['KP', 'Korea (North)'],
+  ['KR', 'Korea (South)'],
+  ['KW', 'Kuwait'],
+  ['KG', 'Kyrgyzstan'],
+  ['LA', 'Laos'],
+  ['LV', 'Latvia'],
+  ['LB', 'Lebanon'],
+  ['LS', 'Lesotho'],
+  ['LR', 'Liberia'],
+  ['LY', 'Libya'],
+  ['LI', 'Liechtenstein'],
+  ['LT', 'Lithuania'],
+  ['LU', 'Luxembourg'],
+  ['MO', 'Macao'],
+  ['MG', 'Madagascar'],
+  ['MW', 'Malawi'],
+  ['MY', 'Malaysia'],
+  ['MV', 'Maldives'],
+  ['ML', 'Mali'],
+  ['MT', 'Malta'],
+  ['MH', 'Marshall Islands'],
+  ['MQ', 'Martinique'],
+  ['MR', 'Mauritania'],
+  ['MU', 'Mauritius'],
+  ['YT', 'Mayotte'],
+  ['MX', 'Mexico'],
+  ['FM', 'Micronesia'],
+  ['MD', 'Moldova'],
+  ['MC', 'Monaco'],
+  ['MN', 'Mongolia'],
+  ['ME', 'Montenegro'],
+  ['MS', 'Montserrat'],
+  ['MA', 'Morocco'],
+  ['MZ', 'Mozambique'],
+  ['MM', 'Myanmar'],
+  ['NA', 'Namibia'],
+  ['NR', 'Nauru'],
+  ['NP', 'Nepal'],
+  ['NL', 'Netherlands'],
+  ['NC', 'New Caledonia'],
+  ['NZ', 'New Zealand'],
+  ['NI', 'Nicaragua'],
+  ['NE', 'Niger'],
+  ['NG', 'Nigeria'],
+  ['NU', 'Niue'],
+  ['NF', 'Norfolk Island'],
+  ['MK', 'North Macedonia'],
+  ['MP', 'Northern Mariana Islands'],
+  ['NO', 'Norway'],
+  ['OM', 'Oman'],
+  ['PK', 'Pakistan'],
+  ['PW', 'Palau'],
+  ['PS', 'Palestine'],
+  ['PA', 'Panama'],
+  ['PG', 'Papua New Guinea'],
+  ['PY', 'Paraguay'],
+  ['PE', 'Peru'],
+  ['PH', 'Philippines'],
+  ['PN', 'Pitcairn'],
+  ['PL', 'Poland'],
+  ['PT', 'Portugal'],
+  ['PR', 'Puerto Rico'],
+  ['QA', 'Qatar'],
+  ['RE', 'Reunion'],
+  ['RO', 'Romania'],
+  ['RU', 'Russia'],
+  ['RW', 'Rwanda'],
+  ['BL', 'Saint Barthelemy'],
+  ['SH', 'Saint Helena, Ascension and Tristan da Cunha'],
+  ['KN', 'Saint Kitts and Nevis'],
+  ['LC', 'Saint Lucia'],
+  ['MF', 'Saint Martin'],
+  ['PM', 'Saint Pierre and Miquelon'],
+  ['VC', 'Saint Vincent and the Grenadines'],
+  ['WS', 'Samoa'],
+  ['SM', 'San Marino'],
+  ['ST', 'Sao Tome and Principe'],
+  ['SA', 'Saudi Arabia'],
+  ['SN', 'Senegal'],
+  ['RS', 'Serbia'],
+  ['SC', 'Seychelles'],
+  ['SL', 'Sierra Leone'],
+  ['SG', 'Singapore'],
+  ['SX', 'Sint Maarten'],
+  ['SK', 'Slovakia'],
+  ['SI', 'Slovenia'],
+  ['SB', 'Solomon Islands'],
+  ['SO', 'Somalia'],
+  ['ZA', 'South Africa'],
+  ['GS', 'South Georgia and the South Sandwich Islands'],
+  ['SS', 'South Sudan'],
+  ['ES', 'Spain'],
+  ['LK', 'Sri Lanka'],
+  ['SD', 'Sudan'],
+  ['SR', 'Suriname'],
+  ['SJ', 'Svalbard and Jan Mayen'],
+  ['SE', 'Sweden'],
+  ['CH', 'Switzerland'],
+  ['SY', 'Syria'],
+  ['TW', 'Taiwan'],
+  ['TJ', 'Tajikistan'],
+  ['TZ', 'Tanzania'],
+  ['TH', 'Thailand'],
+  ['TL', 'Timor-Leste'],
+  ['TG', 'Togo'],
+  ['TK', 'Tokelau'],
+  ['TO', 'Tonga'],
+  ['TT', 'Trinidad and Tobago'],
+  ['TN', 'Tunisia'],
+  ['TR', 'Turkey'],
+  ['TM', 'Turkmenistan'],
+  ['TC', 'Turks and Caicos Islands'],
+  ['TV', 'Tuvalu'],
+  ['UG', 'Uganda'],
+  ['UA', 'Ukraine'],
+  ['AE', 'United Arab Emirates'],
+  ['GB', 'United Kingdom'],
+  ['US', 'United States'],
+  ['UM', 'United States Minor Outlying Islands'],
+  ['UY', 'Uruguay'],
+  ['UZ', 'Uzbekistan'],
+  ['VU', 'Vanuatu'],
+  ['VE', 'Venezuela'],
+  ['VN', 'Vietnam'],
+  ['VG', 'Virgin Islands (British)'],
+  ['VI', 'Virgin Islands (U.S.)'],
+  ['WF', 'Wallis and Futuna'],
+  ['EH', 'Western Sahara'],
+  ['YE', 'Yemen'],
+  ['ZM', 'Zambia'],
+  ['ZW', 'Zimbabwe']
+];
+const W1_LOC_TEXT = {
+  title: 'Where is your business?', sub: 'We use this to show the shipping companies that work in your country.', address: 'Address', city: 'City', country: 'Country', countrySearch: 'Search for your country',
+  noMatch: 'No country matches that.', next: 'Continue', save: 'Save', cancel: 'Cancel', working: 'Please wait...',
+  needAddress: 'Please type your address.', needCity: 'Please type your city.', needCountry: 'Please choose your country from the list.',
+  settingsTitle: 'Your location', settingsChange: 'Change', settingsNone: 'Not set yet.',
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
+  tooLongAddress: 'The address is too long (200 characters at most).', tooLongCity: 'The city is too long (100 characters at most).', badChars: 'Please use plain text without line breaks.',
+  changedMeanwhile: 'Your location changed meanwhile or could not be confirmed. Close this, look at it again, then try once more.',
+  codes: { not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', bad_input: 'Please check the address, the city and the country and try again.', failed: 'Something went wrong. Nothing was saved. Try again.' }
+};
+const W1_LOC = { list: null, on: false, off: false, busy: false, address: '', city: '', country: '', loaded: false, pending: null, pausedUntil: 0 };
+// The list the pop-up uses: the door's own `countries` answer when it has been read (so the seller can only pick what the door accepts), otherwise the list in this file.
+function w1LocList() { return W1_LOC.list && W1_LOC.list.length ? W1_LOC.list : W1_LOC_COUNTRIES; }
+function w1LocCountryName(code) { const c = w1LocList().find(function (x) { return x[0] === code; }); return c ? c[1] : ''; }
+
+async function w1LocCall(token, action, extra) {
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_LOC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed', field: typeof j.field === 'string' ? j.field : '', reason: typeof j.reason === 'string' ? j.reason : '' };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+async function w1LocToken() { try { return await getValidAuthToken(); } catch (e) { return null; } }
+function w1LocErrorText(r) {
+  const c = r && r.code;
+  if (c === 'bad_input' && r.reason) {
+    if (r.reason === 'required') return r.field === 'city' ? W1_LOC_TEXT.needCity : (r.field === 'country' ? W1_LOC_TEXT.needCountry : W1_LOC_TEXT.needAddress);
+    if (r.reason === 'too_long') return r.field === 'city' ? W1_LOC_TEXT.tooLongCity : W1_LOC_TEXT.tooLongAddress;
+    if (r.reason === 'bad_chars') return W1_LOC_TEXT.badChars;
+    if (r.reason === 'unknown_country') return W1_LOC_TEXT.needCountry;
+  }
+  if (c === 'changed' || c === 'unconfirmed') return W1_LOC_TEXT.changedMeanwhile;
+  return w1LocErrorBase(r);
+}
+function w1LocErrorBase(r) { const c = r && r.code; if (c === 'tooMany') return W1_LOC_TEXT.tooMany; if (c === 'network') return W1_LOC_TEXT.network; return W1_LOC_TEXT.codes[c] || W1_LOC_TEXT.codes.failed; }
+function w1LocRemember(loc) {
+  if (!loc || typeof loc !== 'object') return;
+  W1_LOC.address = typeof loc.address === 'string' ? loc.address : ''; W1_LOC.city = typeof loc.city === 'string' ? loc.city : '';
+  W1_LOC.country = typeof loc.country === 'string' && /^[A-Z]{2}$/.test(loc.country) ? loc.country : ''; W1_LOC.loaded = true;
+}
+function w1LocEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+
+// The pop-up. opts: { mode: 'first' | 'change', values?: {address, city, country}, onSubmit(values) -> Promise<string|null> (an error text, or null when it worked), onCancel? }
+function w1LocPopup(opts) {
+  const old = document.getElementById('w1-loc-overlay'); if (old) old.remove();
+  const ov = w1LocEl('div', '', 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;');
+  ov.id = 'w1-loc-overlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  const card = w1LocEl('div', '', 'background:var(--surface,#fff);color:var(--text);border-radius:14px;padding:20px;max-width:420px;width:100%;box-sizing:border-box;max-height:92vh;overflow:auto;border:1px solid var(--border);');
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.title, 'font-weight:700;font-size:18px;'));
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.sub, 'font-size:13px;color:var(--text-muted);margin:4px 0 8px;'));
+  const err = w1LocEl('div', '', 'font-size:13px;color:var(--danger);margin:6px 0;'); err.id = 'w1-loc-error'; err.setAttribute('role', 'alert');
+  const field = function (id, label, value) {
+    card.appendChild(w1LocEl('div', label, 'font-size:12.5px;margin-top:8px;'));
+    const i = document.createElement('input'); i.type = 'text'; i.id = id; i.value = value || ''; i.maxLength = 200; i.autocomplete = id === 'w1-loc-address' ? 'street-address' : (id === 'w1-loc-city' ? 'address-level2' : 'off');
+    i.style.cssText = 'width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; card.appendChild(i); return i;
+  };
+  const v = opts.values || {};
+  const addr = field('w1-loc-address', W1_LOC_TEXT.address, v.address);
+  const city = field('w1-loc-city', W1_LOC_TEXT.city, v.city);
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.country, 'font-size:12.5px;margin-top:8px;'));
+  let chosen = typeof v.country === 'string' ? v.country : '';
+  const cs = document.createElement('input'); cs.type = 'text'; cs.id = 'w1-loc-country'; cs.placeholder = W1_LOC_TEXT.countrySearch; cs.autocomplete = 'off'; cs.value = chosen ? w1LocCountryName(chosen) : '';
+  cs.setAttribute('role', 'combobox'); cs.setAttribute('aria-expanded', 'true'); cs.setAttribute('aria-controls', 'w1-loc-list');
+  cs.style.cssText = 'width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; card.appendChild(cs);
+  const list = w1LocEl('div', '', 'max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:8px;margin-top:4px;'); list.id = 'w1-loc-list'; list.setAttribute('role', 'listbox'); card.appendChild(list);
+  const draw = function () {
+    while (list.firstChild) list.removeChild(list.firstChild);
+    const q = String(cs.value || '').trim().toLowerCase();
+    const hits = w1LocList().filter(function (c) { return !q || c[1].toLowerCase().indexOf(q) >= 0 || c[0].toLowerCase() === q; });
+    if (!hits.length) { list.appendChild(w1LocEl('div', W1_LOC_TEXT.noMatch, 'padding:8px;font-size:13px;color:var(--text-muted);')); return; }
+    hits.forEach(function (c) {
+      const o = w1LocEl('button', c[1], 'display:block;width:100%;text-align:start;padding:7px 10px;border:0;background:' + (c[0] === chosen ? 'var(--border)' : 'transparent') + ';color:var(--text);font-size:13.5px;cursor:pointer;');
+      o.type = 'button'; o.setAttribute('role', 'option'); o.setAttribute('data-code', c[0]); o.setAttribute('aria-selected', c[0] === chosen ? 'true' : 'false');
+      o.addEventListener('click', function () { chosen = c[0]; cs.value = c[1]; draw(); });
+      list.appendChild(o);
+    });
+  };
+  cs.addEventListener('input', function () { chosen = ''; draw(); });
+  draw();
+  card.appendChild(err);
+  const row = w1LocEl('div', '', 'display:flex;gap:8px;margin-top:10px;');
+  const go = w1LocEl('button', opts.mode === 'change' ? W1_LOC_TEXT.save : W1_LOC_TEXT.next, 'flex:1;padding:10px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer;'); go.type = 'button'; go.id = 'w1-loc-go';
+  go.addEventListener('click', async function () {
+    const values = { address: String(addr.value || '').trim(), city: String(city.value || '').trim(), country: chosen };
+    if (values.address.length < 3) { err.textContent = W1_LOC_TEXT.needAddress; return; }
+    if (values.address.length > 200) { err.textContent = W1_LOC_TEXT.tooLongAddress; return; }
+    if (values.city.length < 2) { err.textContent = W1_LOC_TEXT.needCity; return; }
+    if (values.city.length > 100) { err.textContent = W1_LOC_TEXT.tooLongCity; return; }
+    if (/[\x00-\x1f\x7f]/.test(values.address + values.city)) { err.textContent = W1_LOC_TEXT.badChars; return; }
+    if (!/^[A-Z]{2}$/.test(values.country) || !w1LocCountryName(values.country)) { err.textContent = W1_LOC_TEXT.needCountry; return; }
+    err.textContent = W1_LOC_TEXT.working; go.disabled = true;
+    let msg = null;
+    try { msg = await opts.onSubmit(values); } catch (e) { msg = W1_LOC_TEXT.codes.failed; }
+    if (msg) { err.textContent = msg; go.disabled = false; return; }
+    ov.remove();
+  });
+  row.appendChild(go);
+  if (opts.mode === 'change') { const cn = w1LocEl('button', W1_LOC_TEXT.cancel, 'padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;'); cn.type = 'button'; cn.id = 'w1-loc-cancel'; cn.addEventListener('click', function () { ov.remove(); if (opts.onCancel) opts.onCancel(); }); row.appendChild(cn); }
+  card.appendChild(row);
+  ov.appendChild(card); document.body.appendChild(ov);
+  addr.focus();
+}
+
+// Reads the saved location. Returns { off } | { none } (door on, nothing saved) | { loc } | { skip } (cannot be used: act as before).
+async function w1LocGet(token) {
+  const r = await w1LocCall(token, 'get');
+  if (r.off || r.nologin) return { skip: true };
+  if (r.ok !== true) return { skip: true, code: r.code };
+  // The door's answer: { ok, hasLocation, needsLocation, location:{ address, city, country, countryName } | null }. needsLocation true is the door saying "ask once".
+  if (r.hasLocation === true && r.location && typeof r.location === 'object') { w1LocRemember(r.location); return { loc: r.location }; }
+  if (r.needsLocation === true) return { none: true };
+  return { skip: true, code: 'odd' };                // anything else is not understood: act as before
+}
+// The door's own list of countries (login only). Anything unusable keeps the list in this file.
+async function w1LocLoadCountries(token) {
+  if (W1_LOC.list || !token) return;
+  try {
+    const r = await w1LocCall(token, 'countries');
+    if (r.ok !== true || !Array.isArray(r.countries)) return;
+    const list = r.countries.filter(function (c) { return c && typeof c.code === 'string' && /^[A-Z]{2}$/.test(c.code) && typeof c.name === 'string' && c.name; }).map(function (c) { return [c.code, c.name]; });
+    if (list.length >= 100) W1_LOC.list = list;
+  } catch (e) { /* the list in this file stays */ }
+}
+// Settings: only the country changed -> `changeCountry` (address and city stay); anything else -> `save`. Returns an error text or null.
+async function w1LocChange(token, values) {
+  if (values.address === W1_LOC.address && values.city === W1_LOC.city && values.country !== W1_LOC.country) {
+    const r = await w1LocCall(token, 'changeCountry', { country: values.country });
+    if (r.nologin) return W1_LOC_TEXT.codes.not_logged_in;
+    if (r.off) return W1_LOC_TEXT.codes.failed;
+    if (r.ok === true) { w1LocRemember(r.location && typeof r.location === 'object' ? r.location : { address: values.address, city: values.city, country: values.country }); return null; }
+    if (r.code !== 'no_location') { if (r.code === 'tooMany') W1_LOC.pausedUntil = Date.now() + 30000; return w1LocErrorText(r); }
+  }
+  return w1LocSave(token, values);
+}
+// Sends the location once. Returns an error text or null.
+async function w1LocSave(token, values) {
+  const r = await w1LocCall(token, 'save', values);
+  if (r.nologin) return W1_LOC_TEXT.codes.not_logged_in;
+  if (r.off) return W1_LOC_TEXT.codes.failed;
+  if (r.ok !== true) { if (r.code === 'tooMany') W1_LOC.pausedUntil = Date.now() + 30000; return w1LocErrorText(r); }
+  w1LocRemember(r.location && typeof r.location === 'object' ? r.location : values);
+  return null;
+}
+
+// A login with no seller row yet (a new seller): the pop-up comes FIRST, before the business name pop-up. The values are kept in memory until the seller row exists, then saved. Resolves
+// when the seller has filled the pop-up, or at once when the door is not usable (the old order then applies).
+function w1LocCollectForNew(authData) {
+  return new Promise(async function (resolve) {
+    if (!W1_LOC.on || W1_LOC.off) { resolve(null); return; }
+    const probe = await w1LocCall(authData.access_token, 'get');
+    // The door is on when it answers at all with something other than off (a login with no seller row may answer no_seller).
+    if (probe.off || probe.nologin || !(probe.ok === true || ['no_seller', 'not_found', 'bad_input'].indexOf(probe.code) >= 0)) { if (probe.off) W1_LOC.off = true; resolve(null); return; }
+    const landing = document.getElementById('landing'); if (landing) landing.remove();
+    await w1LocLoadCountries(authData.access_token);
+    w1LocPopup({ mode: 'first', onSubmit: async function (values) { W1_LOC.pending = values; resolve(values); return null; } });
+  });
+}
+
+// Before the app starts: a pending location (new seller) is saved now; an existing seller with no location sees the pop-up once.
+async function w1LocGate(proceed) {
+  if (!W1_LOC.on || W1_LOC.off) { proceed(); return; }
+  const token = await w1LocToken();
+  if (!token) { proceed(); return; }
+  try {
+    if (W1_LOC.pending) { const p = W1_LOC.pending; const msg = await w1LocSave(token, p); if (!msg) { W1_LOC.pending = null; proceed(); return; } /* the door refused: ask again below */ }
+    const g = await w1LocGet(token);
+    if (g.skip) { if (g.code === undefined) W1_LOC.off = true; proceed(); return; }
+    if (g.loc) { proceed(); return; }
+    await w1LocLoadCountries(token);
+    w1LocPopup({ mode: 'first', onSubmit: async function (values) { const msg = await w1LocSave(token, values); if (!msg) { W1_LOC.pending = null; proceed(); } return msg; } });
+  } catch (e) { proceed(); }
+}
+(function () {
+  const original = window.startApp;
+  if (typeof original !== 'function') return;
+  // The app's real start is kept in window.w1LocStartApp (the gate calls it when it is the seller's turn).
+  window.w1LocStartApp = original;
+  window.startApp = function () { const args = arguments; const self = this; w1LocGate(function () { window.w1LocStartApp.apply(self, args); }); };
+})();
+
+// ---- Settings: the card to see and change the location (and the country). Shown only after the door answered. ----
+function w1LocCard() {
+  let card = document.getElementById('w1-locset-card'); if (card) return card;
+  const anchor = document.getElementById('biz-save-hint'); if (!anchor || !anchor.parentNode) return null;
+  card = w1LocEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;'); card.id = 'w1-locset-card';
+  anchor.parentNode.insertBefore(card, anchor); return card;
+}
+function w1LocDrawCard() {
+  const card = w1LocCard(); if (!card) return;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.settingsTitle, 'font-weight:600;'));
+  const has = W1_LOC.address || W1_LOC.city || W1_LOC.country;
+  const line = has ? [W1_LOC.address, W1_LOC.city, w1LocCountryName(W1_LOC.country)].filter(Boolean).join(', ') : W1_LOC_TEXT.settingsNone;
+  const l = w1LocEl('div', line, 'font-size:13.5px;margin:4px 0;'); l.id = 'w1-locset-line'; card.appendChild(l);
+  const b = w1LocEl('button', W1_LOC_TEXT.settingsChange, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;cursor:pointer;'); b.type = 'button'; b.id = 'w1-locset-change';
+  b.addEventListener('click', async function () {
+    await w1LocLoadCountries(await w1LocToken());
+    w1LocPopup({ mode: 'change', values: { address: W1_LOC.address, city: W1_LOC.city, country: W1_LOC.country }, onSubmit: async function (values) {
+      const token = await w1LocToken(); const msg = await w1LocChange(token, values); if (!msg) w1LocDrawCard(); return msg;
+    } });
+  });
+  card.appendChild(b);
+}
+async function w1LocSettingsLoad() {
+  if (W1_LOC.off || W1_LOC.busy || Date.now() < W1_LOC.pausedUntil) return;
+  W1_LOC.busy = true;
+  try {
+    const token = await w1LocToken(); if (!token) return;
+    const g = await w1LocGet(token);
+    if (g.skip) { if (g.code === undefined) W1_LOC.off = true; return; }
+    w1LocDrawCard();
+  } finally { W1_LOC.busy = false; }
+}
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { w1LocSettingsLoad(); } catch (e) { /* no card */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-location-flow:js:end -->
 </body>
 </html>
