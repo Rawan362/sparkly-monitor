@@ -5636,7 +5636,6 @@ window.addEventListener('load', () => { debugLog('=== PAGE LOADED ==='); });
 
 const SUPABASE_URL = 'https://qfmmoobwzuhiimmjixes.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFmbW1vb2J3enVoaWltbWppeGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2OTMzNDcsImV4cCI6MjA5NDI2OTM0N30.ZC81X_-Fe3tjPDhL7s6oemlTJDuIWRnguDIq3ZklxeA';
-const MANUAL_SEND_WEBHOOK = 'https://sparklly.site/webhook/monitor-manual-send';
 // Plain typed text goes through its own small workflow that reports the REAL WhatsApp result.
 // (Photos, files, voice notes and locations still use the older workflow above.)
 const SELLER_SEND_TEXT_WEBHOOK = 'https://sparklly.site/webhook/seller-send-text';
@@ -10223,7 +10222,7 @@ function showSignUpScreen(errorMsg) {
       <h1>Create your account</h1>
       <p class="login-sub">Set up your Sparkly AI seller account</p>
       ${errorMsg ? `<div id="login-error">${escapeHtml(errorMsg)}</div>` : ''}
-      <input id="signup-business" placeholder="Business name" autocomplete="organization">
+      ${(typeof W1_LOC !== 'undefined' && W1_LOC.on) ? '' : '<input id="signup-business" placeholder="Business name" autocomplete="organization">'}
       <input id="signup-email" type="email" placeholder="Email" autocomplete="email">
       <input id="signup-password" type="password" placeholder="Password (min 8 characters)" autocomplete="new-password">
       <button id="signup-btn" onclick="doSignUp()">Create account</button>
@@ -10231,15 +10230,17 @@ function showSignUpScreen(errorMsg) {
       <a href="privacy.html" target="_blank" style="font-size:11.5px;color:var(--text-muted);text-align:center;margin-top:4px;">Privacy Policy</a>
     </div>
   `;
-  document.getElementById('signup-business').focus();
+  const _sb = document.getElementById('signup-business') || document.getElementById('signup-email'); if (_sb) _sb.focus();
 }
 
 window.doSignUp = async function() {
-  const businessName = document.getElementById('signup-business').value.trim();
+  // With the location flow on, the business name is asked later in its own pop-up (after the location pop-up), not on this form.
+  const _newFlow = typeof W1_LOC !== 'undefined' && W1_LOC.on === true;
+  const businessName = _newFlow ? '' : document.getElementById('signup-business').value.trim();
   const email = document.getElementById('signup-email').value.trim();
   const password = document.getElementById('signup-password').value;
   const btn = document.getElementById('signup-btn');
-  if (!businessName || !email || !password) { showSignUpScreen('Please fill in all fields.'); return; }
+  if ((!_newFlow && !businessName) || !email || !password) { showSignUpScreen('Please fill in all fields.'); return; }
   if (password.length < 8) { showSignUpScreen('Password must be at least 8 characters.'); return; }
   btn.disabled = true;
   btn.textContent = 'Creating account...';
@@ -10276,8 +10277,9 @@ window.doSignUp = async function() {
     // The seller row is made by the Seller Own Row door with the NEW login's own token (nothing is written to the sellers table with the
     // public key any more). Without a token (the email is not confirmed yet) nothing can be created now: the typed business name is kept on
     // this device and the row is created at the first login after the email is confirmed.
+    if (_newFlow && authData.access_token) { await w1LoginAfterAuth(authData, email); return; }   // new order: the location pop-up, then the business name pop-up, then the app
     if (!authData.access_token) {
-      w1KeepPendingName(email, businessName);
+      if (businessName) w1KeepPendingName(email, businessName);
       showLoginScreen('Account created! Check ' + email + ' and click the confirmation link, then sign in below.', 'ok');
       return;
     }
@@ -13416,7 +13418,11 @@ Object.assign(NOTIFICATION_TYPE_LABELS, {
   whatsapp_not_connected: 'WhatsApp not connected',
   overdue_orders: 'Overdue orders',
   silent_customers: 'Silent customers',
-  cod_not_collected: 'Cash on delivery not collected'
+  cod_not_collected: 'Cash on delivery not collected',
+  broadcast_heads_up: 'Broadcast goes out tomorrow',
+  storage_cleanup_done: 'Storage cleanup finished',
+  storage_cleanup_failed: 'Storage cleanup problem',
+  seller_not_identified: 'Message not matched to a seller'
 });
 const W1_NOTICE_ICON_PATHS = {
   order_confirmed: '<polyline points="20 6 9 17 4 12"/>',
@@ -13426,9 +13432,15 @@ const W1_NOTICE_ICON_PATHS = {
   whatsapp_not_connected: '<line x1="1" y1="1" x2="23" y2="23"/><path d="M16.7 11.1A9 9 0 0 0 9.2 5.4"/><path d="M5 12.6a9 9 0 0 0 4.2 2.4"/><line x1="12" y1="20" x2="12.01" y2="20"/>',
   overdue_orders: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   silent_customers: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
-  cod_not_collected: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'
+  cod_not_collected: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  broadcast_heads_up: '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
+  storage_cleanup_done: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  storage_cleanup_failed: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  seller_not_identified: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>'
 };
 const W1_NOTICE_OPENS_CHATS = ['customer_needs_you', 'not_a_customer'];
+// The broadcast heads-up opens the Broadcast settings (Business settings). The three storage and unmatched-message notices are owner notices with no tap target.
+const W1_NOTICE_OPENS_BROADCAST = ['broadcast_heads_up'];
 // The icon in front of the type label; an empty string for every older type.
 function w1NoticeIcon(type) {
   const path = Object.prototype.hasOwnProperty.call(W1_NOTICE_ICON_PATHS, type) ? W1_NOTICE_ICON_PATHS[type] : '';
@@ -13437,6 +13449,7 @@ function w1NoticeIcon(type) {
 }
 // The tap action for a new type that opens the chats list; an empty string for everything else (the older rules then decide).
 function w1NoticeTap(n) {
+  if (W1_NOTICE_OPENS_BROADCAST.indexOf(n && n.type) >= 0) return 'w1OpenBroadcastFromNotice(' + Number(n.id) + ')';
   return W1_NOTICE_OPENS_CHATS.indexOf(n && n.type) >= 0 ? 'w1OpenChatsFromNotice(' + Number(n.id) + ')' : '';
 }
 // Marks the notice as read (as the other notice taps do), then shows the chats list.
@@ -13448,6 +13461,21 @@ window.w1OpenChatsFromNotice = async function(id) {
   try { checkNotificationsDot(); } catch (e) { /* not important */ }
   closeNotificationsPanel();
   goToChats();
+};
+// Marks the heads-up as read, then opens Business settings at the Broadcast section (audience, interval, message, switch).
+window.w1OpenBroadcastFromNotice = async function(id) {
+  try {
+    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    await w1NfQuietRead(id, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, { method: 'PATCH', headers, body: JSON.stringify({ is_read: true }) }); });
+  } catch (e) { /* the settings still open */ }
+  try { checkNotificationsDot(); } catch (e) { /* not important */ }
+  closeNotificationsPanel();
+  if (typeof window.openBusinessPanel === 'function') {
+    Promise.resolve(window.openBusinessPanel()).then(function() {
+      const el = document.getElementById('biz-broadcast-message') || document.getElementById('biz-toggle-broadcast_active');
+      if (el) el.scrollIntoView();
+    });
+  }
 };
 // w1-notice-types:js:end
 
@@ -22692,6 +22720,8 @@ async function w1ResolveSeller(authData, email) {
   const me = await w1OwnRowCall('me', authData.access_token);
   if (!me || me.ok !== true) { showLoginScreen(w1OwnRowErrorText(me)); return null; }
   if (me.hasSeller === true && me.chatId) return String(me.chatId);
+  // The location flow (switch off by default): the location pop-up comes first, then the business name as before.
+  if (typeof w1LocCollectForNew === 'function') await w1LocCollectForNew(authData);
   const kept = w1ReadPendingName(email);
   if (!kept) { w1ShowBusinessNameScreen(authData, email, ''); return null; }
   const made = await w1OwnRowCall('createSeller', authData.access_token, { businessName: kept });
@@ -23895,5 +23925,500 @@ async function w1ScLoad() {
 })();
 </script>
 <!-- w1-shipping-connect-screen:js:end -->
+<!-- w1-location-flow:js:start -->
+<script>
+// The location flow (build chat W1): the seller's address, city and country, asked in one pop-up. The new sign-up order is: (1) this location pop-up, (2) the business name pop-up
+// (the one that already exists), (3) the app. A seller who already exists, the owner included, sees this pop-up once, at the next login, before the app starts. Settings has a card to
+// change the location (and the country) later. The door is the Seller Location door (POST /webhook/seller-location, backend PR 398; the seller always comes from the login, no seller id is sent):
+// `get` -> { ok, hasLocation, needsLocation, location:{ address, city, country, countryName } | null } (needsLocation true: ask once, existing sellers and the owner too); `countries` (login only) -> the list the
+// door accepts; `save` { address, city, country } (all required, address up to 200, city up to 100, country from the list); `changeCountry` { country } (settings: only the country changes); refusals
+// { ok:false, error:'bad_input', field, reason:'required'|'too_long'|'bad_chars'|'unknown_country' }; a 503 means "not available yet".
+// Everything fails open: a door that is off (503/404/502, not_available, not_ready, refused connection), no login token (a device linked by code), or any odd answer
+// makes the app behave exactly as before. The sign-up and login changes also sit behind the switch W1_LOC.on, which is OFF in this code: it is turned on in a one-line change
+// after the door is live. The settings card needs no switch (it appears only after the door answers).
+const W1_LOC_URL = 'https://sparklly.site/webhook/seller-location';
+const W1_LOC_COUNTRIES = [
+  ['AF', 'Afghanistan'],
+  ['AX', 'Aland Islands'],
+  ['AL', 'Albania'],
+  ['DZ', 'Algeria'],
+  ['AS', 'American Samoa'],
+  ['AD', 'Andorra'],
+  ['AO', 'Angola'],
+  ['AI', 'Anguilla'],
+  ['AQ', 'Antarctica'],
+  ['AG', 'Antigua and Barbuda'],
+  ['AR', 'Argentina'],
+  ['AM', 'Armenia'],
+  ['AW', 'Aruba'],
+  ['AU', 'Australia'],
+  ['AT', 'Austria'],
+  ['AZ', 'Azerbaijan'],
+  ['BS', 'Bahamas'],
+  ['BH', 'Bahrain'],
+  ['BD', 'Bangladesh'],
+  ['BB', 'Barbados'],
+  ['BY', 'Belarus'],
+  ['BE', 'Belgium'],
+  ['BZ', 'Belize'],
+  ['BJ', 'Benin'],
+  ['BM', 'Bermuda'],
+  ['BT', 'Bhutan'],
+  ['BO', 'Bolivia'],
+  ['BQ', 'Bonaire, Sint Eustatius and Saba'],
+  ['BA', 'Bosnia and Herzegovina'],
+  ['BW', 'Botswana'],
+  ['BV', 'Bouvet Island'],
+  ['BR', 'Brazil'],
+  ['IO', 'British Indian Ocean Territory'],
+  ['BN', 'Brunei'],
+  ['BG', 'Bulgaria'],
+  ['BF', 'Burkina Faso'],
+  ['BI', 'Burundi'],
+  ['CV', 'Cabo Verde'],
+  ['KH', 'Cambodia'],
+  ['CM', 'Cameroon'],
+  ['CA', 'Canada'],
+  ['KY', 'Cayman Islands'],
+  ['CF', 'Central African Republic'],
+  ['TD', 'Chad'],
+  ['CL', 'Chile'],
+  ['CN', 'China'],
+  ['CX', 'Christmas Island'],
+  ['CC', 'Cocos (Keeling) Islands'],
+  ['CO', 'Colombia'],
+  ['KM', 'Comoros'],
+  ['CG', 'Congo'],
+  ['CD', 'Congo (Democratic Republic)'],
+  ['CK', 'Cook Islands'],
+  ['CR', 'Costa Rica'],
+  ['CI', 'Cote d\'Ivoire'],
+  ['HR', 'Croatia'],
+  ['CU', 'Cuba'],
+  ['CW', 'Curacao'],
+  ['CY', 'Cyprus'],
+  ['CZ', 'Czechia'],
+  ['DK', 'Denmark'],
+  ['DJ', 'Djibouti'],
+  ['DM', 'Dominica'],
+  ['DO', 'Dominican Republic'],
+  ['EC', 'Ecuador'],
+  ['EG', 'Egypt'],
+  ['SV', 'El Salvador'],
+  ['GQ', 'Equatorial Guinea'],
+  ['ER', 'Eritrea'],
+  ['EE', 'Estonia'],
+  ['SZ', 'Eswatini'],
+  ['ET', 'Ethiopia'],
+  ['FK', 'Falkland Islands'],
+  ['FO', 'Faroe Islands'],
+  ['FJ', 'Fiji'],
+  ['FI', 'Finland'],
+  ['FR', 'France'],
+  ['GF', 'French Guiana'],
+  ['PF', 'French Polynesia'],
+  ['TF', 'French Southern Territories'],
+  ['GA', 'Gabon'],
+  ['GM', 'Gambia'],
+  ['GE', 'Georgia'],
+  ['DE', 'Germany'],
+  ['GH', 'Ghana'],
+  ['GI', 'Gibraltar'],
+  ['GR', 'Greece'],
+  ['GL', 'Greenland'],
+  ['GD', 'Grenada'],
+  ['GP', 'Guadeloupe'],
+  ['GU', 'Guam'],
+  ['GT', 'Guatemala'],
+  ['GG', 'Guernsey'],
+  ['GN', 'Guinea'],
+  ['GW', 'Guinea-Bissau'],
+  ['GY', 'Guyana'],
+  ['HT', 'Haiti'],
+  ['HM', 'Heard Island and McDonald Islands'],
+  ['VA', 'Holy See'],
+  ['HN', 'Honduras'],
+  ['HK', 'Hong Kong'],
+  ['HU', 'Hungary'],
+  ['IS', 'Iceland'],
+  ['IN', 'India'],
+  ['ID', 'Indonesia'],
+  ['IR', 'Iran'],
+  ['IQ', 'Iraq'],
+  ['IE', 'Ireland'],
+  ['IM', 'Isle of Man'],
+  ['IL', 'Israel'],
+  ['IT', 'Italy'],
+  ['JM', 'Jamaica'],
+  ['JP', 'Japan'],
+  ['JE', 'Jersey'],
+  ['JO', 'Jordan'],
+  ['KZ', 'Kazakhstan'],
+  ['KE', 'Kenya'],
+  ['KI', 'Kiribati'],
+  ['KP', 'Korea (North)'],
+  ['KR', 'Korea (South)'],
+  ['KW', 'Kuwait'],
+  ['KG', 'Kyrgyzstan'],
+  ['LA', 'Laos'],
+  ['LV', 'Latvia'],
+  ['LB', 'Lebanon'],
+  ['LS', 'Lesotho'],
+  ['LR', 'Liberia'],
+  ['LY', 'Libya'],
+  ['LI', 'Liechtenstein'],
+  ['LT', 'Lithuania'],
+  ['LU', 'Luxembourg'],
+  ['MO', 'Macao'],
+  ['MG', 'Madagascar'],
+  ['MW', 'Malawi'],
+  ['MY', 'Malaysia'],
+  ['MV', 'Maldives'],
+  ['ML', 'Mali'],
+  ['MT', 'Malta'],
+  ['MH', 'Marshall Islands'],
+  ['MQ', 'Martinique'],
+  ['MR', 'Mauritania'],
+  ['MU', 'Mauritius'],
+  ['YT', 'Mayotte'],
+  ['MX', 'Mexico'],
+  ['FM', 'Micronesia'],
+  ['MD', 'Moldova'],
+  ['MC', 'Monaco'],
+  ['MN', 'Mongolia'],
+  ['ME', 'Montenegro'],
+  ['MS', 'Montserrat'],
+  ['MA', 'Morocco'],
+  ['MZ', 'Mozambique'],
+  ['MM', 'Myanmar'],
+  ['NA', 'Namibia'],
+  ['NR', 'Nauru'],
+  ['NP', 'Nepal'],
+  ['NL', 'Netherlands'],
+  ['NC', 'New Caledonia'],
+  ['NZ', 'New Zealand'],
+  ['NI', 'Nicaragua'],
+  ['NE', 'Niger'],
+  ['NG', 'Nigeria'],
+  ['NU', 'Niue'],
+  ['NF', 'Norfolk Island'],
+  ['MK', 'North Macedonia'],
+  ['MP', 'Northern Mariana Islands'],
+  ['NO', 'Norway'],
+  ['OM', 'Oman'],
+  ['PK', 'Pakistan'],
+  ['PW', 'Palau'],
+  ['PS', 'Palestine'],
+  ['PA', 'Panama'],
+  ['PG', 'Papua New Guinea'],
+  ['PY', 'Paraguay'],
+  ['PE', 'Peru'],
+  ['PH', 'Philippines'],
+  ['PN', 'Pitcairn'],
+  ['PL', 'Poland'],
+  ['PT', 'Portugal'],
+  ['PR', 'Puerto Rico'],
+  ['QA', 'Qatar'],
+  ['RE', 'Reunion'],
+  ['RO', 'Romania'],
+  ['RU', 'Russia'],
+  ['RW', 'Rwanda'],
+  ['BL', 'Saint Barthelemy'],
+  ['SH', 'Saint Helena, Ascension and Tristan da Cunha'],
+  ['KN', 'Saint Kitts and Nevis'],
+  ['LC', 'Saint Lucia'],
+  ['MF', 'Saint Martin'],
+  ['PM', 'Saint Pierre and Miquelon'],
+  ['VC', 'Saint Vincent and the Grenadines'],
+  ['WS', 'Samoa'],
+  ['SM', 'San Marino'],
+  ['ST', 'Sao Tome and Principe'],
+  ['SA', 'Saudi Arabia'],
+  ['SN', 'Senegal'],
+  ['RS', 'Serbia'],
+  ['SC', 'Seychelles'],
+  ['SL', 'Sierra Leone'],
+  ['SG', 'Singapore'],
+  ['SX', 'Sint Maarten'],
+  ['SK', 'Slovakia'],
+  ['SI', 'Slovenia'],
+  ['SB', 'Solomon Islands'],
+  ['SO', 'Somalia'],
+  ['ZA', 'South Africa'],
+  ['GS', 'South Georgia and the South Sandwich Islands'],
+  ['SS', 'South Sudan'],
+  ['ES', 'Spain'],
+  ['LK', 'Sri Lanka'],
+  ['SD', 'Sudan'],
+  ['SR', 'Suriname'],
+  ['SJ', 'Svalbard and Jan Mayen'],
+  ['SE', 'Sweden'],
+  ['CH', 'Switzerland'],
+  ['SY', 'Syria'],
+  ['TW', 'Taiwan'],
+  ['TJ', 'Tajikistan'],
+  ['TZ', 'Tanzania'],
+  ['TH', 'Thailand'],
+  ['TL', 'Timor-Leste'],
+  ['TG', 'Togo'],
+  ['TK', 'Tokelau'],
+  ['TO', 'Tonga'],
+  ['TT', 'Trinidad and Tobago'],
+  ['TN', 'Tunisia'],
+  ['TR', 'Turkey'],
+  ['TM', 'Turkmenistan'],
+  ['TC', 'Turks and Caicos Islands'],
+  ['TV', 'Tuvalu'],
+  ['UG', 'Uganda'],
+  ['UA', 'Ukraine'],
+  ['AE', 'United Arab Emirates'],
+  ['GB', 'United Kingdom'],
+  ['US', 'United States'],
+  ['UM', 'United States Minor Outlying Islands'],
+  ['UY', 'Uruguay'],
+  ['UZ', 'Uzbekistan'],
+  ['VU', 'Vanuatu'],
+  ['VE', 'Venezuela'],
+  ['VN', 'Vietnam'],
+  ['VG', 'Virgin Islands (British)'],
+  ['VI', 'Virgin Islands (U.S.)'],
+  ['WF', 'Wallis and Futuna'],
+  ['EH', 'Western Sahara'],
+  ['YE', 'Yemen'],
+  ['ZM', 'Zambia'],
+  ['ZW', 'Zimbabwe']
+];
+const W1_LOC_TEXT = {
+  title: 'Where is your business?', sub: 'We use this to show the shipping companies that work in your country.', address: 'Address', city: 'City', country: 'Country', countrySearch: 'Search for your country',
+  noMatch: 'No country matches that.', next: 'Continue', save: 'Save', cancel: 'Cancel', working: 'Please wait...',
+  needAddress: 'Please type your address.', needCity: 'Please type your city.', needCountry: 'Please choose your country from the list.',
+  settingsTitle: 'Your location', settingsChange: 'Change', settingsNone: 'Not set yet.',
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
+  tooLongAddress: 'The address is too long (200 characters at most).', tooLongCity: 'The city is too long (100 characters at most).', badChars: 'Please use plain text without line breaks.',
+  changedMeanwhile: 'Your location changed meanwhile or could not be confirmed. Close this, look at it again, then try once more.',
+  codes: { not_logged_in: 'Please sign out and sign in again, then try once more.', no_seller: 'This account could not be checked. Please sign out and sign in again.', bad_input: 'Please check the address, the city and the country and try again.', failed: 'Something went wrong. Nothing was saved. Try again.' }
+};
+const W1_LOC = { list: null, on: false, off: false, busy: false, address: '', city: '', country: '', loaded: false, pending: null, pausedUntil: 0 };
+// The list the pop-up uses: the door's own `countries` answer when it has been read (so the seller can only pick what the door accepts), otherwise the list in this file.
+function w1LocList() { return W1_LOC.list && W1_LOC.list.length ? W1_LOC.list : W1_LOC_COUNTRIES; }
+function w1LocCountryName(code) { const c = w1LocList().find(function (x) { return x[0] === code; }); return c ? c[1] : ''; }
+
+async function w1LocCall(token, action, extra) {
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_LOC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed', field: typeof j.field === 'string' ? j.field : '', reason: typeof j.reason === 'string' ? j.reason : '' };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+async function w1LocToken() { try { return await getValidAuthToken(); } catch (e) { return null; } }
+function w1LocErrorText(r) {
+  const c = r && r.code;
+  if (c === 'bad_input' && r.reason) {
+    if (r.reason === 'required') return r.field === 'city' ? W1_LOC_TEXT.needCity : (r.field === 'country' ? W1_LOC_TEXT.needCountry : W1_LOC_TEXT.needAddress);
+    if (r.reason === 'too_long') return r.field === 'city' ? W1_LOC_TEXT.tooLongCity : W1_LOC_TEXT.tooLongAddress;
+    if (r.reason === 'bad_chars') return W1_LOC_TEXT.badChars;
+    if (r.reason === 'unknown_country') return W1_LOC_TEXT.needCountry;
+  }
+  if (c === 'changed' || c === 'unconfirmed') return W1_LOC_TEXT.changedMeanwhile;
+  return w1LocErrorBase(r);
+}
+function w1LocErrorBase(r) { const c = r && r.code; if (c === 'tooMany') return W1_LOC_TEXT.tooMany; if (c === 'network') return W1_LOC_TEXT.network; return W1_LOC_TEXT.codes[c] || W1_LOC_TEXT.codes.failed; }
+function w1LocRemember(loc) {
+  if (!loc || typeof loc !== 'object') return;
+  W1_LOC.address = typeof loc.address === 'string' ? loc.address : ''; W1_LOC.city = typeof loc.city === 'string' ? loc.city : '';
+  W1_LOC.country = typeof loc.country === 'string' && /^[A-Z]{2}$/.test(loc.country) ? loc.country : ''; W1_LOC.loaded = true;
+}
+function w1LocEl(tag, text, css) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (css) e.style.cssText = css; return e; }
+
+// The pop-up. opts: { mode: 'first' | 'change', values?: {address, city, country}, onSubmit(values) -> Promise<string|null> (an error text, or null when it worked), onCancel? }
+function w1LocPopup(opts) {
+  const old = document.getElementById('w1-loc-overlay'); if (old) old.remove();
+  const ov = w1LocEl('div', '', 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;');
+  ov.id = 'w1-loc-overlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  const card = w1LocEl('div', '', 'background:var(--surface,#fff);color:var(--text);border-radius:14px;padding:20px;max-width:420px;width:100%;box-sizing:border-box;max-height:92vh;overflow:auto;border:1px solid var(--border);');
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.title, 'font-weight:700;font-size:18px;'));
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.sub, 'font-size:13px;color:var(--text-muted);margin:4px 0 8px;'));
+  const err = w1LocEl('div', '', 'font-size:13px;color:var(--danger);margin:6px 0;'); err.id = 'w1-loc-error'; err.setAttribute('role', 'alert');
+  const field = function (id, label, value) {
+    card.appendChild(w1LocEl('div', label, 'font-size:12.5px;margin-top:8px;'));
+    const i = document.createElement('input'); i.type = 'text'; i.id = id; i.value = value || ''; i.maxLength = 200; i.autocomplete = id === 'w1-loc-address' ? 'street-address' : (id === 'w1-loc-city' ? 'address-level2' : 'off');
+    i.style.cssText = 'width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; card.appendChild(i); return i;
+  };
+  const v = opts.values || {};
+  const addr = field('w1-loc-address', W1_LOC_TEXT.address, v.address);
+  const city = field('w1-loc-city', W1_LOC_TEXT.city, v.city);
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.country, 'font-size:12.5px;margin-top:8px;'));
+  let chosen = typeof v.country === 'string' ? v.country : '';
+  const cs = document.createElement('input'); cs.type = 'text'; cs.id = 'w1-loc-country'; cs.placeholder = W1_LOC_TEXT.countrySearch; cs.autocomplete = 'off'; cs.value = chosen ? w1LocCountryName(chosen) : '';
+  cs.setAttribute('role', 'combobox'); cs.setAttribute('aria-expanded', 'true'); cs.setAttribute('aria-controls', 'w1-loc-list');
+  cs.style.cssText = 'width:100%;padding:9px;border-radius:8px;border:1px solid var(--border);box-sizing:border-box;'; card.appendChild(cs);
+  const list = w1LocEl('div', '', 'max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:8px;margin-top:4px;'); list.id = 'w1-loc-list'; list.setAttribute('role', 'listbox'); card.appendChild(list);
+  const draw = function () {
+    while (list.firstChild) list.removeChild(list.firstChild);
+    const q = String(cs.value || '').trim().toLowerCase();
+    const hits = w1LocList().filter(function (c) { return !q || c[1].toLowerCase().indexOf(q) >= 0 || c[0].toLowerCase() === q; });
+    if (!hits.length) { list.appendChild(w1LocEl('div', W1_LOC_TEXT.noMatch, 'padding:8px;font-size:13px;color:var(--text-muted);')); return; }
+    hits.forEach(function (c) {
+      const o = w1LocEl('button', c[1], 'display:block;width:100%;text-align:start;padding:7px 10px;border:0;background:' + (c[0] === chosen ? 'var(--border)' : 'transparent') + ';color:var(--text);font-size:13.5px;cursor:pointer;');
+      o.type = 'button'; o.setAttribute('role', 'option'); o.setAttribute('data-code', c[0]); o.setAttribute('aria-selected', c[0] === chosen ? 'true' : 'false');
+      o.addEventListener('click', function () { chosen = c[0]; cs.value = c[1]; draw(); });
+      list.appendChild(o);
+    });
+  };
+  cs.addEventListener('input', function () { chosen = ''; draw(); });
+  draw();
+  card.appendChild(err);
+  const row = w1LocEl('div', '', 'display:flex;gap:8px;margin-top:10px;');
+  const go = w1LocEl('button', opts.mode === 'change' ? W1_LOC_TEXT.save : W1_LOC_TEXT.next, 'flex:1;padding:10px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer;'); go.type = 'button'; go.id = 'w1-loc-go';
+  go.addEventListener('click', async function () {
+    const values = { address: String(addr.value || '').trim(), city: String(city.value || '').trim(), country: chosen };
+    if (values.address.length < 3) { err.textContent = W1_LOC_TEXT.needAddress; return; }
+    if (values.address.length > 200) { err.textContent = W1_LOC_TEXT.tooLongAddress; return; }
+    if (values.city.length < 2) { err.textContent = W1_LOC_TEXT.needCity; return; }
+    if (values.city.length > 100) { err.textContent = W1_LOC_TEXT.tooLongCity; return; }
+    if (/[\x00-\x1f\x7f]/.test(values.address + values.city)) { err.textContent = W1_LOC_TEXT.badChars; return; }
+    if (!/^[A-Z]{2}$/.test(values.country) || !w1LocCountryName(values.country)) { err.textContent = W1_LOC_TEXT.needCountry; return; }
+    err.textContent = W1_LOC_TEXT.working; go.disabled = true;
+    let msg = null;
+    try { msg = await opts.onSubmit(values); } catch (e) { msg = W1_LOC_TEXT.codes.failed; }
+    if (msg) { err.textContent = msg; go.disabled = false; return; }
+    ov.remove();
+  });
+  row.appendChild(go);
+  if (opts.mode === 'change') { const cn = w1LocEl('button', W1_LOC_TEXT.cancel, 'padding:10px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;'); cn.type = 'button'; cn.id = 'w1-loc-cancel'; cn.addEventListener('click', function () { ov.remove(); if (opts.onCancel) opts.onCancel(); }); row.appendChild(cn); }
+  card.appendChild(row);
+  ov.appendChild(card); document.body.appendChild(ov);
+  addr.focus();
+}
+
+// Reads the saved location. Returns { off } | { none } (door on, nothing saved) | { loc } | { skip } (cannot be used: act as before).
+async function w1LocGet(token) {
+  const r = await w1LocCall(token, 'get');
+  if (r.off || r.nologin) return { skip: true };
+  if (r.ok !== true) return { skip: true, code: r.code };
+  // The door's answer: { ok, hasLocation, needsLocation, location:{ address, city, country, countryName } | null }. needsLocation true is the door saying "ask once".
+  if (r.hasLocation === true && r.location && typeof r.location === 'object') { w1LocRemember(r.location); return { loc: r.location }; }
+  if (r.needsLocation === true) return { none: true };
+  return { skip: true, code: 'odd' };                // anything else is not understood: act as before
+}
+// The door's own list of countries (login only). Anything unusable keeps the list in this file.
+async function w1LocLoadCountries(token) {
+  if (W1_LOC.list || !token) return;
+  try {
+    const r = await w1LocCall(token, 'countries');
+    if (r.ok !== true || !Array.isArray(r.countries)) return;
+    const list = r.countries.filter(function (c) { return c && typeof c.code === 'string' && /^[A-Z]{2}$/.test(c.code) && typeof c.name === 'string' && c.name; }).map(function (c) { return [c.code, c.name]; });
+    if (list.length >= 100) W1_LOC.list = list;
+  } catch (e) { /* the list in this file stays */ }
+}
+// Settings: only the country changed -> `changeCountry` (address and city stay); anything else -> `save`. Returns an error text or null.
+async function w1LocChange(token, values) {
+  if (values.address === W1_LOC.address && values.city === W1_LOC.city && values.country !== W1_LOC.country) {
+    const r = await w1LocCall(token, 'changeCountry', { country: values.country });
+    if (r.nologin) return W1_LOC_TEXT.codes.not_logged_in;
+    if (r.off) return W1_LOC_TEXT.codes.failed;
+    if (r.ok === true) { w1LocRemember(r.location && typeof r.location === 'object' ? r.location : { address: values.address, city: values.city, country: values.country }); return null; }
+    if (r.code !== 'no_location') { if (r.code === 'tooMany') W1_LOC.pausedUntil = Date.now() + 30000; return w1LocErrorText(r); }
+  }
+  return w1LocSave(token, values);
+}
+// Sends the location once. Returns an error text or null.
+async function w1LocSave(token, values) {
+  const r = await w1LocCall(token, 'save', values);
+  if (r.nologin) return W1_LOC_TEXT.codes.not_logged_in;
+  if (r.off) return W1_LOC_TEXT.codes.failed;
+  if (r.ok !== true) { if (r.code === 'tooMany') W1_LOC.pausedUntil = Date.now() + 30000; return w1LocErrorText(r); }
+  w1LocRemember(r.location && typeof r.location === 'object' ? r.location : values);
+  return null;
+}
+
+// A login with no seller row yet (a new seller): the pop-up comes FIRST, before the business name pop-up. The values are kept in memory until the seller row exists, then saved. Resolves
+// when the seller has filled the pop-up, or at once when the door is not usable (the old order then applies).
+function w1LocCollectForNew(authData) {
+  return new Promise(async function (resolve) {
+    if (!W1_LOC.on || W1_LOC.off) { resolve(null); return; }
+    const probe = await w1LocCall(authData.access_token, 'get');
+    // The door is on when it answers at all with something other than off (a login with no seller row may answer no_seller).
+    if (probe.off || probe.nologin || !(probe.ok === true || ['no_seller', 'not_found', 'bad_input'].indexOf(probe.code) >= 0)) { if (probe.off) W1_LOC.off = true; resolve(null); return; }
+    const landing = document.getElementById('landing'); if (landing) landing.remove();
+    await w1LocLoadCountries(authData.access_token);
+    w1LocPopup({ mode: 'first', onSubmit: async function (values) { W1_LOC.pending = values; resolve(values); return null; } });
+  });
+}
+
+// Before the app starts: a pending location (new seller) is saved now; an existing seller with no location sees the pop-up once.
+async function w1LocGate(proceed) {
+  if (!W1_LOC.on || W1_LOC.off) { proceed(); return; }
+  const token = await w1LocToken();
+  if (!token) { proceed(); return; }
+  try {
+    if (W1_LOC.pending) { const p = W1_LOC.pending; const msg = await w1LocSave(token, p); if (!msg) { W1_LOC.pending = null; proceed(); return; } /* the door refused: ask again below */ }
+    const g = await w1LocGet(token);
+    if (g.skip) { if (g.code === undefined) W1_LOC.off = true; proceed(); return; }
+    if (g.loc) { proceed(); return; }
+    await w1LocLoadCountries(token);
+    w1LocPopup({ mode: 'first', onSubmit: async function (values) { const msg = await w1LocSave(token, values); if (!msg) { W1_LOC.pending = null; proceed(); } return msg; } });
+  } catch (e) { proceed(); }
+}
+(function () {
+  const original = window.startApp;
+  if (typeof original !== 'function') return;
+  // The app's real start is kept in window.w1LocStartApp (the gate calls it when it is the seller's turn).
+  window.w1LocStartApp = original;
+  window.startApp = function () { const args = arguments; const self = this; w1LocGate(function () { window.w1LocStartApp.apply(self, args); }); };
+})();
+
+// ---- Settings: the card to see and change the location (and the country). Shown only after the door answered. ----
+function w1LocCard() {
+  let card = document.getElementById('w1-locset-card'); if (card) return card;
+  const anchor = document.getElementById('biz-save-hint'); if (!anchor || !anchor.parentNode) return null;
+  card = w1LocEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;'); card.id = 'w1-locset-card';
+  anchor.parentNode.insertBefore(card, anchor); return card;
+}
+function w1LocDrawCard() {
+  const card = w1LocCard(); if (!card) return;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.appendChild(w1LocEl('div', W1_LOC_TEXT.settingsTitle, 'font-weight:600;'));
+  const has = W1_LOC.address || W1_LOC.city || W1_LOC.country;
+  const line = has ? [W1_LOC.address, W1_LOC.city, w1LocCountryName(W1_LOC.country)].filter(Boolean).join(', ') : W1_LOC_TEXT.settingsNone;
+  const l = w1LocEl('div', line, 'font-size:13.5px;margin:4px 0;'); l.id = 'w1-locset-line'; card.appendChild(l);
+  const b = w1LocEl('button', W1_LOC_TEXT.settingsChange, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;cursor:pointer;'); b.type = 'button'; b.id = 'w1-locset-change';
+  b.addEventListener('click', async function () {
+    await w1LocLoadCountries(await w1LocToken());
+    w1LocPopup({ mode: 'change', values: { address: W1_LOC.address, city: W1_LOC.city, country: W1_LOC.country }, onSubmit: async function (values) {
+      const token = await w1LocToken(); const msg = await w1LocChange(token, values); if (!msg) w1LocDrawCard(); return msg;
+    } });
+  });
+  card.appendChild(b);
+}
+async function w1LocSettingsLoad() {
+  if (W1_LOC.off || W1_LOC.busy || Date.now() < W1_LOC.pausedUntil) return;
+  W1_LOC.busy = true;
+  try {
+    const token = await w1LocToken(); if (!token) return;
+    const g = await w1LocGet(token);
+    if (g.skip) { if (g.code === undefined) W1_LOC.off = true; return; }
+    w1LocDrawCard();
+  } finally { W1_LOC.busy = false; }
+}
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { w1LocSettingsLoad(); } catch (e) { /* no card */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-location-flow:js:end -->
 </body>
 </html>
