@@ -5635,7 +5635,24 @@ window.addEventListener('beforeunload', () => { debugLog('beforeunload event fir
 window.addEventListener('load', () => { debugLog('=== PAGE LOADED ==='); });
 
 const SUPABASE_URL = 'https://qfmmoobwzuhiimmjixes.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFmbW1vb2J3enVoaWltbWppeGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2OTMzNDcsImV4cCI6MjA5NDI2OTM0N30.ZC81X_-Fe3tjPDhL7s6oemlTJDuIWRnguDIq3ZklxeA';
+// The public key the app sends to Supabase. SUPABASE_PUBLISHABLE_KEY is the ONE constant Rawan sets (the new sb_publishable_... key; it comes from her only and is never typed by anyone else).
+// While it is empty the app keeps sending the legacy public key exactly as before. A publishable key is not a login token, so with it the app sends it only as the apikey header and never as Authorization.
+const SUPABASE_PUBLISHABLE_KEY = '';
+const SUPABASE_ANON_KEY = SUPABASE_PUBLISHABLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFmbW1vb2J3enVoaWltbWppeGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2OTMzNDcsImV4cCI6MjA5NDI2OTM0N30.ZC81X_-Fe3tjPDhL7s6oemlTJDuIWRnguDIq3ZklxeA';
+(function () {
+  if (!/^sb_publishable_/.test(SUPABASE_ANON_KEY)) return;   // legacy key: nothing here runs
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    try {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (url.indexOf(SUPABASE_URL) === 0 && init && init.headers) {
+        const h = new Headers(init.headers);
+        if (h.get('Authorization') === 'Bearer ' + SUPABASE_ANON_KEY) { h.delete('Authorization'); init = Object.assign({}, init, { headers: h }); }   // a person's own login token is never touched
+      }
+    } catch (e) { /* send it unchanged */ }
+    return origFetch(input, init);
+  };
+})();
 const MANUAL_SEND_WEBHOOK = 'https://sparklly.site/webhook/monitor-manual-send';
 // Plain typed text goes through its own small workflow that reports the REAL WhatsApp result.
 // (Photos, files, voice notes and locations still use the older workflow above.)
