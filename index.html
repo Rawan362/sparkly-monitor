@@ -23422,6 +23422,7 @@ const W1_SC_TEXT = {
   readyTitle: 'Or paste a ready-made setup', readyHelp: 'If you already have the setup text for this shipping company, paste it here.', readyBox: 'Setup text', readyUse: 'Use this setup', readyBad: 'That is not valid setup text. Nothing was sent.', readyBig: 'That setup text is too long. Nothing was sent.', problems: 'Problems found:',
   questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
   hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
+  removeBtn: 'Remove', removeAsk: 'This removes this attempt. Anything saved for it, including its keys, is deleted. Remove it?', removed: 'Removed.', testBlocked: 'This step opens after your keys are saved. Save the keys above first.', sentOnlyTo: 'Sent only to ', quickTitle: 'Your login', quickHelp: 'Type your login for this shipping company. It is saved encrypted and is never shown again. We check it once.', quickFill: 'Please fill in every field above.', quickConnect: 'Connect', quickSavedNote: 'Reusing your unfinished attempt for this shipping company.', testConn: 'Test connection', testConnHelp: 'Optional: check once more with a real tracking number.',
   keysTitle: 'Step 3: your keys', keyHelp: 'Type each key here. It is saved encrypted and is never shown again.', saveKey: 'Save key', keySaved: 'Saved.',
   testTitle: 'Step 4: test with one real tracking number', testBtn: 'Test', tracking: 'Tracking number', testShown: 'The shipping company answered:', status: 'Status', carrierSaid: 'The carrier said', where: 'Last place', expected: 'Expected', cod: 'Cash on delivery',
   statusAsk: 'What does this carrier status mean?', statusSave: 'Save meaning', pickStatus: 'Choose...',
@@ -23445,7 +23446,7 @@ const W1_SC_TEXT = {
     unconfirmed: 'No answer in time. Look at the connection before you try again.', secret_in_chat: 'That looks like a key or a password, so it was not kept. Please do not type keys here. You will be asked for them in their own box, later.', failed: 'We could not finish that and nothing was changed. Press Refresh and try again. If it happens again, tell us in the chat.'
   }
 };
-const W1_SC = { loadNote: '', viaCatalog: false, countryMissing: false, off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false };
+const W1_SC = { loadNote: '', viaCatalog: false, countryMissing: false, off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false, quick: null };
 
 // The door's own plain words (a refusal's `message`): text only, no control characters, cut to a safe length.
 function w1ScSafeText(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
@@ -23500,7 +23501,7 @@ function w1ScCard() {
   return card;
 }
 function w1ScHide() { const c = document.getElementById('w1-sc-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SC.shown = false; w1ScForget(); }
-function w1ScForget() { W1_SC.viaCatalog = false; W1_SC.chat = null; W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; }
+function w1ScForget() { W1_SC.viaCatalog = false; W1_SC.quick = null; W1_SC.chat = null; W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; }
 function w1ScInput(parent, id, label, opts) {
   parent.appendChild(w1ScEl('div', label, 'font-size:12.5px;margin-top:8px;'));
   const n = document.createElement(opts && opts.area ? 'textarea' : 'input'); n.id = id; if (!(opts && opts.area)) n.type = (opts && opts.type) || 'text'; if (opts && opts.rows) n.rows = opts.rows;
@@ -23529,15 +23530,9 @@ function w1ScRenderList(body) {
     const it = w1ScEl('div', '', 'border-top:1px solid var(--border);padding:8px 0;');
     it.appendChild(w1ScEl('div', (w1ScStr(c.label) || '-') + '  |  ' + (W1_SC_TEXT.routes[c.route] || ''), 'font-weight:600;font-size:14px;'));
     it.appendChild(w1ScEl('div', W1_SC_TEXT.states[c.state] || w1ScStr(c.state), 'font-size:12.5px;color:var(--w1-subtle);'));
-    it.appendChild(w1ScBtn(W1_SC_TEXT.continue, function () {
-      W1_SC.cur = c; W1_SC.missing = [];
-      // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
-      if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
-        w1ScShow();
-        w1ScStep('refresh', { connectionId: c.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; w1ScShow(); });
-      } else w1ScShow();
-    }));
+    it.appendChild(w1ScBtn(W1_SC_TEXT.continue, function () { w1ScContinue(c); }));
     if (c.state !== 'disabled') it.appendChild(w1ScBtn(W1_SC_TEXT.stop, function () { w1ScStop(c); }));
+    if (c.state !== 'connected') { const rb = w1ScBtn(W1_SC_TEXT.removeBtn, function () { w1ScRemove(c); }); rb.setAttribute('data-w1-sc-remove', '1'); it.appendChild(rb); }
     body.appendChild(it);
   });
   const nb = w1ScEl('div', '', 'border-top:1px solid var(--border);margin-top:8px;padding-top:8px;');
@@ -23576,8 +23571,9 @@ function w1ScShow() {
   if (hr && c.hostsConfirmed !== true) { w1ScRenderHosts(body, hr); return; }
   if (W1_SC.hostsToConfirm) { w1ScRenderPending(body); return; }
   if (c.hostsConfirmed !== true && !(c.state === 'ready_to_test' || c.state === 'awaiting_confirm')) { w1ScRenderDocument(body); return; }
-  if (W1_SC.missing.length) { w1ScRenderKeys(body); return; }
-  w1ScRenderTest(body);
+  if (W1_SC.quick && c.state !== 'connected') { w1ScRenderQuick(body); return; }
+  if (W1_SC.missing.length) { w1ScRenderKeys(body); w1ScRenderTest(body, true); return; }
+  w1ScRenderTest(body, false);
 }
 
 // ---- The chat. One conversation per connection, kept in memory only. The server keeps no chat: every turn sends the document text and the WHOLE conversation so far.
@@ -23799,9 +23795,15 @@ function w1ScRenderKeys(body) {
   });
 }
 
-function w1ScRenderTest(body) {
-  body.appendChild(w1ScEl('div', W1_SC_TEXT.testTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+function w1ScRenderTest(body, blocked) {
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.testTitle, 'font-weight:600;font-size:13.5px;margin-top:12px;'));
   const t = W1_SC.test;
+  if (blocked) {
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.testBlocked, 'font-size:12.5px;color:var(--w1-subtle);')).id = 'w1-sc-test-reason';
+    const tb = w1ScInput(body, 'w1-sc-track', W1_SC_TEXT.tracking); tb.disabled = true;
+    const bb = w1ScBtn(W1_SC_TEXT.testBtn, function () {}); bb.disabled = true; bb.style.opacity = '0.55'; bb.style.cursor = 'not-allowed'; bb.setAttribute('aria-disabled', 'true'); body.appendChild(bb);
+    return;
+  }
   const trackBox = w1ScInput(body, 'w1-sc-track', W1_SC_TEXT.tracking);
   if (W1_SC.lastTrack) trackBox.value = W1_SC.lastTrack;
   body.appendChild(w1ScBtn(W1_SC_TEXT.testBtn, w1ScTest));
@@ -23836,6 +23838,24 @@ function w1ScRenderParcels(body) {
   w1ScInput(body, 'w1-sc-order', W1_SC_TEXT.parcelsOrder);
   body.appendChild(w1ScBtn(W1_SC_TEXT.addParcels, w1ScAddParcels));
   const out = w1ScEl('div'); out.id = 'w1-sc-results'; body.appendChild(out);
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.testConn, 'font-weight:600;font-size:13.5px;margin-top:12px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.testConnHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
+  w1ScInput(body, 'w1-sc-track', W1_SC_TEXT.tracking);
+  const tb = w1ScBtn(W1_SC_TEXT.testConn, w1ScTestOnly); tb.id = 'w1-sc-testconn'; body.appendChild(tb);
+  const to = w1ScEl('div'); to.id = 'w1-sc-testout'; body.appendChild(to);
+}
+// Only shows what the carrier answered; a connected connection is never changed by this.
+function w1ScTestOnly() {
+  const tr = w1ScVal('w1-sc-track').trim(); if (!tr || !W1_SC.cur) return;
+  w1ScStep('test', { connectionId: W1_SC.cur.id, trackingNumber: tr }, function (r) {
+    const out = document.getElementById('w1-sc-testout'); if (!out) return;
+    while (out.firstChild) out.removeChild(out.firstChild);
+    const x = r.result && typeof r.result === 'object' ? r.result : null;
+    if (!x) { w1ScMsg(W1_SC_TEXT.codes.failed, true); return; }
+    out.appendChild(w1ScEl('div', W1_SC_TEXT.testShown, 'font-size:12.5px;color:var(--w1-subtle);margin-top:6px;'));
+    const row = function (l, v) { if (v) out.appendChild(w1ScEl('div', l + ': ' + v, 'font-size:13px;')); };
+    row(W1_SC_TEXT.status, W1_SC_STATUS[x.status] || ''); row(W1_SC_TEXT.carrierSaid, w1ScStr(x.rawStatus)); row(W1_SC_TEXT.where, w1ScStr(x.location)); row(W1_SC_TEXT.expected, w1ScStr(x.expectedAt));
+  });
 }
 
 // ---- calls. Each write is one call; a refusal, a 429 or a lost connection is shown and never resent. ----
@@ -23857,6 +23877,8 @@ function w1ScSetConn(patch) { if (W1_SC.cur) W1_SC.cur = Object.assign({}, W1_SC
 function w1ScStart() {
   const label = w1ScVal('w1-sc-label').trim(); const route = w1ScVal('w1-sc-route') || 'api';
   if (!label) return;
+  const open = w1ScFindOpen(label);
+  if (open) { w1ScContinue(open); w1ScMsg(W1_SC_TEXT.quickSavedNote, false); return; }
   w1ScStep('start', { label: label, route: route }, function (r) { w1ScAfterStart(r, label, route); });
 }
 function w1ScAfterStart(r, label, route) {
@@ -23867,6 +23889,9 @@ function w1ScAfterStart(r, label, route) {
 // A shipping company from the catalog of the seller's country (the catalog id is sent so the door can use what it knows about that company).
 function w1ScStartCarrier(c) {
   if (!c || !c.name) return;
+  if (c.status === 'approved') { w1ScStartApproved(c); return; }
+  const open = w1ScFindOpen(c.name);
+  if (open) { w1ScContinue(open); w1ScMsg(W1_SC_TEXT.quickSavedNote, false); return; }
   w1ScStep('start', { label: c.name, route: c.route || 'api' }, function (r) {
     w1ScAfterStart(r, c.name, c.route || 'api');
     if (!W1_SC.cur) return;
@@ -23874,6 +23899,53 @@ function w1ScStartCarrier(c) {
     W1_SC.viaCatalog = true;
     w1ScStep('useCarrier', { connectionId: W1_SC.cur.id, carrierId: c.id }, function (u) { W1_SC.viaCatalog = true; w1ScAfterDraft(u); w1ScMsg(W1_SC_TEXT.pickedNote, false); });
   });
+}
+// Approved carriers: tap, type your login, Connect. The door copies the vetted setup (useCarrier), the addresses count as confirmed (they were vetted when approved, so the
+// seller is not asked to check them), then the login screen opens at once. Connect saves each field and asks the door to check the login once (action `connectApproved`).
+function w1ScQuickFields(c, u) {
+  const base = Array.isArray(c.credentials) ? c.credentials : (u && u.hostReview && Array.isArray(u.hostReview.credentials) ? u.hostReview.credentials : []);
+  const miss = u && Array.isArray(u.missing) ? u.missing : null;
+  return base.filter(function (k) { return k && typeof k.name === 'string' && k.name && (!miss || miss.indexOf(k.name) >= 0); }).map(function (k) { return { name: k.name, label: w1ScStr(k.label) || k.name }; });
+}
+function w1ScStartApproved(c) {
+  const host = typeof c.host === 'string' ? c.host : '';
+  const open = w1ScFindOpen(c.name);
+  const go = function () {
+    W1_SC.viaCatalog = true;
+    w1ScStep('useCarrier', { connectionId: W1_SC.cur.id, carrierId: c.id }, function (u) {
+      const token = u.hostReview && typeof u.hostReview.token === 'string' ? u.hostReview.token : '';
+      const fields = w1ScQuickFields(c, u);
+      const open2 = function () { w1ScSetConn({ state: w1ScStr(u.state) || W1_SC.cur.state, hostsConfirmed: true }); W1_SC.hostReview = null; W1_SC.missing = fields.map(function (f) { return f.name; }); W1_SC.quick = { host: host || (u.hostReview && Array.isArray(u.hostReview.credentialHosts) ? w1ScStr(u.hostReview.credentialHosts[0]) : ''), fields: fields }; w1ScShow(); };
+      if (token) w1ScStep('confirmHosts', { connectionId: W1_SC.cur.id, confirmToken: token }, open2); else open2();
+    });
+  };
+  if (open) { W1_SC.cur = open; W1_SC.missing = []; W1_SC.quick = null; go(); return; }
+  w1ScStep('start', { label: c.name, route: c.route || 'api' }, function (r) { w1ScAfterStart(r, c.name, c.route || 'api'); if (W1_SC.cur) go(); });
+}
+function w1ScRenderQuick(body) {
+  const q = W1_SC.quick;
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.quickTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
+  body.appendChild(w1ScEl('div', W1_SC_TEXT.quickHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
+  q.fields.forEach(function (f, i) { const inp = w1ScInput(body, 'w1-sc-quick-' + i, f.label, { type: 'password' }); inp.setAttribute('data-name', f.name); inp.setAttribute('autocomplete', 'new-password'); });
+  if (q.host) body.appendChild(w1ScEl('div', W1_SC_TEXT.sentOnlyTo + q.host, 'font-size:12.5px;color:var(--w1-subtle);margin-top:6px;')).id = 'w1-sc-sentonly';
+  const b = w1ScBtn(W1_SC_TEXT.quickConnect, w1ScQuickConnect); b.id = 'w1-sc-quick-connect'; body.appendChild(b);
+}
+function w1ScQuickConnect() {
+  const q = W1_SC.quick; if (!q || !W1_SC.cur) return;
+  const vals = q.fields.map(function (f, i) { return { name: f.name, value: w1ScVal('w1-sc-quick-' + i) }; });
+  if (vals.some(function (v) { return !v.value; })) { w1ScMsg(W1_SC_TEXT.quickFill, true); return; }
+  const id = W1_SC.cur.id;
+  const finish = function () {
+    w1ScStep('connectApproved', { connectionId: id }, function (r) {
+      vals.forEach(function (v, i) { const e = document.getElementById('w1-sc-quick-' + i); if (e) e.value = ''; });
+      if (r.state === 'connected') { W1_SC.quick = null; w1ScSetConn({ state: 'connected' }); w1ScShow(); w1ScMsg(W1_SC_TEXT.connected, false); } else w1ScMsg(W1_SC_TEXT.codes.failed, true);
+    });
+  };
+  const next = function (i) {
+    if (i >= vals.length) { finish(); return; }
+    w1ScStep('setCredential', { connectionId: id, name: vals[i].name, value: vals[i].value }, function () { next(i + 1); });
+  };
+  next(0);
 }
 function w1ScDocument() {
   const text = w1ScVal('w1-sc-doc').trim(); const link = w1ScVal('w1-sc-link').trim();
@@ -23917,7 +23989,13 @@ function w1ScSaveDraft() {
 }
 function w1ScConfirmHosts() {
   const hr = W1_SC.hostReview; if (!hr || !W1_SC.cur || typeof hr.token !== 'string') return;
-  w1ScStep('confirmHosts', { connectionId: W1_SC.cur.id, confirmToken: hr.token }, function () { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; w1ScShow(); });
+  w1ScStep('confirmHosts', { connectionId: W1_SC.cur.id, confirmToken: hr.token }, function () {
+    // Names of the keys still needed: ask the door (refresh); if it cannot answer, use the names the address review listed.
+    const names = (hr.credentials || []).map(function (k) { return k && typeof k.name === 'string' ? k.name : ''; }).filter(Boolean);
+    w1ScSetConn({ hostsConfirmed: true }); W1_SC.missing = names.slice();
+    w1ScStep('refresh', { connectionId: W1_SC.cur.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : names; W1_SC.hostReview = null; w1ScShow(); });
+    W1_SC.hostReview = hr; w1ScShow();
+  });
 }
 function w1ScSaveKey(name, inp) {
   const value = String(inp.value || ''); if (!value || !W1_SC.cur) return;
@@ -23952,6 +24030,27 @@ function w1ScConfirm() {
     if (r.state === 'connected') { w1ScSetConn({ state: 'connected' }); w1ScShow(); w1ScMsg(W1_SC_TEXT.connected, false); } else w1ScMsg(W1_SC_TEXT.codes.failed, true);
   });
 }
+function w1ScContinue(c) {
+  W1_SC.cur = c; W1_SC.missing = []; W1_SC.quick = null;
+  // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
+  if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
+    w1ScShow();
+    w1ScStep('refresh', { connectionId: c.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; w1ScShow(); });
+  } else w1ScShow();
+}
+// Removes one attempt that is not connected (door action `remove`). A connected one can only be stopped.
+function w1ScRemove(c) {
+  if (!c || !c.id || c.state === 'connected') return;
+  if (!window.confirm(W1_SC_TEXT.removeAsk)) return;
+  w1ScStep('remove', { connectionId: c.id }, function () { w1ScLoad(); });
+}
+// The same name (ignoring capitals, spaces and dashes) as an attempt that is not finished: that one is reused, never a second one.
+function w1ScNameKey(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9\u0080-\uffff]+/g, ''); }
+function w1ScFindOpen(label) {
+  const k = w1ScNameKey(label); if (!k) return null;
+  for (let i = 0; i < W1_SC.conns.length; i++) { const c = W1_SC.conns[i]; if (c && c.id && ['draft', 'needs_info', 'ready_to_test', 'awaiting_confirm', 'failed'].indexOf(c.state) >= 0 && w1ScNameKey(c.label) === k) return c; }
+  return null;
+}
 function w1ScStop(c) {
   if (!window.confirm(W1_SC_TEXT.stopAsk)) return;
   w1ScStep('disable', { connectionId: c.id }, function () { w1ScLoad(); });
@@ -23983,7 +24082,8 @@ async function w1ScLoadCatalog() {
     if (r.ok !== true || !Array.isArray(r.carriers)) return;
     const code = typeof r.country === 'string' && /^[A-Z]{2}$/.test(r.country) ? r.country : '';
     const list = r.carriers.filter(function (c) { return c && typeof c === 'object' && typeof c.name === 'string' && c.name && typeof c.id === 'string' && c.id; })
-      .map(function (c) { return { id: c.id, name: c.name.slice(0, 80), route: c.route === 'mcp' ? 'mcp' : 'api' }; }).slice(0, 60);
+      .map(function (c) { return { id: c.id, name: c.name.slice(0, 80), route: c.route === 'mcp' ? 'mcp' : 'api', status: c.status === 'approved' ? 'approved' : 'pending', host: typeof c.host === 'string' && /^[A-Za-z0-9.-]{1,253}$/.test(c.host) ? c.host : '',
+        credentials: Array.isArray(c.credentials) ? c.credentials.filter(function (k) { return k && typeof k.name === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(k.name); }).map(function (k) { return { name: k.name, label: typeof k.label === 'string' ? k.label.slice(0, 80) : k.name }; }).slice(0, 10) : [] }; }).slice(0, 60);
     if (list.length && code) { W1_SC.country = code; W1_SC.carriers = list; }
   } catch (e) { W1_SC.carriers = []; }
 }
