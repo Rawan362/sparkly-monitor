@@ -4253,6 +4253,9 @@
   .w1eye-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .w1eye-btn[aria-pressed="true"] { color: var(--text); }
   /* w1-secret-eye:css:end */
+  /* w1-secret-trim:css:start */
+  .w1trim-warn { display: block; margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--w1-danger-text); }
+  /* w1-secret-trim:css:end */
 </style>
 </head>
 <body>
@@ -23798,7 +23801,7 @@ function w1ScRenderKeys(body) {
   const labels = {}; const hr = W1_SC.hostReview; if (hr && Array.isArray(hr.credentials)) hr.credentials.forEach(function (k) { if (k && k.name) labels[k.name] = w1ScStr(k.label); });
   W1_SC.missing.forEach(function (name, i) {
     const inp = w1ScInput(body, 'w1-sc-key-' + i, labels[name] || name, { type: 'password' });
-    inp.setAttribute('data-name', name); inp.setAttribute('autocomplete', 'new-password');
+    inp.setAttribute('data-name', name); inp.setAttribute('autocomplete', 'new-password'); inp.setAttribute('data-w1-kind', w1SecretKindFor(name + ' ' + (labels[name] || '')));
     body.appendChild(w1ScBtn(W1_SC_TEXT.saveKey, function () { w1ScSaveKey(name, inp); }));
   });
 }
@@ -23936,13 +23939,13 @@ function w1ScRenderQuick(body) {
   const q = W1_SC.quick;
   body.appendChild(w1ScEl('div', W1_SC_TEXT.quickTitle, 'font-weight:600;font-size:13.5px;margin-top:8px;'));
   body.appendChild(w1ScEl('div', W1_SC_TEXT.quickHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
-  q.fields.forEach(function (f, i) { const inp = w1ScInput(body, 'w1-sc-quick-' + i, f.label, { type: 'password' }); inp.setAttribute('data-name', f.name); inp.setAttribute('autocomplete', 'new-password'); });
+  q.fields.forEach(function (f, i) { const inp = w1ScInput(body, 'w1-sc-quick-' + i, f.label, { type: 'password' }); inp.setAttribute('data-w1-kind', w1SecretKindFor(f.name + ' ' + f.label)); inp.setAttribute('data-name', f.name); inp.setAttribute('autocomplete', 'new-password'); });
   if (q.host) body.appendChild(w1ScEl('div', W1_SC_TEXT.sentOnlyTo + q.host, 'font-size:12.5px;color:var(--w1-subtle);margin-top:6px;')).id = 'w1-sc-sentonly';
   const b = w1ScBtn(W1_SC_TEXT.quickConnect, w1ScQuickConnect); b.id = 'w1-sc-quick-connect'; body.appendChild(b);
 }
 function w1ScQuickConnect() {
   const q = W1_SC.quick; if (!q || !W1_SC.cur) return;
-  const vals = q.fields.map(function (f, i) { return { name: f.name, value: w1ScVal('w1-sc-quick-' + i) }; });
+  const vals = q.fields.map(function (f, i) { const e = document.getElementById('w1-sc-quick-' + i); return { name: f.name, value: e ? w1SecretValue(e) : '' }; });
   if (vals.some(function (v) { return !v.value; })) { w1ScMsg(W1_SC_TEXT.quickFill, true); return; }
   const id = W1_SC.cur.id;
   const finish = function () {
@@ -24015,7 +24018,7 @@ function w1ScConfirmHosts() {
   });
 }
 function w1ScSaveKey(name, inp) {
-  const value = String(inp.value || ''); if (!value || !W1_SC.cur) return;
+  const value = w1SecretValue(inp); if (!value || !W1_SC.cur) return;
   w1ScStep('setCredential', { connectionId: W1_SC.cur.id, name: name, value: value }, function (r) {
     inp.value = '';
     W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : W1_SC.missing.filter(function (n) { return n !== name; });
@@ -24768,5 +24771,45 @@ function w1EyeScan() {
 })();
 </script>
 <!-- w1-secret-eye:js:end -->
+<!-- w1-secret-trim:js:start -->
+<script>
+// Spaces in secret boxes (build chat W1). Two kinds of box, told apart by data-w1-kind or, when that is missing, by the box's own id and words:
+//  - "trim" (a key, username, ID or token): spaces at the start and end are removed automatically when the seller leaves the box or pastes, and again when the value is read to be saved.
+//  - "password": the value is NEVER changed. If it starts or ends with a space, a plain warning is shown under the box: "There is a space at the start or end. Is that right?".
+// Spaces inside a value are never touched. Everything is local: nothing is read, logged, stored or sent because of this. Text is plain English, set with textContent.
+const W1_TRIM_TEXT = { spaceWarn: 'There is a space at the start or end. Is that right?' };
+const W1_TRIM_PASS_RE = /pass(word)?|pwd|passwd|secret/i;
+function w1SecretKindFor(text) { return W1_TRIM_PASS_RE.test(String(text || '')) ? 'password' : 'trim'; }
+function w1SecretKind(input) {
+  const k = input.getAttribute('data-w1-kind'); if (k === 'password' || k === 'trim') return k;
+  return w1SecretKindFor((input.id || '') + ' ' + (input.name || '') + ' ' + (input.getAttribute('placeholder') || '') + ' ' + (input.getAttribute('aria-label') || '') + ' ' + (input.getAttribute('autocomplete') === 'current-password' || input.getAttribute('autocomplete') === 'new-password' ? 'password' : ''));
+}
+// The value to save: trimmed for a "trim" box, exactly as typed for a password box.
+function w1SecretValue(input) { const v = String(input.value || ''); return w1SecretKind(input) === 'password' ? v : v.trim(); }
+function w1TrimWarnFor(input, on) {
+  const anchor = input.closest ? (input.closest('.w1eye-wrap') || input) : input;
+  let w = anchor.nextElementSibling; if (w && !w.classList.contains('w1trim-warn')) w = null;
+  if (on && !w) { w = document.createElement('span'); w.className = 'w1trim-warn'; w.setAttribute('role', 'status'); w.textContent = W1_TRIM_TEXT.spaceWarn; anchor.parentNode.insertBefore(w, anchor.nextSibling); }
+  if (!on && w) w.remove();
+}
+function w1TrimAttach(input) {
+  if (!input || input.getAttribute('data-w1-trim') === '1') return;
+  input.setAttribute('data-w1-trim', '1');
+  const check = function () {
+    const v = String(input.value || ''); const edge = v !== v.trim();
+    if (w1SecretKind(input) === 'password') { w1TrimWarnFor(input, edge); return; }
+    if (edge) { input.value = v.trim(); input.dispatchEvent(new Event('input', { bubbles: true })); }
+  };
+  input.addEventListener('blur', check); input.addEventListener('change', check);
+  input.addEventListener('paste', function () { setTimeout(check, 0); });
+  input.addEventListener('input', function () { if (w1SecretKind(input) === 'password') { const v = String(input.value || ''); w1TrimWarnFor(input, v !== v.trim()); } });
+}
+function w1TrimScan() { document.querySelectorAll('input[type="password"]:not([data-w1-trim]), input[data-w1-secret]:not([data-w1-trim]), input[data-w1-kind]:not([data-w1-trim])').forEach(w1TrimAttach); }
+(function () {
+  try { new MutationObserver(function () { w1TrimScan(); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* the scan below still runs */ }
+  w1TrimScan();
+})();
+</script>
+<!-- w1-secret-trim:js:end -->
 </body>
 </html>
