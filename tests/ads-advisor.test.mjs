@@ -148,7 +148,7 @@ test('Ads advisor row is in Settings; the list shows each ad in plain words; tap
   t = await body(page);
   assert.match(t, /The cost per conversation is rising\./); assert.match(t, /Few conversations so far\./); assert.match(t, /This budget belongs to campaign Camp One which holds 1 ad\./);
   assert.match(t, /Change the daily budget of "Camp One" to 7 XYZ/); assert.match(t, /Suggested daily budget: 7 XYZ/); assert.match(t, /Last 30 days/);
-  assert.deepEqual(acts(calls, 'seller-ads-advisor', 'advise'), [{ token: 'login-jwt', action: 'advise', adId: 'ad-1', _door: 'seller-ads-advisor' }]);
+  const adv1 = acts(calls, 'seller-ads-advisor', 'advise'); assert.equal(adv1.length, 1); assert.equal(adv1[0].adId, 'ad-1'); assert.deepEqual(Object.keys(adv1[0]).filter((k) => !['token', 'action', 'adId', 'lang', '_door'].includes(k)), []);
   // Nothing was prepared or confirmed on its own.
   assert.equal(calls.filter((c) => c._door === 'seller-ads').length, 0);
   await page.close();
@@ -248,3 +248,22 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
+
+test('lang: advise sends only the two-letter screen language; the daily-limit box sends ceilingAmount (a number she typed) and the proposal goes through prepare and her confirm; bad numbers are refused on the screen', { skip }, async () => {
+  const calls = [];
+  const set = { ok: true, intent: { kind: 'set_cap', amount: 50 }, proposal: { type: 'set_cap', newCap: 50 }, needsAcknowledgement: false, message: 'Limit to 50.', sheet: SHEET() };
+  const chg = CHG({ prepare: { ok: true, needsConfirm: true, confirmToken: 'tok-c', expiresAt: new Date(Date.now() + 300000).toISOString(), preview: { summary: 'Set your daily limit to 50.' }, summary: { type: 'set_cap', after: 50, currency: 'XYZ', irreversible: false } } });
+  const page = await openApp('light', ADV({ reply: set }), chg, null, calls);
+  await open(page); await waitBody(page, /Ad One/); await tapSel(page, '[data-w1adv-ad="ad-1"]'); await page.waitForSelector('#w1adv-ceiling-input');
+  const adv = acts(calls, 'seller-ads-advisor', 'advise')[0]; assert.ok(!('lang' in adv) || /^[a-z]{2}$/.test(adv.lang));
+  await page.fill('#w1adv-ceiling-input', '-5'); await tapSel(page, '#w1adv-ceiling-go');
+  await page.waitForFunction(() => /number above zero/.test(document.getElementById('w1adv-notice').textContent));
+  assert.equal(acts(calls, 'seller-ads-advisor', 'reply').length, 0);
+  await page.fill('#w1adv-ceiling-input', '50'); await tapSel(page, '#w1adv-ceiling-go');
+  await page.waitForSelector('#w1adv-review');
+  assert.deepEqual(acts(calls, 'seller-ads-advisor', 'reply'), [{ token: 'login-jwt', action: 'reply', adId: 'ad-1', ceilingAmount: 50, _door: 'seller-ads-advisor' }]);
+  assert.equal(acts(calls, 'seller-ads', 'confirm').length, 0);
+  await tapSel(page, '#w1adv-review'); await page.waitForSelector('#w1adv-confirm');
+  assert.deepEqual(acts(calls, 'seller-ads', 'prepare')[0].change, { type: 'set_cap', newCap: 50 });
+  await page.close();
+});

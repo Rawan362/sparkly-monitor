@@ -24791,6 +24791,7 @@ const W1_ADV_TEXT = {
   confirmTitle: 'Please check this change', confirmBtn: 'Confirm', cancel: 'Cancel', cancelled: 'Nothing was changed.', understand: 'I understand this cannot be undone', needTick: 'Tick the box first.',
   expired: 'This review has run out. Press Review again.', done: 'Done. The advisor looked again with fresh numbers.', notSeen: 'Sent, but we could not see the change in Meta yet. Check your ads before you try again.',
   before: 'Now', after: 'After', maxDaily: 'Most you can spend per day: ', totalAfter: 'All your ads per day after: ', cap: 'Your daily limit: ', irreversible: 'This cannot be undone.',
+  newLimit: 'New daily limit', newLimitHelp: 'Type a number to change your daily limit. You will see the change and confirm it yourself.', newLimitBtn: 'Review new limit',
   types: { set_budget: 'Change the daily budget', pause: 'Pause this ad', resume: 'Turn this ad back on', remove: 'Delete this ad', set_cap: 'Change your daily limit' },
   actions: { raise: 'Raise the budget', lower: 'Lower the budget', pause: 'Pause the ad', resume: 'Turn the ad back on', keep: 'Keep it as it is', review: 'Look at it yourself' },
   statuses: { ACTIVE: 'Running', PAUSED: 'Paused', active: 'Running', paused: 'Paused' },
@@ -24804,6 +24805,8 @@ const W1_ADV_TEXT = {
 const W1_ADV_SHOW_DOOR = ['over_ceiling', 'no_ceiling', 'no_budget', 'unknown_currency', 'bad_amount', 'unclear', 'unavailable', 'notFound', 'noAccount', 'notConnected', 'unknown', 'failed'];
 const W1_ADV = { ads: null, cur: null, sheet: null, text: null, proposal: null, ack: false, chat: [], pending: null, busy: false, pausedUntil: 0, seq: 0 };
 function w1AdvEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
+// The screen language for the advisor's wording: only the first two letters of the browser language, and only when valid. The advisor's wording is optional; the reasons and warnings are always shown.
+function w1AdvLang() { const m = /^([A-Za-z]{2})(?:-|_|$)/.exec(String((typeof navigator !== 'undefined' && navigator && navigator.language) || '')); return m ? m[1].toLowerCase() : ''; }
 function w1AdvStr(v) { return typeof v === 'string' ? v : ''; }
 function w1AdvNum(v) { return typeof v === 'number' && isFinite(v) ? String(Math.round(v * 100) / 100) : ''; }
 function w1AdvMoney(v, cur) { const n = w1AdvNum(v); return n ? n + (cur ? ' ' + cur : '') : ''; }
@@ -24848,7 +24851,7 @@ async function w1AdvPick(id) {
 async function w1AdvAdvise() {
   const id = W1_ADV.cur; if (!id) return;
   const seq = ++W1_ADV.seq; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
-  const r = await w1AdvCall('advise', { adId: id });
+  const lg = w1AdvLang(); const r = await w1AdvCall('advise', lg ? { adId: id, lang: lg } : { adId: id });
   if (seq !== W1_ADV.seq || W1_ADV.cur !== id) return;
   if (r.ok !== true || !r.sheet || typeof r.sheet !== 'object') { w1AdvNotice(w1AdvError(r), 'error'); w1AdvDraw(); return; }
   w1AdvNotice('', '');
@@ -24934,7 +24937,7 @@ function w1AdvDrawAd(body) {
   else bc.appendChild(w1AdvEl('div', W1_ADV_TEXT.budgetNone, 'w1adv-sub'));
   if (sh.budget && typeof sh.budget.note === 'string' && sh.budget.note) bc.appendChild(w1AdvEl('div', sh.budget.note, 'w1adv-sub'));
   body.appendChild(bc);
-  if (sh.ceiling && typeof sh.ceiling === 'object') { const cc2 = w1AdvEl('div', '', 'w1adv-card'); cc2.appendChild(w1AdvEl('div', W1_ADV_TEXT.ceilingTitle, 'w1adv-h')); w1AdvRow(cc2, W1_ADV_TEXT.limit, w1AdvMoney(sh.ceiling.amount, w1AdvStr(sh.ceiling.currency) || cur)); w1AdvRow(cc2, W1_ADV_TEXT.room, w1AdvMoney(sh.ceiling.headroom, w1AdvStr(sh.ceiling.currency) || cur)); body.appendChild(cc2); }
+  if (sh.ceiling && typeof sh.ceiling === 'object') { const cc2 = w1AdvEl('div', '', 'w1adv-card'); cc2.id = 'w1adv-ceiling'; cc2.appendChild(w1AdvEl('div', W1_ADV_TEXT.ceilingTitle, 'w1adv-h')); w1AdvRow(cc2, W1_ADV_TEXT.limit, w1AdvMoney(sh.ceiling.amount, w1AdvStr(sh.ceiling.currency) || cur)); w1AdvRow(cc2, W1_ADV_TEXT.room, w1AdvMoney(sh.ceiling.headroom, w1AdvStr(sh.ceiling.currency) || cur)); w1AdvDrawCeilingBox(cc2, cur); body.appendChild(cc2); }
   if (sh.profit && typeof sh.profit === 'object') {
     const pr = w1AdvEl('div', '', 'w1adv-card'); pr.appendChild(w1AdvEl('div', W1_ADV_TEXT.profitTitle, 'w1adv-h'));
     if (sh.profit.status === 'known') pr.appendChild(w1AdvEl('div', W1_ADV_TEXT.profitKnown + w1AdvMoney(sh.profit.calculatedProfit, cur), 'w1adv-line'));
@@ -24947,6 +24950,29 @@ function w1AdvDrawAd(body) {
     sh.history.slice(0, 10).forEach(function (h) { if (!h || typeof h !== 'object') return; const d = w1AdvStr(h.at).slice(0, 10); const t = W1_ADV_TEXT.types[h.type] || w1AdvStr(h.type); const b = w1AdvNum(h.before), a = w1AdvNum(h.after); w1AdvRow(hc, d, t + (b || a ? ' (' + b + ' > ' + a + ')' : '')); });
     body.appendChild(hc);
   }
+}
+// The new daily limit: a number box next to the talk. Only a number she typed here is sent as ceilingAmount; nothing else (not "yes", not the advisor) can set it.
+function w1AdvDrawCeilingBox(card, cur) {
+  card.appendChild(w1AdvEl('div', W1_ADV_TEXT.newLimitHelp, 'w1adv-sub'));
+  const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.id = 'w1adv-ceiling-input'; inp.autocomplete = 'off'; inp.setAttribute('aria-label', W1_ADV_TEXT.newLimit + (cur ? ' (' + cur + ')' : '')); inp.placeholder = W1_ADV_TEXT.newLimit + (cur ? ' (' + cur + ')' : ''); inp.style.marginTop = '8px';
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') w1AdvCeiling(); });
+  card.appendChild(inp); card.appendChild(w1AdvBtn(W1_ADV_TEXT.newLimitBtn, w1AdvCeiling, '', 'w1adv-ceiling-go'));
+}
+async function w1AdvCeiling() {
+  if (W1_ADV.busy || !W1_ADV.cur) return;
+  const inp = document.getElementById('w1adv-ceiling-input'); const raw = inp ? String(inp.value || '').trim() : '';
+  const n = /^[0-9]+([.,][0-9]+)?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
+  if (!isFinite(n) || n <= 0) { w1AdvNotice(W1_ADV_TEXT.codes.bad_amount, 'error'); return; }
+  W1_ADV.busy = true; const id = W1_ADV.cur; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
+  try {
+    const r = await w1AdvCall('reply', { adId: id, ceilingAmount: n });
+    if (W1_ADV.cur !== id) return;
+    if (r.ok !== true) { w1AdvNotice(w1AdvError(r), 'error'); return; }
+    if (r.sheet && typeof r.sheet === 'object') W1_ADV.sheet = r.sheet;
+    if (w1AdvStr(r.message)) W1_ADV.chat.push({ who: 'advisor', text: r.message.slice(0, 1000) });
+    W1_ADV.proposal = r.proposal && typeof r.proposal === 'object' ? r.proposal : null; W1_ADV.ack = false;
+    w1AdvNotice('', ''); w1AdvDraw();
+  } finally { W1_ADV.busy = false; }
 }
 // ---- the talk. Only adId and the seller's own words are sent.
 async function w1AdvReply() {
