@@ -646,3 +646,201 @@ test('other steps show the door\'s message too: a refused saveDraft says the doo
   assert.match(m, /You can try again\./); assert.match(m, /\[E-SAVE\]/); assert.doesNotMatch(m, /Something went wrong/);
   await page.close();
 });
+
+// ---- Step 3 always before Step 4; Remove; reuse; approved carriers in one step ----
+test('after "These addresses are right" Step 3 (keys) shows before Step 4, and Step 4 is disabled with a plain reason until the keys are saved', { skip }, async () => {
+  const calls = [];
+  // The door answers no names on the draft and an empty refresh the first time would hide Step 3; the address review lists the key names, refresh answers them.
+  const { page } = await openApp(FLOW({ draft: { json: { ok: true, version: 1, state: 'needs_info', hostReview: HR, questions: [] } } }), calls);
+  await load(page); await toHosts(page);
+  await tap(page, '[data-w1-sc="These addresses are right"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$('#w1-sc-key-0') !== null, true);
+  assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.type), 'password');
+  const t = await text(page);
+  assert.ok(t.indexOf('Step 3') < t.indexOf('Step 4'));
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.equal(await page.$eval('[data-w1-sc="Test"]', (e) => e.disabled), true);
+  assert.match(await page.$eval('#w1-sc-test-reason', (e) => e.textContent), /opens after your keys are saved/);
+  assert.equal(acts(calls, 'test').length, 0);
+  // Saving the key opens Step 4.
+  await fill(page, 'w1-sc-key-0', 'secret-value');
+  await tap(page, '[data-w1-sc="Save key"]');
+  await page.waitForFunction(() => document.getElementById('w1-sc-track') && !document.getElementById('w1-sc-track').disabled);
+  assert.equal(await page.$('#w1-sc-key-0'), null);
+  // The key never went through the chat door action.
+  assert.equal(acts(calls, 'chat').length, 0);
+  await page.close();
+});
+
+test('Remove: every attempt that is not connected has Remove with the confirmation; a connected one does not; the door gets remove once, then the list is read again', { skip }, async () => {
+  const calls = []; const asked = [];
+  const LST = { ok: true, connections: [
+    { id: CID, label: 'Done', route: 'api', state: 'connected', hostsConfirmed: true },
+    { id: '22222222-2222-4222-8222-222222222222', label: 'Half', route: 'api', state: 'needs_info', hostsConfirmed: false },
+    { id: '33333333-3333-4333-8333-333333333333', label: 'Old', route: 'api', state: 'disabled', hostsConfirmed: true }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, remove: { json: { ok: true } } }), calls);
+  page.removeAllListeners('dialog'); page.on('dialog', (d) => { asked.push(d.message()); d.accept(); });
+  await load(page);
+  assert.equal(await page.$$eval('[data-w1-sc-remove]', (a) => a.length), 2);
+  await page.evaluate(() => document.querySelectorAll('[data-w1-sc-remove]')[0].click());
+  await page.waitForFunction(() => true); await page.waitForTimeout(400);
+  assert.match(asked[0], /This removes this attempt/);
+  assert.deepEqual(acts(calls, 'remove'), [{ token: 'login-jwt', action: 'remove', connectionId: '22222222-2222-4222-8222-222222222222' }]);
+  assert.ok(acts(calls, 'list').length >= 2);
+  await page.close();
+});
+
+test('Remove: a refusal is shown in the door\'s words; a declined confirmation sends nothing', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'aa', label: 'Half', route: 'api', state: 'failed', hostsConfirmed: false }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, remove: REFUSE('bad_state', 'This one cannot be removed now.', { next: 'wait' }) }), calls);
+  await load(page);
+  page.removeAllListeners('dialog'); page.on('dialog', (d) => d.dismiss());
+  await page.evaluate(() => document.querySelector('[data-w1-sc-remove]').click()); await page.waitForTimeout(300);
+  assert.equal(acts(calls, 'remove').length, 0);
+  page.removeAllListeners('dialog'); page.on('dialog', (d) => d.accept());
+  await page.evaluate(() => document.querySelector('[data-w1-sc-remove]').click());
+  await page.waitForFunction(() => /cannot be removed now/.test(document.getElementById('w1-sc-msg').textContent));
+  await page.close();
+});
+
+test('starting a carrier with the same name reuses the unfinished attempt (any capitals, spaces or dashes) and does not call start', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'dd', label: 'Al-Waseet', route: 'api', state: 'needs_info', hostsConfirmed: false }, { id: 'ee', label: 'Other', route: 'api', state: 'connected', hostsConfirmed: true }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, carriers: { json: { ok: false, error: 'x' } } }), calls);
+  await load(page);
+  await fill(page, 'w1-sc-label', ' al waseet ');
+  await tap(page, '[data-w1-sc="Start"]');
+  await page.waitForFunction(() => W1_SC.cur && W1_SC.cur.id === 'dd');
+  assert.equal(acts(calls, 'start').length, 0);
+  // A connected attempt with the same name is NOT reused (a new one is started).
+  await page.evaluate(() => { w1ScForget(); w1ScLoad(); }); await page.waitForTimeout(400);
+  await fill(page, 'w1-sc-label', 'Other'); await tap(page, '[data-w1-sc="Start"]');
+  await page.waitForFunction(() => W1_SC.cur && W1_SC.cur.id === 'cc');
+  assert.equal(acts(calls, 'start').length, 1);
+  await page.close();
+});
+
+const APPROVED = { ok: true, country: 'IQ', carriers: [{ id: 'c-ok', name: 'Approved Co', host: 'api.approved.test', status: 'approved', route: 'api', credentials: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] }] };
+const quickFlow = (extra) => (b) => (b.action === 'carriers' ? { json: APPROVED }
+  : b.action === 'useCarrier' ? { json: { ok: true, shared: true, version: 1, state: 'needs_info', hostReview: Object.assign({}, HR, { credentialHosts: ['api.approved.test'] }), missing: ['user', 'pass'] } }
+  : b.action === 'connectApproved' ? { json: { ok: true, state: 'connected' } } : FLOW(extra)(b));
+
+test('approved carrier: tap it, the login opens at once (no address step, no tracking step), "Sent only to" the approved address, Connect checks once and shows Connected', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(quickFlow(), calls);
+  await load(page);
+  await tap(page, '[data-w1-sc="Approved Co"]');
+  await page.waitForSelector('#w1-sc-quick-1', { state: 'attached' });
+  let t = await text(page);
+  assert.match(t, /Merchant username/); assert.match(t, /Merchant password/); assert.match(t, /Sent only to api\.approved\.test/);
+  assert.doesNotMatch(t, /check the addresses|tracking number|Step 4/);
+  assert.equal(await page.$eval('#w1-sc-quick-1', (e) => e.type), 'password');
+  assert.deepEqual(acts(calls, 'confirmHosts').length, 1);
+  // Empty fields: nothing is sent.
+  await tap(page, '#w1-sc-quick-connect');
+  await page.waitForFunction(() => /fill in every field/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.equal(acts(calls, 'setCredential').length, 0);
+  await fill(page, 'w1-sc-quick-0', 'u1'); await fill(page, 'w1-sc-quick-1', 'p1');
+  await tap(page, '#w1-sc-quick-connect');
+  await waitText(page, /Connected/);
+  assert.deepEqual(acts(calls, 'setCredential').map((c) => c.name), ['user', 'pass']);
+  assert.equal(acts(calls, 'connectApproved').length, 1);
+  assert.equal(acts(calls, 'test').length, 0); assert.equal(acts(calls, 'confirm').length, 0);
+  assert.equal(acts(calls, 'chat').length, 0);
+  // Optional Test connection afterwards.
+  t = await text(page); assert.match(t, /Test connection/);
+  await fill(page, 'w1-sc-track', 'T9'); await tap(page, '#w1-sc-testconn');
+  await page.waitForFunction(() => document.getElementById('w1-sc-testout').textContent.length > 0);
+  assert.equal(acts(calls, 'confirm').length, 0);
+  await page.close();
+});
+
+test('approved carrier: a rejected login stays on the login screen with the door\'s words; a carrier that is not approved keeps the full steps', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(quickFlow({}), calls);
+  await page.unroute('**/*').catch(() => {});
+  await page.close();
+  const calls2 = [];
+  const f = (b) => (b.action === 'connectApproved' ? REFUSE('login_rejected', 'The shipping company did not accept this login.', { next: 'fix_key', reason: 'login_rejected', retryable: true })
+    : quickFlow()(b));
+  const { page: p2 } = await openApp(f, calls2);
+  await load(p2); await tap(p2, '[data-w1-sc="Approved Co"]'); await p2.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  await fill(p2, 'w1-sc-quick-0', 'u'); await fill(p2, 'w1-sc-quick-1', 'p');
+  await tap(p2, '#w1-sc-quick-connect');
+  await p2.waitForFunction(() => /did not accept this login/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.ok(await p2.$('#w1-sc-quick-0'));
+  await p2.close();
+  // Not approved (a pending listed carrier): still the full steps.
+  const calls3 = [];
+  const g = (b) => (b.action === 'carriers' ? { json: { ok: true, country: 'IQ', carriers: [{ id: 'p1', name: 'Pending Co', status: 'pending', route: 'api' }] } } : b.action === 'useCarrier' ? { json: USE } : FLOW()(b));
+  const { page: p3 } = await openApp(g, calls3);
+  await load(p3); await tap(p3, '[data-w1-sc="Pending Co"]'); await waitText(p3, /check the addresses/);
+  assert.equal(await p3.$('#w1-sc-quick-0'), null);
+  await p3.close();
+});
+
+test('approved carrier: an unfinished attempt with the same name is reused (no second start); the screen has no sideways scroll on a phone or a wide screen', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'dd', label: 'Approved Co', route: 'api', state: 'needs_info', hostsConfirmed: false }] };
+  const { page } = await openApp((b) => (b.action === 'list' ? { json: LST } : quickFlow()(b)), calls);
+  await load(page);
+  await tap(page, '[data-w1-sc="Approved Co"]');
+  await page.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  assert.equal(acts(calls, 'start').length, 0);
+  assert.equal(acts(calls, 'useCarrier')[0].connectionId, 'dd');
+  for (const w of [360, 1280]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+  }
+  await page.close();
+});
+
+test('approved carrier: when the door says use the full steps (switch off, not possible) the screen goes on with the keys step and the door\'s words; a rejected login empties the fields', { skip }, async () => {
+  const calls = [];
+  const f = (b) => (b.action === 'connectApproved' ? REFUSE('quick_connect_off', 'Quick connect is not available now.', { next: 'use_full_steps' }) : b.action === 'refresh' ? { json: { ok: true, missing: ['user', 'pass'] } } : quickFlow()(b));
+  const { page } = await openApp(f, calls);
+  await load(page); await tap(page, '[data-w1-sc="Approved Co"]'); await page.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  await fill(page, 'w1-sc-quick-0', 'u'); await fill(page, 'w1-sc-quick-1', 'p');
+  await tap(page, '#w1-sc-quick-connect');
+  await waitText(page, /Step 3: your keys/);
+  assert.match(await msg(page), /Quick connect is not available now/);
+  assert.equal(await page.$('#w1-sc-quick-0'), null);
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  await page.close();
+  const { page: p2 } = await openApp((b) => (b.action === 'connectApproved' ? REFUSE('login_rejected', 'The shipping company did not accept this login.', { retryable: true }) : quickFlow()(b)), []);
+  await load(p2); await tap(p2, '[data-w1-sc="Approved Co"]'); await p2.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  await fill(p2, 'w1-sc-quick-0', 'u'); await fill(p2, 'w1-sc-quick-1', 'p'); await tap(p2, '#w1-sc-quick-connect');
+  await p2.waitForFunction(() => /did not accept/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.equal(await p2.$eval('#w1-sc-quick-0', (e) => e.value), '');
+  await p2.close();
+});
+
+test('the door may list missing keys as { name, label } objects: Step 3 still shows and the quick login still opens', { skip }, async () => {
+  const calls = [];
+  const objs = [{ name: 'apiKey', label: 'API key' }];
+  const { page } = await openApp(FLOW({ draft: { json: { ok: true, version: 1, state: 'needs_info', nextStep: 'confirm_hosts', hostReview: HR, missing: objs, questions: [] } }, refresh: { json: { ok: true, nextStep: 'enter_credentials', missing: objs } } }), calls);
+  await load(page); await toHosts(page);
+  await tap(page, '[data-w1-sc="These addresses are right"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.getAttribute('data-name')), 'apiKey');
+  await page.close();
+  const { page: p2 } = await openApp((b) => (b.action === 'useCarrier' ? { json: { ok: true, state: 'needs_info', hostReview: HR, missing: [{ name: 'user', label: 'U' }, { name: 'pass', label: 'P' }] } } : quickFlow()(b)), []);
+  await load(p2); await tap(p2, '[data-w1-sc="Approved Co"]');
+  await p2.waitForSelector('#w1-sc-quick-1', { state: 'attached' });
+  await p2.close();
+});
+
+test('Continue follows nextStep: an attempt at enter_credentials opens the keys step (never the test), even if the list did not say the addresses were confirmed', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'kk', label: 'Kept', route: 'api', state: 'needs_info', hostsConfirmed: false, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, refresh: { json: { ok: true, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] } } }), calls);
+  await load(page);
+  await tap(page, '[data-w1-sc="Continue"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.ok(await page.$('#w1-sc-key-1'));
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.equal(acts(calls, 'test').length, 0);
+  await page.close();
+});
