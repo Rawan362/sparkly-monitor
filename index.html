@@ -23429,7 +23429,7 @@ const W1_SC_TEXT = {
   confirmTitle: 'Step 5: connect', confirmHelp: 'If the answer above is right, connect this shipping company.', connect: 'Yes, connect', connected: 'Connected. The shipping company is connected.',
   parcelsTitle: 'Add parcels', parcelsHelp: 'One tracking number per line (up to 20).', parcelsOrder: 'Order id (only with one number, optional)', addParcels: 'Add parcels', results: { added: 'Added', updated: 'Updated', unchanged: 'Unchanged', not_found: 'Not found at the shipping company', failed: 'Failed', not_tried: 'Not tried' },
   chatFile: 'Or choose a file with the instructions', fileTooBig: 'That file is too big. Paste the text or a link instead.', chatSource: 'We read the instructions from this site: ', sharedFiled: 'Saved for your country, without any login or key, so the next seller there can use it after it is approved.', sharedKnown: 'We already know this shipping company. Nothing new was saved.', sharedNote: 'This is the address of the shipping company you picked:', countryMissing: 'Set your country first (in Settings), then come back here.', pickedNote: 'You only type your own login in the next step.',
-  nextHint: { retry: 'You can try again.', paste_text: 'Paste the text of the instructions instead.', fix_key: 'The key for the reading service needs to be fixed in the Engine settings.', wait: 'Wait a moment, then try again.', change_input: 'Change what you sent and try again.', sign_in: 'Sign out and sign in again.', contact_support: 'Tell us in the chat and we will look at it.' },
+  nextHint: { retry: 'You can try again.', paste_text: 'Paste the text of the instructions instead.', fix_key: 'The key for the reading service needs to be fixed in the Engine settings.', wait: 'Wait a moment, then try again.', change_input: 'Change what you sent and try again.', sign_in: 'Sign out and sign in again.', contact_support: 'Tell us in the chat and we will look at it.', use_full_steps: 'Please use the full steps below.', enter_credentials: 'Type your login in the boxes.' },
   fieldLabel: 'Part not accepted: ', unknownAnswer: 'The service sent an answer this app does not understand. Your text is kept. Try sending it again, or paste a ready-made setup below.', unsupportedTitle: 'This shipping company needs something this chat cannot set up yet.', unsupportedHelp: 'You can send us the list of parcels another way, or tell us and we will look at it. Nothing was saved.',
   answerTooLong: 'Answers can be up to 800 characters. Send the instructions as the first message instead, or shorten this answer.', docTooLong: 'That text is too long to send. Paste only the part about tracking parcels.',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at the connection before you try again.',
@@ -23462,7 +23462,7 @@ async function w1ScCall(action, extra) {
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1ScSafeText(j.message, 600), reason: /^[A-Za-z0-9_-]{1,40}$/.test(String(j.reason || '')) ? String(j.reason) : '', next: ['retry', 'paste_text', 'fix_key', 'wait', 'change_input', 'sign_in', 'contact_support'].indexOf(j.next) >= 0 ? j.next : '', retryable: j.retryable === true, field: /^[A-Za-z]{1,30}$/.test(String(j.field || '')) ? String(j.field) : '', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [] };
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1ScSafeText(j.message, 600), reason: /^[A-Za-z0-9_-]{1,40}$/.test(String(j.reason || '')) ? String(j.reason) : '', next: ['retry', 'paste_text', 'fix_key', 'wait', 'change_input', 'sign_in', 'contact_support', 'use_full_steps', 'enter_credentials'].indexOf(j.next) >= 0 ? j.next : '', retryable: j.retryable === true, field: /^[A-Za-z]{1,30}$/.test(String(j.field || '')) ? String(j.field) : '', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [] };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -23859,18 +23859,18 @@ function w1ScTestOnly() {
 }
 
 // ---- calls. Each write is one call; a refusal, a 429 or a lost connection is shown and never resent. ----
-async function w1ScStep(action, extra, onOk) {
+async function w1ScStep(action, extra, onOk, onFail) {
   if (W1_SC.busy) return;
   W1_SC.busy = true; w1ScMsg(W1_SC_TEXT.working, false);
-  let good = null;
+  let good = null; let failed = null;
   try {
     const r = await w1ScCall(action, extra);
     if (r.nologin) { w1ScMsg(W1_SC_TEXT.codes.not_logged_in, true); return; }
     if (r.off) { W1_SC.off = true; w1ScHide(); return; }
-    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; w1ScMsg(w1ScErrorText(r), true); return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; w1ScMsg(w1ScErrorText(r), true); failed = r; return; }
     w1ScMsg('', false);
     good = r;
-  } finally { W1_SC.busy = false; if (good) onOk(good); }
+  } finally { W1_SC.busy = false; if (good) onOk(good); else if (failed && onFail) onFail(failed); }
 }
 function w1ScSetConn(patch) { if (W1_SC.cur) W1_SC.cur = Object.assign({}, W1_SC.cur, patch); }
 
@@ -23939,6 +23939,13 @@ function w1ScQuickConnect() {
     w1ScStep('connectApproved', { connectionId: id }, function (r) {
       vals.forEach(function (v, i) { const e = document.getElementById('w1-sc-quick-' + i); if (e) e.value = ''; });
       if (r.state === 'connected') { W1_SC.quick = null; w1ScSetConn({ state: 'connected' }); w1ScShow(); w1ScMsg(W1_SC_TEXT.connected, false); } else w1ScMsg(W1_SC_TEXT.codes.failed, true);
+    }, function (r) {
+      // The door removes the keys of a rejected try: the fields are shown empty again. A carrier that cannot connect this way, or the switch being off, goes on with the full steps.
+      vals.forEach(function (v, i) { const e = document.getElementById('w1-sc-quick-' + i); if (e) e.value = ''; });
+      if (r.next === 'use_full_steps' || r.code === 'quick_connect_off') {
+        const msgText = w1ScErrorText(r); W1_SC.quick = null; W1_SC.missing = []; w1ScShow(); w1ScMsg(msgText, true);
+        w1ScStep('refresh', { connectionId: id }, function (x) { W1_SC.missing = Array.isArray(x.missing) ? x.missing.filter(function (n) { return typeof n === 'string'; }) : []; w1ScShow(); w1ScMsg(msgText, true); });
+      }
     });
   };
   const next = function (i) {

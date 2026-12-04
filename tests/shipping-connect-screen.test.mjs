@@ -796,3 +796,23 @@ test('approved carrier: an unfinished attempt with the same name is reused (no s
   }
   await page.close();
 });
+
+test('approved carrier: when the door says use the full steps (switch off, not possible) the screen goes on with the keys step and the door\'s words; a rejected login empties the fields', { skip }, async () => {
+  const calls = [];
+  const f = (b) => (b.action === 'connectApproved' ? REFUSE('quick_connect_off', 'Quick connect is not available now.', { next: 'use_full_steps' }) : b.action === 'refresh' ? { json: { ok: true, missing: ['user', 'pass'] } } : quickFlow()(b));
+  const { page } = await openApp(f, calls);
+  await load(page); await tap(page, '[data-w1-sc="Approved Co"]'); await page.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  await fill(page, 'w1-sc-quick-0', 'u'); await fill(page, 'w1-sc-quick-1', 'p');
+  await tap(page, '#w1-sc-quick-connect');
+  await waitText(page, /Step 3: your keys/);
+  assert.match(await msg(page), /Quick connect is not available now/);
+  assert.equal(await page.$('#w1-sc-quick-0'), null);
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  await page.close();
+  const { page: p2 } = await openApp((b) => (b.action === 'connectApproved' ? REFUSE('login_rejected', 'The shipping company did not accept this login.', { retryable: true }) : quickFlow()(b)), []);
+  await load(p2); await tap(p2, '[data-w1-sc="Approved Co"]'); await p2.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  await fill(p2, 'w1-sc-quick-0', 'u'); await fill(p2, 'w1-sc-quick-1', 'p'); await tap(p2, '#w1-sc-quick-connect');
+  await p2.waitForFunction(() => /did not accept/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.equal(await p2.$eval('#w1-sc-quick-0', (e) => e.value), '');
+  await p2.close();
+});
