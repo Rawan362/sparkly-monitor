@@ -155,7 +155,7 @@ test('the whole path in order: start, document, addresses (tap), key (secure inp
   assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.type), 'password');
   await fill(page, 'w1-sc-key-0', 'SECRET-VALUE');
   await tap(page, '[data-w1-sc="Save key"]');
-  await page.waitForSelector('#w1-sc-track');
+  await page.waitForFunction(() => { const e = document.getElementById('w1-sc-track'); return e && !e.disabled; });
   assert.deepEqual(acts(calls, 'setCredential'), [{ token: 'login-jwt', action: 'setCredential', connectionId: 'cc', name: 'apiKey', value: 'SECRET-VALUE' }]);
   assert.doesNotMatch(await text(page), /SECRET-VALUE/);
   assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('SECRET-VALUE')), false);
@@ -181,7 +181,7 @@ test('an unexplained carrier status asks what it means; the answer is sent once 
   const t = await openApp(answer, calls);
   await load(t.page); await toHosts(t.page);
   await tap(t.page, '[data-w1-sc="These addresses are right"]'); await t.page.waitForSelector('#w1-sc-key-0');
-  await fill(t.page, 'w1-sc-key-0', 'k'); await tap(t.page, '[data-w1-sc="Save key"]'); await t.page.waitForSelector('#w1-sc-track');
+  await fill(t.page, 'w1-sc-key-0', 'k'); await tap(t.page, '[data-w1-sc="Save key"]'); await t.page.waitForFunction(() => { const e = document.getElementById('w1-sc-track'); return e && !e.disabled; });
   await fill(t.page, 'w1-sc-track', 'T1'); await tap(t.page, '[data-w1-sc="Test"]');
   await waitText(t.page, /What does this carrier status mean/);
   assert.equal(await t.page.$$eval('[data-w1-sc="Yes, connect"]', (l) => l.length), 0);
@@ -226,7 +226,7 @@ test('a failed test and refusals are said in plain words and nothing is resent',
     const { page } = await openApp(FLOW({ test: door }), calls);
     await load(page); await toHosts(page);
     await tap(page, '[data-w1-sc="These addresses are right"]'); await page.waitForSelector('#w1-sc-key-0');
-    await fill(page, 'w1-sc-key-0', 'k'); await tap(page, '[data-w1-sc="Save key"]'); await page.waitForSelector('#w1-sc-track');
+    await fill(page, 'w1-sc-key-0', 'k'); await tap(page, '[data-w1-sc="Save key"]'); await page.waitForFunction(() => { const e = document.getElementById('w1-sc-track'); return e && !e.disabled; });
     await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
     await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-msg').textContent), re.source);
     assert.equal(acts(calls, 'test').length, 1);

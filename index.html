@@ -4245,6 +4245,14 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-secret-eye:css:start */
+  .w1eye-wrap { position: relative; display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+  .w1eye-wrap > input { width: 100%; box-sizing: border-box; padding-inline-end: 52px !important; }
+  .w1eye-btn { position: absolute; inset-block: 0; inset-inline-end: 0; min-width: 48px; min-height: 44px; width: 48px; padding: 0; margin: 0; border: none; background: transparent; color: var(--w1-edge); cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 10px; }
+  .w1eye-btn svg { width: 22px; height: 22px; pointer-events: none; }
+  .w1eye-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .w1eye-btn[aria-pressed="true"] { color: var(--text); }
+  /* w1-secret-eye:css:end */
 </style>
 </head>
 <body>
@@ -24713,5 +24721,52 @@ window.closeShippingWindow = function () {
 })();
 </script>
 <!-- w1-shipping-window:js:end -->
+<!-- w1-secret-eye:js:start -->
+<script>
+// An eye button on EVERY secret box (every password, key and token field, found automatically, now and when a screen draws a new one; a field can also opt in with data-w1-secret).
+// Hidden by default. Tap the eye to show what was typed, tap again to hide. The toggle only switches the box between "password" and "text" on this device: the value is never read,
+// logged, stored or sent because of it. The box is hidden again when its step closes (it is no longer shown), when the page is hidden, and when the box is cleared.
+// The button is named Show / Hide (aria-label) and is at least 44 px high and 48 px wide, so it is easy to tap on a phone. Text is plain English, set with textContent.
+const W1_EYE_TEXT = { show: 'Show', hide: 'Hide' };
+const W1_EYE = { seen: null };
+function w1EyeIcon(open) {
+  const ns = 'http://www.w3.org/2000/svg'; const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '2'); svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+  const add = function (tag, attrs) { const e = document.createElementNS(ns, tag); Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); }); svg.appendChild(e); };
+  add('path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }); add('circle', { cx: '12', cy: '12', r: '3' });
+  if (open) add('line', { x1: '3', y1: '3', x2: '21', y2: '21' });
+  return svg;
+}
+function w1EyeSet(input, btn, shown) {
+  input.type = shown ? 'text' : 'password';
+  btn.setAttribute('aria-pressed', shown ? 'true' : 'false'); btn.setAttribute('aria-label', shown ? W1_EYE_TEXT.hide : W1_EYE_TEXT.show); btn.title = shown ? W1_EYE_TEXT.hide : W1_EYE_TEXT.show;
+  while (btn.firstChild) btn.removeChild(btn.firstChild); btn.appendChild(w1EyeIcon(shown));
+}
+function w1EyeHideAll() { document.querySelectorAll('.w1eye-btn[aria-pressed="true"]').forEach(function (b) { const i = b.parentNode && b.parentNode.querySelector('input'); if (i) w1EyeSet(i, b, false); }); }
+function w1EyeAttach(input) {
+  if (!input || input.getAttribute('data-w1-eye') === '1' || !input.parentNode) return;
+  input.setAttribute('data-w1-eye', '1');
+  const wrap = document.createElement('span'); wrap.className = 'w1eye-wrap';
+  input.parentNode.insertBefore(wrap, input); wrap.appendChild(input);
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'w1eye-btn'; btn.setAttribute('data-w1-eye-btn', '1'); btn.setAttribute('tabindex', '0');
+  btn.addEventListener('mousedown', function (e) { e.preventDefault(); }); // the box keeps its cursor
+  btn.addEventListener('click', function () { w1EyeSet(input, btn, input.type === 'password'); try { input.focus({ preventScroll: true }); } catch (e) { /* the box stays as it is */ } });
+  wrap.appendChild(btn); w1EyeSet(input, btn, false);
+  // Hide again when the step closes: when the box stops being shown.
+  try { if (typeof IntersectionObserver === 'function') new IntersectionObserver(function (es) { es.forEach(function (en) { if (!en.isIntersecting && input.type !== 'password') w1EyeSet(input, btn, false); }); }).observe(input); } catch (e) { /* the page-hidden rule still applies */ }
+  input.addEventListener('input', function () { if (input.value === '' && input.type !== 'password') w1EyeSet(input, btn, false); });
+}
+function w1EyeScan() {
+  document.querySelectorAll('input[type="password"]:not([data-w1-eye]), input[data-w1-secret]:not([data-w1-eye])').forEach(w1EyeAttach);
+}
+(function () {
+  // The observer runs before the next paint, so a new box is wrapped before anyone can type in it (focus is never lost).
+  try { new MutationObserver(function () { w1EyeScan(); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* the scan below still runs */ }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) w1EyeHideAll(); });
+  window.addEventListener('pagehide', w1EyeHideAll);
+  w1EyeScan();
+})();
+</script>
+<!-- w1-secret-eye:js:end -->
 </body>
 </html>
