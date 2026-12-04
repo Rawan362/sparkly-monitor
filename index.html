@@ -24760,9 +24760,8 @@ function w1EyeScan() {
   document.querySelectorAll('input[type="password"]:not([data-w1-eye]), input[data-w1-secret]:not([data-w1-eye])').forEach(w1EyeAttach);
 }
 (function () {
-  let queued = false; const run = function () { queued = false; w1EyeScan(); };
-  const queue = function () { if (queued) return; queued = true; (window.requestAnimationFrame || setTimeout)(run); };
-  try { new MutationObserver(queue).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* the scan below still runs */ }
+  // The observer runs before the next paint, so a new box is wrapped before anyone can type in it (focus is never lost).
+  try { new MutationObserver(function () { w1EyeScan(); }).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* the scan below still runs */ }
   document.addEventListener('visibilitychange', function () { if (document.hidden) w1EyeHideAll(); });
   window.addEventListener('pagehide', w1EyeHideAll);
   w1EyeScan();
