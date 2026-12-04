@@ -831,3 +831,16 @@ test('the door may list missing keys as { name, label } objects: Step 3 still sh
   await p2.waitForSelector('#w1-sc-quick-1', { state: 'attached' });
   await p2.close();
 });
+
+test('Continue follows nextStep: an attempt at enter_credentials opens the keys step (never the test), even if the list did not say the addresses were confirmed', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'kk', label: 'Kept', route: 'api', state: 'needs_info', hostsConfirmed: false, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, refresh: { json: { ok: true, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] } } }), calls);
+  await load(page);
+  await tap(page, '[data-w1-sc="Continue"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.ok(await page.$('#w1-sc-key-1'));
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.equal(acts(calls, 'test').length, 0);
+  await page.close();
+});

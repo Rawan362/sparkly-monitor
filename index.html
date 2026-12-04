@@ -24040,7 +24040,9 @@ function w1ScConfirm() {
   });
 }
 function w1ScContinue(c) {
-  W1_SC.cur = c; W1_SC.missing = []; W1_SC.quick = null;
+  // The door says the next step (nextStep, in the order addresses, login, test, confirm): the login step is never skipped. Addresses are confirmed from login on.
+  if (c && ['enter_credentials', 'test', 'confirm'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed !== true) c = Object.assign({}, c, { hostsConfirmed: true });
+  W1_SC.cur = c; W1_SC.missing = c && c.nextStep === 'enter_credentials' ? w1ScNames(c.missing) : []; W1_SC.quick = null;
   // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
   if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
     w1ScShow();
