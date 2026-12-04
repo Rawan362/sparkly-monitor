@@ -816,3 +816,18 @@ test('approved carrier: when the door says use the full steps (switch off, not p
   assert.equal(await p2.$eval('#w1-sc-quick-0', (e) => e.value), '');
   await p2.close();
 });
+
+test('the door may list missing keys as { name, label } objects: Step 3 still shows and the quick login still opens', { skip }, async () => {
+  const calls = [];
+  const objs = [{ name: 'apiKey', label: 'API key' }];
+  const { page } = await openApp(FLOW({ draft: { json: { ok: true, version: 1, state: 'needs_info', nextStep: 'confirm_hosts', hostReview: HR, missing: objs, questions: [] } }, refresh: { json: { ok: true, nextStep: 'enter_credentials', missing: objs } } }), calls);
+  await load(page); await toHosts(page);
+  await tap(page, '[data-w1-sc="These addresses are right"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.getAttribute('data-name')), 'apiKey');
+  await page.close();
+  const { page: p2 } = await openApp((b) => (b.action === 'useCarrier' ? { json: { ok: true, state: 'needs_info', hostReview: HR, missing: [{ name: 'user', label: 'U' }, { name: 'pass', label: 'P' }] } } : quickFlow()(b)), []);
+  await load(p2); await tap(p2, '[data-w1-sc="Approved Co"]');
+  await p2.waitForSelector('#w1-sc-quick-1', { state: 'attached' });
+  await p2.close();
+});

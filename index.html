@@ -23872,6 +23872,8 @@ async function w1ScStep(action, extra, onOk, onFail) {
     good = r;
   } finally { W1_SC.busy = false; if (good) onOk(good); else if (failed && onFail) onFail(failed); }
 }
+// The door lists missing keys as names or as { name, label } objects: only the names are kept.
+function w1ScNames(a) { return (Array.isArray(a) ? a : []).map(function (n) { return n && typeof n === 'object' ? n.name : n; }).filter(function (n) { return typeof n === 'string' && n; }); }
 function w1ScSetConn(patch) { if (W1_SC.cur) W1_SC.cur = Object.assign({}, W1_SC.cur, patch); }
 
 function w1ScStart() {
@@ -23904,7 +23906,7 @@ function w1ScStartCarrier(c) {
 // seller is not asked to check them), then the login screen opens at once. Connect saves each field and asks the door to check the login once (action `connectApproved`).
 function w1ScQuickFields(c, u) {
   const base = Array.isArray(c.credentials) ? c.credentials : (u && u.hostReview && Array.isArray(u.hostReview.credentials) ? u.hostReview.credentials : []);
-  const miss = u && Array.isArray(u.missing) ? u.missing : null;
+  const miss = u && Array.isArray(u.missing) ? w1ScNames(u.missing) : null;
   return base.filter(function (k) { return k && typeof k.name === 'string' && k.name && (!miss || miss.indexOf(k.name) >= 0); }).map(function (k) { return { name: k.name, label: w1ScStr(k.label) || k.name }; });
 }
 function w1ScStartApproved(c) {
@@ -23944,7 +23946,7 @@ function w1ScQuickConnect() {
       vals.forEach(function (v, i) { const e = document.getElementById('w1-sc-quick-' + i); if (e) e.value = ''; });
       if (r.next === 'use_full_steps' || r.code === 'quick_connect_off') {
         const msgText = w1ScErrorText(r); W1_SC.quick = null; W1_SC.missing = []; w1ScShow(); w1ScMsg(msgText, true);
-        w1ScStep('refresh', { connectionId: id }, function (x) { W1_SC.missing = Array.isArray(x.missing) ? x.missing.filter(function (n) { return typeof n === 'string'; }) : []; w1ScShow(); w1ScMsg(msgText, true); });
+        w1ScStep('refresh', { connectionId: id }, function (x) { W1_SC.missing = Array.isArray(x.missing) ? w1ScNames(x.missing) : []; w1ScShow(); w1ScMsg(msgText, true); });
       }
     });
   };
@@ -23967,7 +23969,7 @@ function w1ScSharedNote(r) {
   return '';
 }
 function w1ScAfterDraft(r) {
-  if (r.hostReview && typeof r.hostReview === 'object') { W1_SC.hostReview = r.hostReview; W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; W1_SC.questions = []; W1_SC.hostsToConfirm = null; w1ScSetConn({ state: w1ScStr(r.state) || W1_SC.cur.state, hostsConfirmed: false }); }
+  if (r.hostReview && typeof r.hostReview === 'object') { W1_SC.hostReview = r.hostReview; W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : []; W1_SC.questions = []; W1_SC.hostsToConfirm = null; w1ScSetConn({ state: w1ScStr(r.state) || W1_SC.cur.state, hostsConfirmed: false }); }
   else if (Array.isArray(r.hostsToConfirm) && r.pendingConfig) { W1_SC.hostsToConfirm = { hosts: r.hostsToConfirm, config: r.pendingConfig }; }
   else if (r.needsMore === true) { W1_SC.questions = Array.isArray(r.questions) ? r.questions : []; }
   w1ScShow();
@@ -24000,7 +24002,7 @@ function w1ScConfirmHosts() {
     // Names of the keys still needed: ask the door (refresh); if it cannot answer, use the names the address review listed.
     const names = (hr.credentials || []).map(function (k) { return k && typeof k.name === 'string' ? k.name : ''; }).filter(Boolean);
     w1ScSetConn({ hostsConfirmed: true }); W1_SC.missing = names.slice();
-    w1ScStep('refresh', { connectionId: W1_SC.cur.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : names; W1_SC.hostReview = null; w1ScShow(); });
+    w1ScStep('refresh', { connectionId: W1_SC.cur.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : names; W1_SC.hostReview = null; w1ScShow(); });
     W1_SC.hostReview = hr; w1ScShow();
   });
 }
@@ -24008,7 +24010,7 @@ function w1ScSaveKey(name, inp) {
   const value = String(inp.value || ''); if (!value || !W1_SC.cur) return;
   w1ScStep('setCredential', { connectionId: W1_SC.cur.id, name: name, value: value }, function (r) {
     inp.value = '';
-    W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : W1_SC.missing.filter(function (n) { return n !== name; });
+    W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : W1_SC.missing.filter(function (n) { return n !== name; });
     w1ScSetConn({ state: w1ScStr(r.state) || W1_SC.cur.state });
     w1ScShow(); w1ScMsg(W1_SC_TEXT.keySaved, false);
   });
@@ -24017,7 +24019,7 @@ function w1ScTest() {
   const tr = w1ScVal('w1-sc-track').trim(); if (!tr || !W1_SC.cur) return;
   W1_SC.lastTrack = tr;
   w1ScStep('test', { connectionId: W1_SC.cur.id, trackingNumber: tr }, function (r) {
-    if (r.outcome === 'needs_credentials') { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; W1_SC.test = null; w1ScShow(); return; }
+    if (r.outcome === 'needs_credentials') { W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : []; W1_SC.test = null; w1ScShow(); return; }
     if (r.outcome === 'needs_status_answer') { W1_SC.test = { result: r.result || null, unknown: Array.isArray(r.unknownStatuses) ? r.unknownStatuses : [], confirmToken: null }; w1ScShow(); return; }
     if (r.outcome === 'shown' && typeof r.confirmToken === 'string') { W1_SC.test = { result: r.result || null, unknown: [], confirmToken: r.confirmToken }; w1ScSetConn({ state: 'awaiting_confirm' }); w1ScShow(); return; }
     w1ScMsg(W1_SC_TEXT.codes.failed, true);
@@ -24042,7 +24044,7 @@ function w1ScContinue(c) {
   // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
   if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
     w1ScShow();
-    w1ScStep('refresh', { connectionId: c.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? r.missing.filter(function (n) { return typeof n === 'string'; }) : []; w1ScShow(); });
+    w1ScStep('refresh', { connectionId: c.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : []; w1ScShow(); });
   } else w1ScShow();
 }
 // Removes one attempt that is not connected (door action `remove`). A connected one can only be stopped.
