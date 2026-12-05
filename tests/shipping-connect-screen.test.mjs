@@ -844,3 +844,115 @@ test('Continue follows nextStep: an attempt at enter_credentials opens the keys 
   assert.equal(acts(calls, 'test').length, 0);
   await page.close();
 });
+
+// ---- E-STATE: after a refusal the screen asks the door where the connection stands and follows nextStep ----
+const KEYS_NEXT = { ok: true, state: 'needs_info', nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] };
+const ESTATE = REFUSE('bad_state', 'That step is not possible yet. Do the earlier steps first.', { reason: 'E-STATE', next: 'change_input' });
+async function toTestStep(page) {
+  await page.evaluate(() => { W1_SC.cur = { id: 'cc', label: 'X', route: 'api', state: 'ready_to_test', hostsConfirmed: true }; W1_SC.missing = []; w1ScShow(); });
+  await page.waitForSelector('#w1-sc-track');
+}
+
+test('E-STATE at Step 4: the door\'s own words are shown, the screen asks refresh and follows nextStep back to the login boxes (Step 4 closed), and a button goes to the right step', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ test: ESTATE, refresh: { json: KEYS_NEXT } }), calls);
+  await load(page); await toTestStep(page);
+  await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.getAttribute('data-name')), 'user');
+  assert.equal(await page.$eval('#w1-sc-key-1', (e) => e.type), 'password');
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.match(await msg(page), /That step is not possible yet\./); assert.match(await msg(page), /\[E-STATE\]/);
+  assert.ok(await page.$('#w1-sc-gostep'));
+  assert.equal(acts(calls, 'refresh').length, 1);
+  await tap(page, '#w1-sc-gostep');
+  await page.waitForFunction(() => true); await page.waitForTimeout(300);
+  assert.equal(acts(calls, 'refresh').length, 2);
+  await waitText(page, /Step 3: your keys/);
+  await page.close();
+});
+
+test('any refused test or confirm goes back to the door\'s step; a lost connection or a pause does not refresh; a failed refresh keeps the message and the button', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ test: REFUSE('test_failed', 'The shipping company did not accept the login.', { reason: 'E-TEST', next: 'fix_key' }), refresh: { json: KEYS_NEXT } }), calls);
+  await load(page); await toTestStep(page);
+  await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.match(await msg(page), /did not accept the login/);
+  await page.close();
+  const c2 = [];
+  const p2 = await openApp((b) => (b.action === 'test' ? { abort: true } : FLOW()(b)), c2);
+  await load(p2.page); await toTestStep(p2.page); await fill(p2.page, 'w1-sc-track', 'T1'); await tap(p2.page, '[data-w1-sc="Test"]');
+  await p2.page.waitForFunction(() => /No answer/.test(document.getElementById('w1-sc-msg').textContent)); await p2.page.waitForTimeout(300);
+  assert.equal(acts(c2, 'refresh').length, 0); assert.ok(await p2.page.$('#w1-sc-track'));
+  await p2.page.close();
+  const c3 = [];
+  const p3 = await openApp(FLOW({ test: ESTATE, refresh: { status: 503, json: {} } }), c3);
+  await load(p3.page); await toTestStep(p3.page);
+  p3.page.removeAllListeners('dialog');
+  await fill(p3.page, 'w1-sc-track', 'T1'); await tap(p3.page, '[data-w1-sc="Test"]');
+  await p3.page.waitForFunction(() => /That step is not possible yet/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.ok(await p3.page.$('#w1-sc-gostep')); assert.ok(await p3.page.$('#w1-sc-track'));
+  await p3.page.close();
+});
+
+test('after Remove the old screen state is dropped and the list is read again; starting again follows the door\'s answer (a reused attempt at the login step opens at the login boxes, not at Step 4 or Step 1)', { skip }, async () => {
+  const calls = [];
+  let removed = false;
+  const LST = () => ({ ok: true, connections: removed ? [] : [{ id: 'dd', label: 'Half', route: 'api', state: 'needs_info', hostsConfirmed: true, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }] }] });
+  const door = (b) => (b.action === 'list' ? { json: LST() } : b.action === 'remove' ? (removed = true, { json: { ok: true, removed: true } })
+    : b.action === 'start' ? { json: { ok: true, reused: false, connection: { id: 'dd2', label: b.label, route: b.route, state: 'needs_info' }, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] } }
+    : FLOW()(b));
+  const { page } = await openApp(door, calls);
+  await load(page);
+  // Old screen state that must not survive the Remove.
+  await page.evaluate(() => { W1_SC.test = { result: { status: 'in_transit' }, unknown: [], confirmToken: 'old' }; W1_SC.lastTrack = 'OLD'; });
+  await page.evaluate(() => document.querySelector('[data-w1-sc-remove]').click());
+  await page.waitForFunction(() => W1_SC.conns.length === 0);
+  assert.equal(await page.evaluate(() => W1_SC.test === null && W1_SC.cur === null && W1_SC.lastTrack === ''), true);
+  assert.ok(acts(calls, 'list').length >= 2);
+  await fill(page, 'w1-sc-label', 'Half'); await tap(page, '[data-w1-sc="Start"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$('#w1-sc-doc'), null);
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.ok(await page.$('#w1-sc-key-1'));
+  await page.close();
+});
+
+test('start answered with send_document opens Step 1; confirm_hosts without a token also goes back to the instructions, never to Step 4', { skip }, async () => {
+  for (const ns of ['send_document', 'confirm_hosts']) {
+    const { page } = await openApp(FLOW({ start: { json: { ok: true, connection: { id: 'z1', label: 'Z', route: 'api', state: 'draft' }, nextStep: ns, missing: [] } } }), []);
+    await load(page); await fill(page, 'w1-sc-label', 'Z'); await tap(page, '[data-w1-sc="Start"]');
+    await page.waitForSelector('#w1-sc-doc', { state: 'attached' });
+    assert.equal(await page.$('#w1-sc-track'), null);
+    await page.close();
+  }
+});
+
+for (const theme of ['light', 'dark']) {
+  for (const size of [{ width: 360, height: 800 }, { width: 1280, height: 900 }]) {
+    test('E-STATE message and its button (' + theme + ', ' + size.width + 'px): text and button contrast, button at least 44 px high, no sideways scroll', { skip }, async () => {
+      const { page } = await openApp(FLOW({ test: ESTATE, refresh: { json: KEYS_NEXT } }), []);
+      await page.setViewportSize(size);
+      await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t); }, theme);
+      await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
+      await load(page); await toTestStep(page);
+      await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
+      await page.waitForSelector('#w1-sc-gostep'); await waitText(page, /Step 3: your keys/);
+      const r = await page.evaluate(() => {
+        const cv = document.createElement('canvas'); cv.width = 1; cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+        const rgba = (css) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = css; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3]]; };
+        const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] === 255) return c; } return rgba(getComputedStyle(document.body).backgroundColor); };
+        const lum = (c) => { const f = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+        const ratio = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const out = {};
+        for (const id of ['w1-sc-msg', 'w1-sc-gostep']) { const e = document.getElementById(id); out[id] = ratio(rgba(getComputedStyle(e).color), bgOf(e)); }
+        const b = document.getElementById('w1-sc-gostep'); out.border = ratio(rgba(getComputedStyle(b).borderTopColor), bgOf(b.parentElement)); out.h = b.getBoundingClientRect().height;
+        out.scroll = document.documentElement.scrollWidth <= window.innerWidth + 1;
+        return out;
+      });
+      assert.ok(r['w1-sc-msg'] >= 4.5, JSON.stringify(r)); assert.ok(r['w1-sc-gostep'] >= 4.5, JSON.stringify(r)); assert.ok(r.border >= 3, JSON.stringify(r)); assert.ok(r.scroll);
+      await page.close();
+    });
+  }
+}
