@@ -23433,6 +23433,7 @@ const W1_SC_TEXT = {
   readyTitle: 'Or paste a ready-made setup', readyHelp: 'If you already have the setup text for this shipping company, paste it here.', readyBox: 'Setup text', readyUse: 'Use this setup', readyBad: 'That is not valid setup text. Nothing was sent.', readyBig: 'That setup text is too long. Nothing was sent.', problems: 'Problems found:',
   questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
   hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
+  goStep: 'Go to the right step', stateNote: 'This step is not possible yet. We checked where this connection really stands and moved you there.', stateAddr: 'The addresses of this setup still need to be checked. Please start again from the instructions.',
   removeBtn: 'Remove', removeAsk: 'This removes this attempt. Anything saved for it, including its keys, is deleted. Remove it?', removed: 'Removed.', testBlocked: 'This step opens after your keys are saved. Save the keys above first.', sentOnlyTo: 'Sent only to ', quickTitle: 'Your login', quickHelp: 'Type your login for this shipping company. It is saved encrypted and is never shown again. We check it once.', quickFill: 'Please fill in every field above.', quickConnect: 'Connect', quickSavedNote: 'Reusing your unfinished attempt for this shipping company.', testConn: 'Test connection', testConnHelp: 'Optional: check once more with a real tracking number.',
   keysTitle: 'Step 3: your keys', keyHelp: 'Type each key here. It is saved encrypted and is never shown again.', saveKey: 'Save key', keySaved: 'Saved.',
   testTitle: 'Step 4: test with one real tracking number', testBtn: 'Test', tracking: 'Tracking number', testShown: 'The shipping company answered:', status: 'Status', carrierSaid: 'The carrier said', where: 'Last place', expected: 'Expected', cod: 'Cash on delivery',
@@ -23498,7 +23499,7 @@ function w1ScBtn(text, fn) {
   const b = w1ScEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
   b.type = 'button'; b.setAttribute('data-w1-sc', text); b.addEventListener('click', fn); return b;
 }
-function w1ScMsg(text, isError) { const m = document.getElementById('w1-sc-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--w1-subtle)'; }
+function w1ScMsg(text, isError) { const m = document.getElementById('w1-sc-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--w1-danger-text)' : 'var(--w1-subtle)'; }
 function w1ScCard() {
   let card = document.getElementById('w1-sc-card');
   if (card) return card;
@@ -23878,10 +23879,46 @@ async function w1ScStep(action, extra, onOk, onFail) {
     const r = await w1ScCall(action, extra);
     if (r.nologin) { w1ScMsg(W1_SC_TEXT.codes.not_logged_in, true); return; }
     if (r.off) { W1_SC.off = true; w1ScHide(); return; }
-    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; w1ScMsg(w1ScErrorText(r), true); failed = r; return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; w1ScMsg(w1ScErrorText(r), true); failed = r; try { w1ScAfterRefusal(action, r); } catch (e) { /* the screen stays as it is */ } return; }
     w1ScMsg('', false);
     good = r;
   } finally { W1_SC.busy = false; if (good) onOk(good); else if (failed && onFail) onFail(failed); }
+}
+// The door says where a connection stands (nextStep) and which login fields are missing: the screen follows it and never stays on a step the door does not want.
+// send_document and confirm_hosts: the setup steps from the start; enter_credentials: the key boxes (the tracking step stays closed); test and confirm: the tracking step; connected: the connected view; stopped: the list.
+function w1ScApplyNext(ns, missing) {
+  const cur = W1_SC.cur; if (!cur || typeof ns !== 'string') return false;
+  W1_SC.test = null;
+  if (ns === 'send_document' || ns === 'confirm_hosts') { w1ScSetConn({ hostsConfirmed: false }); W1_SC.hostReview = null; W1_SC.hostsToConfirm = null; W1_SC.missing = []; W1_SC.quick = null; return true; }
+  if (ns === 'enter_credentials') { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; const m = w1ScNames(missing); if (m.length) W1_SC.missing = m; if (W1_SC.quick && W1_SC.missing.length) W1_SC.quick.fields = W1_SC.quick.fields.filter(function (f) { return W1_SC.missing.indexOf(f.name) >= 0; }); else W1_SC.quick = null; return true; }
+  if (ns === 'test' || ns === 'confirm') { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.quick = null; return true; }
+  if (ns === 'connected') { w1ScSetConn({ state: 'connected', hostsConfirmed: true }); W1_SC.quick = null; return true; }
+  if (ns === 'stopped') { w1ScForget(); w1ScLoad(); return true; }
+  return false;
+}
+// After a refusal of a step (or E-STATE): ask the door where the connection stands, follow its nextStep, and keep the door's own words on screen with a button to the right step.
+async function w1ScSync(note, isState) {
+  const cur = W1_SC.cur; if (!cur || !cur.id) return;
+  const r = await w1ScCall('refresh', { connectionId: cur.id });
+  if (!W1_SC.cur || W1_SC.cur.id !== cur.id) return;
+  let followed = false;
+  if (r && r.ok === true) { if (typeof r.state === 'string') w1ScSetConn({ state: r.state }); followed = w1ScApplyNext(r.nextStep, r.missing); if (!followed && Array.isArray(r.missing)) { W1_SC.missing = w1ScNames(r.missing); followed = true; } }
+  if (W1_SC.cur) w1ScShow();
+  if (note) w1ScMsg(note, true);
+  if (isState) w1ScGoButton();
+  if (!followed && !isState) w1ScGoButton();
+}
+function w1ScGoButton() {
+  const m = document.getElementById('w1-sc-msg'); if (!m || !m.parentNode || document.getElementById('w1-sc-gostep')) return;
+  const b = w1ScBtn(W1_SC_TEXT.goStep, function () { const t = (document.getElementById('w1-sc-msg') || {}).textContent || ''; w1ScSync(t, true); }); b.id = 'w1-sc-gostep';
+  m.parentNode.insertBefore(b, m.nextSibling);
+}
+const W1_SC_STEP_ACTIONS = ['saveDraft', 'useCarrier', 'confirmHosts', 'setCredential', 'test', 'answerStatus', 'confirm', 'connectApproved'];
+function w1ScAfterRefusal(action, r) {
+  if (!W1_SC.cur || !r || r.ok === true || W1_SC_STEP_ACTIONS.indexOf(action) < 0) return;
+  const code = r.code || '';
+  if (['tooMany', 'network', 'nologin', 'relogin', 'not_logged_in', 'secret_in_chat', 'help_off'].indexOf(code) >= 0) return;
+  w1ScSync(w1ScErrorText(r), code === 'bad_state' || r.reason === 'E-STATE');
 }
 // The door lists missing keys as names or as { name, label } objects: only the names are kept.
 function w1ScNames(a) { return (Array.isArray(a) ? a : []).map(function (n) { return n && typeof n === 'object' ? n.name : n; }).filter(function (n) { return typeof n === 'string' && n; }); }
@@ -23897,6 +23934,9 @@ function w1ScStart() {
 function w1ScAfterStart(r, label, route) {
   const c = r.connection && typeof r.connection === 'object' ? r.connection : null; if (!c || !c.id) { w1ScMsg(W1_SC_TEXT.codes.failed, true); return; }
   W1_SC.cur = { id: c.id, label: w1ScStr(c.label) || label, route: c.route || route, state: c.state || 'draft', hostsConfirmed: false };
+  W1_SC.missing = []; W1_SC.test = null; W1_SC.hostReview = null; W1_SC.quick = null;
+  // The door's answer decides the step (a reused attempt can already be past the addresses).
+  if (typeof r.nextStep === 'string') w1ScApplyNext(r.nextStep, r.missing);
   w1ScShow();
 }
 // A shipping company from the catalog of the seller's country (the catalog id is sent so the door can use what it knows about that company).
@@ -24053,18 +24093,20 @@ function w1ScConfirm() {
 function w1ScContinue(c) {
   // The door says the next step (nextStep, in the order addresses, login, test, confirm): the login step is never skipped. Addresses are confirmed from login on.
   if (c && ['enter_credentials', 'test', 'confirm'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed !== true) c = Object.assign({}, c, { hostsConfirmed: true });
+  if (c && ['send_document', 'confirm_hosts'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed === true) c = Object.assign({}, c, { hostsConfirmed: false });
+  W1_SC.test = null; W1_SC.hostReview = null;
   W1_SC.cur = c; W1_SC.missing = c && c.nextStep === 'enter_credentials' ? w1ScNames(c.missing) : []; W1_SC.quick = null;
   // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
   if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
     w1ScShow();
-    w1ScStep('refresh', { connectionId: c.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : []; w1ScShow(); });
+    w1ScStep('refresh', { connectionId: c.id }, function (r) { W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : []; if (typeof r.nextStep === 'string') w1ScApplyNext(r.nextStep, r.missing); w1ScShow(); });
   } else w1ScShow();
 }
 // Removes one attempt that is not connected (door action `remove`). A connected one can only be stopped.
 function w1ScRemove(c) {
   if (!c || !c.id || c.state === 'connected') return;
   if (!window.confirm(W1_SC_TEXT.removeAsk)) return;
-  w1ScStep('remove', { connectionId: c.id }, function () { w1ScLoad(); });
+  w1ScStep('remove', { connectionId: c.id }, function () { w1ScForget(); try { w1ShHelpClear(); } catch (e) { /* no help chat */ } w1ScLoad(); });
 }
 // The same name (ignoring capitals, spaces and dashes) as an attempt that is not finished: that one is reused, never a second one.
 function w1ScNameKey(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9\u0080-\uffff]+/g, ''); }
