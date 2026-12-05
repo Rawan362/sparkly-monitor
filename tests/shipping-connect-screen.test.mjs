@@ -956,3 +956,138 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
+
+// ---- Check login (door action checkLogin, nextStep check_login): checked once after the last login field is saved ----
+const NOKEYS = { ok: true, state: 'needs_info', nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] };
+const OKLOGIN = { ok: true, loginAccepted: true, loginChecked: true, state: 'ready_to_test', version: 3, nextStep: 'test', missing: [], loginTries: { left: 4, perHour: 5 } };
+const BADLOGIN = REFUSE('login_rejected', 'The carrier says the password is wrong.', { reason: 'E-LOGIN-REJECTED', next: 'change_input', retryable: true, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }], loginTries: { left: 2, perHour: 5, lockoutWarning: 'One more wrong try locks this login for a while.' } });
+async function toKeysStep(page) {
+  await page.evaluate(() => { W1_SC.cur = { id: 'cc', label: 'X', route: 'api', state: 'needs_info', hostsConfirmed: true }; W1_SC.missing = ['user']; w1ScShow(); });
+  await page.waitForSelector('#w1-sc-key-0');
+}
+const saveFirstKey = async (page, v) => { await fill(page, 'w1-sc-key-0', v || 'abc'); await page.evaluate(() => document.querySelector('[data-w1-sc="Save key"]').click()); };
+
+test('saving the last login field shows "Checking your login...", calls checkLogin once with no secret, then "Login accepted" with Continue; Step 4 stays closed until Continue', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ setCredential: { json: { ok: true, state: 'needs_info', nextStep: 'check_login', missing: [] } }, checkLogin: { json: OKLOGIN } }), calls);
+  await load(page);
+  await page.evaluate(() => { window.__sawChecking = false; new MutationObserver(() => { if (document.getElementById('w1-sc-checking')) window.__sawChecking = true; }).observe(document.body, { childList: true, subtree: true }); });
+  await toKeysStep(page); await saveFirstKey(page, 'secret-value-1');
+  await page.waitForSelector('#w1-sc-loginok');
+  assert.equal(await page.evaluate(() => window.__sawChecking), true);
+  assert.equal(await text(page).then((t) => /Login accepted/.test(t)), true);
+  assert.equal(acts(calls, 'checkLogin').length, 1);
+  assert.deepEqual(Object.keys(acts(calls, 'checkLogin')[0]).sort(), ['action', 'connectionId', 'token']);
+  assert.equal(acts(calls, 'test').length, 0);
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.match(await text(page), /Login tries left this hour: 4 of 5/);
+  await tap(page, '#w1-sc-logincont');
+  await page.waitForFunction(() => document.getElementById('w1-sc-track') && !document.getElementById('w1-sc-track').disabled);
+  assert.equal(await page.$('#w1-sc-loginok'), null);
+  assert.equal(JSON.stringify(calls).includes('secret-value-1') && acts(calls, 'checkLogin').some((c) => JSON.stringify(c).includes('secret-value-1')), false);
+  await page.close();
+});
+
+test('a rejected login shows the carrier\'s own reason, the tries left and the lockout warning, goes back to the login boxes, and keeps the tracking step closed (no second call)', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ setCredential: { json: { ok: true, state: 'needs_info', nextStep: 'check_login', missing: [] } }, checkLogin: BADLOGIN }), calls);
+  await load(page); await toKeysStep(page); await saveFirstKey(page);
+  await page.waitForSelector('#w1-sc-lockwarn');
+  assert.match(await msg(page), /password is wrong/); assert.match(await msg(page), /\[E-LOGIN-REJECTED\]/);
+  assert.match(await text(page), /Login tries left this hour: 2 of 5/);
+  assert.match(await page.$eval('#w1-sc-lockwarn', (e) => e.textContent), /locks this login/);
+  assert.ok(await page.$('#w1-sc-key-1'));
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  await page.waitForTimeout(300);
+  assert.equal(acts(calls, 'checkLogin').length, 1); assert.equal(acts(calls, 'refresh').length, 0);
+  await page.close();
+});
+
+test('too many login tries: the wait is shown, the check is never repeated by itself, and a button checks again; an unreachable carrier does the same', { skip }, async () => {
+  const calls = [];
+  const LIMIT = REFUSE('too_many_login_tries', 'Too many login tries.', { reason: 'E-LOGIN-LIMIT', next: 'wait', loginTries: { left: 0, perHour: 5, retryAfterMinutes: 17 } });
+  const { page } = await openApp(FLOW({ setCredential: { json: { ok: true, state: 'needs_info', nextStep: 'check_login', missing: [] } }, checkLogin: LIMIT }), calls);
+  await load(page); await toKeysStep(page); await saveFirstKey(page);
+  await page.waitForSelector('#w1-sc-checklogin');
+  assert.match(await msg(page), /Try again in about 17 minutes/);
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  await page.waitForTimeout(300);
+  assert.equal(acts(calls, 'checkLogin').length, 1);
+  await tap(page, '#w1-sc-checklogin');
+  await page.waitForFunction(() => true); await page.waitForTimeout(400);
+  assert.equal(acts(calls, 'checkLogin').length, 2);
+  await page.close();
+  const c2 = [];
+  const p2 = await openApp(FLOW({ setCredential: { json: { ok: true, state: 'needs_info', nextStep: 'check_login', missing: [] } }, checkLogin: REFUSE('login_unreachable', 'The carrier did not answer.', { reason: 'E-LOGIN-UNREACHABLE', next: 'retry', retryable: true }) }), c2);
+  await load(p2.page); await toKeysStep(p2.page); await saveFirstKey(p2.page);
+  await p2.page.waitForSelector('#w1-sc-checklogin');
+  assert.match(await msg(p2.page), /did not answer/);
+  await p2.page.close();
+});
+
+test('a plain-key carrier (loginAccepted false) goes straight to the tracking step; with the switch off the old order stays and checkLogin is never called', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ setCredential: { json: { ok: true, state: 'needs_info', nextStep: 'check_login', missing: [] } }, checkLogin: { json: { ok: true, loginAccepted: false, loginChecked: false, state: 'ready_to_test', nextStep: 'test', missing: [] } } }), calls);
+  await load(page); await toKeysStep(page); await saveFirstKey(page);
+  await page.waitForFunction(() => document.getElementById('w1-sc-track') && !document.getElementById('w1-sc-track').disabled);
+  assert.equal(await page.$('#w1-sc-loginok'), null);
+  await page.close();
+  const c2 = [];
+  const p2 = await openApp(FLOW({ setCredential: { json: { ok: true, state: 'ready_to_test', nextStep: 'test', missing: [] } } }), c2);
+  await load(p2.page); await toKeysStep(p2.page); await saveFirstKey(p2.page);
+  await p2.page.waitForFunction(() => document.getElementById('w1-sc-track') && !document.getElementById('w1-sc-track').disabled);
+  assert.equal(acts(c2, 'checkLogin').length, 0);
+  await p2.page.close();
+});
+
+test('a connection the door lists with nextStep check_login opens with a Check my login button and makes NO call by itself', { skip }, async () => {
+  const calls = [];
+  const door = (b) => (b.action === 'list' ? { json: { ok: true, connections: [{ id: 'ee', label: 'Half', route: 'api', state: 'needs_info', hostsConfirmed: true, nextStep: 'check_login', missing: [] }] } }
+    : b.action === 'refresh' ? { json: { ok: true, state: 'needs_info', nextStep: 'check_login', missing: [] } } : b.action === 'checkLogin' ? { json: OKLOGIN } : FLOW()(b));
+  const { page } = await openApp(door, calls);
+  await load(page);
+  await page.evaluate(() => document.querySelector('[data-w1-sc="Continue"]').click());
+  await page.waitForSelector('#w1-sc-checklogin');
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  await page.waitForTimeout(300);
+  assert.equal(acts(calls, 'checkLogin').length, 0);
+  await tap(page, '#w1-sc-checklogin');
+  await page.waitForSelector('#w1-sc-loginok');
+  assert.equal(acts(calls, 'checkLogin').length, 1);
+  await page.close();
+});
+
+for (const theme of ['light', 'dark']) {
+  for (const size of [{ width: 360, height: 800 }, { width: 1280, height: 900 }]) {
+    test('login check screens (' + theme + ', ' + size.width + 'px): message, tries, lockout warning and buttons keep contrast, buttons at least 44 px, no sideways scroll', { skip }, async () => {
+      const { page } = await openApp(FLOW({ setCredential: { json: { ok: true, state: 'needs_info', nextStep: 'check_login', missing: [] } }, checkLogin: BADLOGIN }), []);
+      await page.setViewportSize(size);
+      await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t); }, theme);
+      await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
+      await load(page); await toKeysStep(page); await saveFirstKey(page);
+      await waitText(page, /Step 3: your keys/); await page.waitForSelector('#w1-sc-lockwarn');
+      const measure = (ids, btn) => page.evaluate(([list, b]) => {
+        const cv = document.createElement('canvas'); cv.width = 1; cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+        const rgba = (css) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = css; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3]]; };
+        const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] === 255) return c; } return rgba(getComputedStyle(document.body).backgroundColor); };
+        const lum = (c) => { const f = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+        const ratio = (a, c) => { const x = lum(a); const y = lum(c); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const out = {};
+        for (const id of list) { const e = document.getElementById(id); out[id] = ratio(rgba(getComputedStyle(e).color), bgOf(e)); }
+        if (b) { const e = document.getElementById(b); out.border = ratio(rgba(getComputedStyle(e).borderTopColor), bgOf(e.parentElement)); out.h = e.getBoundingClientRect().height; }
+        out.scroll = document.documentElement.scrollWidth <= window.innerWidth + 1;
+        return out;
+      }, [ids, btn]);
+      const a = await measure(['w1-sc-msg', 'w1-sc-tries', 'w1-sc-lockwarn']);
+      for (const k of ['w1-sc-msg', 'w1-sc-tries', 'w1-sc-lockwarn']) assert.ok(a[k] >= 4.5, k + ' ' + JSON.stringify(a));
+      assert.ok(a.scroll);
+      await page.evaluate(() => { W1_SC.missing = []; W1_SC.login = { phase: 'needed' }; w1ScShow(); });
+      const b = await measure(['w1-sc-tries'], 'w1-sc-checklogin');
+      assert.ok(b.border >= 3 && b.h >= 44 && b.scroll, JSON.stringify(b));
+      await page.evaluate(() => { W1_SC.login = { phase: 'accepted' }; w1ScShow(); });
+      const c = await measure(['w1-sc-loginok'], 'w1-sc-logincont');
+      assert.ok(c['w1-sc-loginok'] >= 4.5 && c.border >= 3 && c.h >= 44 && c.scroll, JSON.stringify(c));
+      await page.close();
+    });
+  }
+}

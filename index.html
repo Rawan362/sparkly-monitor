@@ -23433,7 +23433,7 @@ const W1_SC_TEXT = {
   readyTitle: 'Or paste a ready-made setup', readyHelp: 'If you already have the setup text for this shipping company, paste it here.', readyBox: 'Setup text', readyUse: 'Use this setup', readyBad: 'That is not valid setup text. Nothing was sent.', readyBig: 'That setup text is too long. Nothing was sent.', problems: 'Problems found:',
   questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
   hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
-  goStep: 'Go to the right step', stateNote: 'This step is not possible yet. We checked where this connection really stands and moved you there.', stateAddr: 'The addresses of this setup still need to be checked. Please start again from the instructions.',
+  goStep: 'Go to the right step', loginChecking: 'Checking your login...', loginOk: 'Login accepted', loginContinue: 'Continue to the tracking step', loginNeeded: 'Your login is saved but not checked yet. We check it once, with one login call and no parcel.', loginCheckBtn: 'Check my login', loginBlocked: 'This step opens after your login is accepted.', triesLeft: 'Login tries left this hour: ', triesOf: ' of ', retryIn: 'Try again in about ', retryMin: ' minutes.', stateNote: 'This step is not possible yet. We checked where this connection really stands and moved you there.', stateAddr: 'The addresses of this setup still need to be checked. Please start again from the instructions.',
   removeBtn: 'Remove', removeAsk: 'This removes this attempt. Anything saved for it, including its keys, is deleted. Remove it?', removed: 'Removed.', testBlocked: 'This step opens after your keys are saved. Save the keys above first.', sentOnlyTo: 'Sent only to ', quickTitle: 'Your login', quickHelp: 'Type your login for this shipping company. It is saved encrypted and is never shown again. We check it once.', quickFill: 'Please fill in every field above.', quickConnect: 'Connect', quickSavedNote: 'Reusing your unfinished attempt for this shipping company.', testConn: 'Test connection', testConnHelp: 'Optional: check once more with a real tracking number.',
   keysTitle: 'Step 3: your keys', keyHelp: 'Type each key here. It is saved encrypted and is never shown again.', saveKey: 'Save key', keySaved: 'Saved.',
   testTitle: 'Step 4: test with one real tracking number', testBtn: 'Test', tracking: 'Tracking number', testShown: 'The shipping company answered:', status: 'Status', carrierSaid: 'The carrier said', where: 'Last place', expected: 'Expected', cod: 'Cash on delivery',
@@ -23441,7 +23441,7 @@ const W1_SC_TEXT = {
   confirmTitle: 'Step 5: connect', confirmHelp: 'If the answer above is right, connect this shipping company.', connect: 'Yes, connect', connected: 'Connected. The shipping company is connected.',
   parcelsTitle: 'Add parcels', parcelsHelp: 'One tracking number per line (up to 20).', parcelsOrder: 'Order id (only with one number, optional)', addParcels: 'Add parcels', results: { added: 'Added', updated: 'Updated', unchanged: 'Unchanged', not_found: 'Not found at the shipping company', failed: 'Failed', not_tried: 'Not tried' },
   chatFile: 'Or choose a file with the instructions', fileTooBig: 'That file is too big. Paste the text or a link instead.', chatSource: 'We read the instructions from this site: ', sharedFiled: 'Saved for your country, without any login or key, so the next seller there can use it after it is approved.', sharedKnown: 'We already know this shipping company. Nothing new was saved.', sharedNote: 'This is the address of the shipping company you picked:', countryMissing: 'Set your country first (in Settings), then come back here.', pickedNote: 'You only type your own login in the next step.',
-  nextHint: { retry: 'You can try again.', paste_text: 'Paste the text of the instructions instead.', fix_key: 'The key for the reading service needs to be fixed in the Engine settings.', wait: 'Wait a moment, then try again.', change_input: 'Change what you sent and try again.', sign_in: 'Sign out and sign in again.', contact_support: 'Tell us in the chat and we will look at it.', use_full_steps: 'Please use the full steps below.', enter_credentials: 'Type your login in the boxes.' },
+  nextHint: { retry: 'You can try again.', paste_text: 'Paste the text of the instructions instead.', fix_key: 'The key for the reading service needs to be fixed in the Engine settings.', wait: 'Wait a moment, then try again.', change_input: 'Change what you sent and try again.', sign_in: 'Sign out and sign in again.', contact_support: 'Tell us in the chat and we will look at it.', use_full_steps: 'Please use the full steps below.', enter_credentials: 'Type your login in the boxes.', check_login: 'Check your login again.' },
   fieldLabel: 'Part not accepted: ', unknownAnswer: 'The service sent an answer this app does not understand. Your text is kept. Try sending it again, or paste a ready-made setup below.', unsupportedTitle: 'This shipping company needs something this chat cannot set up yet.', unsupportedHelp: 'You can send us the list of parcels another way, or tell us and we will look at it. Nothing was saved.',
   answerTooLong: 'Answers can be up to 800 characters. Send the instructions as the first message instead, or shorten this answer.', docTooLong: 'That text is too long to send. Paste only the part about tracking parcels.',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Look at the connection before you try again.',
@@ -23455,10 +23455,11 @@ const W1_SC_TEXT = {
     not_supported: 'That is not supported yet. Choose another way to connect.', needs_text_extraction: 'Paste the text of the instructions. Files that are not text cannot be read here.', empty: 'There is nothing to read. Paste the text first.',
     bad_link: 'That link cannot be used. Use a link that starts with https.', fetch_failed: 'The link could not be opened. Check the link, or paste the text of the instructions instead.', guard: 'That address was not allowed, so nothing was sent. Use the address from the shipping company instructions.', save_failed: 'Nothing could be saved. Try again in a moment.',
     not_declared: 'That key is not needed by this setup. Leave it out.', not_connected: 'This shipping company is not connected. Connect it first.', not_available_here: 'That is not available in your country yet.',
+    login_rejected: 'The shipping company did not accept this login. Type it again.', login_unreachable: 'We could not reach the shipping company to check your login. Nothing was changed. Try again in a moment.', too_many_login_tries: 'Too many login tries for now. Wait before you try again.', needs_credentials: 'Type your login in the boxes first.', login_check_off: 'Checking the login is not switched on yet. Go on with the next step.',
     unconfirmed: 'No answer in time. Look at the connection before you try again.', secret_in_chat: 'That looks like a key or a password, so it was not kept. Please do not type keys here. You will be asked for them in their own box, later.', failed: 'We could not finish that and nothing was changed. Press Refresh and try again. If it happens again, tell us in the chat.'
   }
 };
-const W1_SC = { loadNote: '', viaCatalog: false, countryMissing: false, off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false, quick: null };
+const W1_SC = { loadNote: '', viaCatalog: false, countryMissing: false, off: false, busy: false, shown: false, conns: [], cur: null, view: null, pausedUntil: 0, pending: null, hostReview: null, missing: [], questions: [], test: null, hostsToConfirm: null, lastTrack: '', chat: null, country: '', carriers: [], showForm: false, quick: null, login: null, tries: null };
 
 // The door's own plain words (a refusal's `message`): text only, no control characters, cut to a safe length.
 function w1ScSafeText(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
@@ -23474,7 +23475,7 @@ async function w1ScCall(action, extra) {
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1ScSafeText(j.message, 600), reason: /^[A-Za-z0-9_-]{1,40}$/.test(String(j.reason || '')) ? String(j.reason) : '', next: ['retry', 'paste_text', 'fix_key', 'wait', 'change_input', 'sign_in', 'contact_support', 'use_full_steps', 'enter_credentials'].indexOf(j.next) >= 0 ? j.next : '', retryable: j.retryable === true, field: /^[A-Za-z]{1,30}$/.test(String(j.field || '')) ? String(j.field) : '', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [] };
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1ScSafeText(j.message, 600), reason: /^[A-Za-z0-9_-]{1,40}$/.test(String(j.reason || '')) ? String(j.reason) : '', next: ['retry', 'paste_text', 'fix_key', 'wait', 'change_input', 'sign_in', 'contact_support', 'use_full_steps', 'enter_credentials'].indexOf(j.next) >= 0 ? j.next : '', retryable: j.retryable === true, field: /^[A-Za-z]{1,30}$/.test(String(j.field || '')) ? String(j.field) : '', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [], nextStep: typeof j.nextStep === 'string' ? j.nextStep : '', missing: Array.isArray(j.missing) ? j.missing : null, loginTries: j.loginTries };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -23513,7 +23514,7 @@ function w1ScCard() {
   return card;
 }
 function w1ScHide() { const c = document.getElementById('w1-sc-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SC.shown = false; w1ScForget(); }
-function w1ScForget() { W1_SC.viaCatalog = false; W1_SC.quick = null; W1_SC.chat = null; W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; }
+function w1ScForget() { W1_SC.viaCatalog = false; W1_SC.quick = null; W1_SC.chat = null; W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; W1_SC.login = null; W1_SC.tries = null; }
 function w1ScInput(parent, id, label, opts) {
   parent.appendChild(w1ScEl('div', label, 'font-size:12.5px;margin-top:8px;'));
   const n = document.createElement(opts && opts.area ? 'textarea' : 'input'); n.id = id; if (!(opts && opts.area)) n.type = (opts && opts.type) || 'text'; if (opts && opts.rows) n.rows = opts.rows;
@@ -23584,6 +23585,7 @@ function w1ScShow() {
   if (W1_SC.hostsToConfirm) { w1ScRenderPending(body); return; }
   if (c.hostsConfirmed !== true && !(c.state === 'ready_to_test' || c.state === 'awaiting_confirm')) { w1ScRenderDocument(body); return; }
   if (W1_SC.quick && c.state !== 'connected') { w1ScRenderQuick(body); return; }
+  if (W1_SC.login && !W1_SC.missing.length) { w1ScRenderLogin(body); return; }
   if (W1_SC.missing.length) { w1ScRenderKeys(body); w1ScRenderTest(body, true); return; }
   w1ScRenderTest(body, false);
 }
@@ -23805,13 +23807,14 @@ function w1ScRenderKeys(body) {
     inp.setAttribute('data-name', name); inp.setAttribute('autocomplete', 'new-password'); inp.setAttribute('data-w1-kind', w1SecretKindFor(name + ' ' + (labels[name] || '')));
     body.appendChild(w1ScBtn(W1_SC_TEXT.saveKey, function () { w1ScSaveKey(name, inp); }));
   });
+  w1ScRenderTries(body);
 }
 
-function w1ScRenderTest(body, blocked) {
+function w1ScRenderTest(body, blocked, why) {
   body.appendChild(w1ScEl('div', W1_SC_TEXT.testTitle, 'font-weight:600;font-size:13.5px;margin-top:12px;'));
   const t = W1_SC.test;
   if (blocked) {
-    body.appendChild(w1ScEl('div', W1_SC_TEXT.testBlocked, 'font-size:12.5px;color:var(--w1-subtle);')).id = 'w1-sc-test-reason';
+    body.appendChild(w1ScEl('div', why || W1_SC_TEXT.testBlocked, 'font-size:12.5px;color:var(--w1-subtle);')).id = 'w1-sc-test-reason';
     const tb = w1ScInput(body, 'w1-sc-track', W1_SC_TEXT.tracking); tb.disabled = true;
     const bb = w1ScBtn(W1_SC_TEXT.testBtn, function () {}); bb.disabled = true; bb.style.opacity = '0.55'; bb.style.cursor = 'not-allowed'; bb.setAttribute('aria-disabled', 'true'); body.appendChild(bb);
     return;
@@ -23888,7 +23891,8 @@ async function w1ScStep(action, extra, onOk, onFail) {
 // send_document and confirm_hosts: the setup steps from the start; enter_credentials: the key boxes (the tracking step stays closed); test and confirm: the tracking step; connected: the connected view; stopped: the list.
 function w1ScApplyNext(ns, missing) {
   const cur = W1_SC.cur; if (!cur || typeof ns !== 'string') return false;
-  W1_SC.test = null;
+  W1_SC.test = null; if (ns !== 'check_login') W1_SC.login = null;
+  if (ns === 'check_login') { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; W1_SC.quick = null; W1_SC.missing = w1ScNames(missing); if (!W1_SC.login || W1_SC.login.phase === 'accepted') W1_SC.login = { phase: 'needed' }; return true; }
   if (ns === 'send_document' || ns === 'confirm_hosts') { w1ScSetConn({ hostsConfirmed: false }); W1_SC.hostReview = null; W1_SC.hostsToConfirm = null; W1_SC.missing = []; W1_SC.quick = null; return true; }
   if (ns === 'enter_credentials') { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; const m = w1ScNames(missing); if (m.length) W1_SC.missing = m; if (W1_SC.quick && W1_SC.missing.length) W1_SC.quick.fields = W1_SC.quick.fields.filter(function (f) { return W1_SC.missing.indexOf(f.name) >= 0; }); else W1_SC.quick = null; return true; }
   if (ns === 'test' || ns === 'confirm') { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.quick = null; return true; }
@@ -23913,12 +23917,56 @@ function w1ScGoButton() {
   const b = w1ScBtn(W1_SC_TEXT.goStep, function () { const t = (document.getElementById('w1-sc-msg') || {}).textContent || ''; w1ScSync(t, true); }); b.id = 'w1-sc-gostep';
   m.parentNode.insertBefore(b, m.nextSibling);
 }
-const W1_SC_STEP_ACTIONS = ['saveDraft', 'useCarrier', 'confirmHosts', 'setCredential', 'test', 'answerStatus', 'confirm', 'connectApproved'];
+const W1_SC_STEP_ACTIONS = ['saveDraft', 'useCarrier', 'confirmHosts', 'setCredential', 'test', 'answerStatus', 'confirm', 'connectApproved', 'checkLogin'];
 function w1ScAfterRefusal(action, r) {
   if (!W1_SC.cur || !r || r.ok === true || W1_SC_STEP_ACTIONS.indexOf(action) < 0) return;
   const code = r.code || '';
   if (['tooMany', 'network', 'nologin', 'relogin', 'not_logged_in', 'secret_in_chat', 'help_off'].indexOf(code) >= 0) return;
-  w1ScSync(w1ScErrorText(r), code === 'bad_state' || r.reason === 'E-STATE');
+  w1ScNoteTries(r);
+  const isState = code === 'bad_state' || r.reason === 'E-STATE';
+  // The door's own answer carries nextStep and the missing fields: follow it at once (no extra call). Only an answer without it is checked with a refresh.
+  if (typeof r.nextStep === 'string' && r.nextStep && w1ScApplyNext(r.nextStep, r.missing)) {
+    if (W1_SC.cur) w1ScShow(); w1ScMsg(w1ScErrorText(r) + w1ScRetryNote(r), true); if (isState) w1ScGoButton(); return;
+  }
+  if (action === 'checkLogin' && W1_SC.cur) { W1_SC.login = { phase: 'needed' }; w1ScShow(); w1ScMsg(w1ScErrorText(r) + w1ScRetryNote(r), true); return; }
+  w1ScSync(w1ScErrorText(r), isState);
+}
+// Login tries (left, per hour, a wait, the door's lockout warning) ride on checkLogin, test and connectApproved answers: numbers and the door's own short words only.
+function w1ScNoteTries(r) {
+  const t = r && r.loginTries; if (!t || typeof t !== 'object') return;
+  const n = function (v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? Math.floor(v) : null; };
+  W1_SC.tries = { left: n(t.left), perHour: n(t.perHour), retry: n(t.retryAfterMinutes), warn: w1ScSafeText(t.lockoutWarning, 300) };
+}
+function w1ScRetryNote(r) { const t = W1_SC.tries; return r && t && t.retry ? ' ' + W1_SC_TEXT.retryIn + t.retry + W1_SC_TEXT.retryMin : ''; }
+function w1ScRenderTries(body) {
+  const t = W1_SC.tries; if (!t) return;
+  if (t.left !== null) { const d = w1ScEl('div', W1_SC_TEXT.triesLeft + t.left + (t.perHour ? W1_SC_TEXT.triesOf + t.perHour : ''), 'font-size:12.5px;color:var(--w1-subtle);margin-top:6px;'); d.id = 'w1-sc-tries'; body.appendChild(d); }
+  if (t.warn) { const d = w1ScEl('div', t.warn, 'font-size:13px;font-weight:600;color:var(--w1-danger-text);margin-top:4px;'); d.id = 'w1-sc-lockwarn'; body.appendChild(d); }
+}
+// Step 3b: the login is checked once, right after the last key is saved (action `checkLogin`). Accepted: a Continue button opens the tracking step. Refused: the door's reason and the key boxes again.
+function w1ScCheckLogin() {
+  const c = W1_SC.cur; if (!c) return;
+  W1_SC.login = { phase: 'checking' }; W1_SC.missing = []; w1ScShow();
+  w1ScStep('checkLogin', { connectionId: c.id }, function (r) {
+    w1ScNoteTries(r);
+    if (typeof r.state === 'string') w1ScSetConn({ state: r.state });
+    W1_SC.login = r.loginAccepted === true ? { phase: 'accepted' } : null;
+    if (r.loginAccepted !== true) w1ScApplyNext('test', []);
+    w1ScShow();
+  });
+}
+function w1ScRenderLogin(body) {
+  const ph = W1_SC.login && W1_SC.login.phase;
+  if (ph === 'checking') { const d = w1ScEl('div', W1_SC_TEXT.loginChecking, 'font-weight:600;font-size:13.5px;margin-top:8px;'); d.id = 'w1-sc-checking'; body.appendChild(d); }
+  else if (ph === 'accepted') {
+    const d = w1ScEl('div', W1_SC_TEXT.loginOk, 'font-weight:600;font-size:13.5px;margin-top:8px;'); d.id = 'w1-sc-loginok'; body.appendChild(d);
+    const b = w1ScBtn(W1_SC_TEXT.loginContinue, function () { W1_SC.login = null; w1ScApplyNext('test', []); w1ScShow(); }); b.id = 'w1-sc-logincont'; body.appendChild(b);
+  } else {
+    body.appendChild(w1ScEl('div', W1_SC_TEXT.loginNeeded, 'font-size:12.5px;color:var(--w1-subtle);margin-top:8px;'));
+    const b = w1ScBtn(W1_SC_TEXT.loginCheckBtn, w1ScCheckLogin); b.id = 'w1-sc-checklogin'; body.appendChild(b);
+  }
+  w1ScRenderTries(body);
+  w1ScRenderTest(body, true, W1_SC_TEXT.loginBlocked);
 }
 // The door lists missing keys as names or as { name, label } objects: only the names are kept.
 function w1ScNames(a) { return (Array.isArray(a) ? a : []).map(function (n) { return n && typeof n === 'object' ? n.name : n; }).filter(function (n) { return typeof n === 'string' && n; }); }
@@ -23934,7 +23982,7 @@ function w1ScStart() {
 function w1ScAfterStart(r, label, route) {
   const c = r.connection && typeof r.connection === 'object' ? r.connection : null; if (!c || !c.id) { w1ScMsg(W1_SC_TEXT.codes.failed, true); return; }
   W1_SC.cur = { id: c.id, label: w1ScStr(c.label) || label, route: c.route || route, state: c.state || 'draft', hostsConfirmed: false };
-  W1_SC.missing = []; W1_SC.test = null; W1_SC.hostReview = null; W1_SC.quick = null;
+  W1_SC.missing = []; W1_SC.test = null; W1_SC.hostReview = null; W1_SC.quick = null; W1_SC.login = null; W1_SC.tries = null;
   // The door's answer decides the step (a reused attempt can already be past the addresses).
   if (typeof r.nextStep === 'string') w1ScApplyNext(r.nextStep, r.missing);
   w1ScShow();
@@ -24064,6 +24112,8 @@ function w1ScSaveKey(name, inp) {
     W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : W1_SC.missing.filter(function (n) { return n !== name; });
     w1ScSetConn({ state: w1ScStr(r.state) || W1_SC.cur.state });
     w1ScShow(); w1ScMsg(W1_SC_TEXT.keySaved, false);
+    // The last login field is saved and the door wants the login checked: do it now, once.
+    if (r.nextStep === 'check_login' && !W1_SC.missing.length) w1ScCheckLogin();
   });
 }
 function w1ScTest() {
@@ -24092,10 +24142,10 @@ function w1ScConfirm() {
 }
 function w1ScContinue(c) {
   // The door says the next step (nextStep, in the order addresses, login, test, confirm): the login step is never skipped. Addresses are confirmed from login on.
-  if (c && ['enter_credentials', 'test', 'confirm'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed !== true) c = Object.assign({}, c, { hostsConfirmed: true });
+  if (c && ['enter_credentials', 'check_login', 'test', 'confirm'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed !== true) c = Object.assign({}, c, { hostsConfirmed: true });
   if (c && ['send_document', 'confirm_hosts'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed === true) c = Object.assign({}, c, { hostsConfirmed: false });
-  W1_SC.test = null; W1_SC.hostReview = null;
-  W1_SC.cur = c; W1_SC.missing = c && c.nextStep === 'enter_credentials' ? w1ScNames(c.missing) : []; W1_SC.quick = null;
+  W1_SC.test = null; W1_SC.hostReview = null; W1_SC.login = null; W1_SC.tries = null;
+  W1_SC.cur = c; W1_SC.missing = c && c.nextStep === 'enter_credentials' ? w1ScNames(c.missing) : []; if (c.nextStep === 'check_login') W1_SC.login = { phase: 'needed' }; W1_SC.quick = null;
   // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
   if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
     w1ScShow();
