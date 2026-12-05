@@ -992,7 +992,7 @@ test('a rejected login shows the carrier\'s own reason, the tries left and the l
   const calls = [];
   const { page } = await openApp(FLOW({ setCredential: { json: { ok: true, state: 'needs_info', nextStep: 'check_login', missing: [] } }, checkLogin: BADLOGIN }), calls);
   await load(page); await toKeysStep(page); await saveFirstKey(page);
-  await waitText(page, /Step 3: your keys/);
+  await page.waitForSelector('#w1-sc-lockwarn');
   assert.match(await msg(page), /password is wrong/); assert.match(await msg(page), /\[E-LOGIN-REJECTED\]/);
   assert.match(await text(page), /Login tries left this hour: 2 of 5/);
   assert.match(await page.$eval('#w1-sc-lockwarn', (e) => e.textContent), /locks this login/);
