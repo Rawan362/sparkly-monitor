@@ -4208,6 +4208,19 @@
   #bk-confirm .bk-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
   #bk-confirm-go { background: var(--accent); color: #fff; border-color: var(--accent); }
 /* w1-import-barcode:css:end */
+/* w1-message-volume-screen:css:start */
+  #mv-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  #mv-header-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #mv-header-row button { border: none; background: none; color: var(--text); cursor: pointer; display: flex; padding: 4px; }
+  #mv-title { font-size: 16px; font-weight: 700; }
+  #mv-content { flex: 1; overflow-y: auto; padding: 14px; }
+  #mv-content select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--w1-edge, var(--text-muted)); background: var(--panel); color: var(--text); font-size: 13px; }
+  .mv-day { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin: 4px 0; }
+  .mv-date { width: 84px; flex-shrink: 0; color: var(--w1-subtle, color-mix(in srgb, var(--text-muted) 60%, var(--text))); }
+  .mv-bar { flex: 1; height: 8px; background: var(--panel); border-radius: 4px; overflow: hidden; display: block; }
+  .mv-fill { display: block; height: 100%; background: var(--accent, #4a90d9); }
+  .mv-num { width: 70px; text-align: right; flex-shrink: 0; }
+/* w1-message-volume-screen:css:end */
   /* w1-theme-contrast:css:start */
   :root { --w1-subtle: color-mix(in srgb, var(--text-muted) 60%, var(--text)); --w1-edge: var(--text-muted); --w1-danger-text: color-mix(in srgb, var(--danger) 70%, var(--text)); }
   #w1-loc-overlay, #w1-sc-card { color-scheme: light; }
@@ -4797,6 +4810,16 @@
       </div>
     </div>
     <!-- w1-import-barcode:html:end -->
+    <!-- w1-message-volume-screen:html:start -->
+    <div id="mv-tab-content" style="display:none;">
+      <div id="mv-header-row">
+        <button type="button" onclick="closeMessageVolume()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <span id="mv-title">Message volume</span>
+        <span style="width:32px;"></span>
+      </div>
+      <div id="mv-content"></div>
+    </div>
+    <!-- w1-message-volume-screen:html:end -->
     <div id="debts-tab-content" style="display:none;">
       <div id="debts-list-view">
         <div id="debts-header-row">
@@ -5097,6 +5120,12 @@
         <span id="bk-menu-label">Import and barcodes</span>
       </div>
       <!-- w1-import-barcode:row:end -->
+      <!-- w1-message-volume-screen:row:start -->
+      <div class="settings-row" id="mv-menu-row" style="display:none;" onclick="openMessageVolume()">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span id="mv-menu-label">Message volume</span>
+      </div>
+      <!-- w1-message-volume-screen:row:end -->
       <div class="settings-row" onclick="openDebtsPanel()">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
         <span id="settings-label-debts-row">Customer Debts</span>
@@ -23405,6 +23434,132 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-message-volume-screen:js:start -->
+<script>
+// Message volume screen (build chat W1). Inert: W1_MV.flag is false, so the menu row stays hidden and nothing is called.
+// Door: POST /webhook/seller-message-volume { token, action: 'volume', range: { days } | { from, to }, utcOffsetMinutes }. Read only. The seller comes only from the login.
+// Counts only: messages and different customers per day, never any text, name or number. The offset and the days are those of this device's clock (the seller's own).
+// All door names are in W1_MV_DOOR, all words in W1_MV_TEXT.
+const W1_MV_URL = 'https://sparklly.site/webhook/seller-message-volume';
+const W1_MV_DOOR = { action: 'volume', rangeKey: 'range', offsetKey: 'utcOffsetMinutes', offsetMin: -720, offsetMax: 840, maxDaysShown: 100 };
+const W1_MV_RANGES = [['today', 'Today'], ['yesterday', 'Yesterday'], ['last_7d', 'Last 7 days'], ['last_30d', 'Last 30 days']];
+const W1_MV_TEXT = {
+  menu: 'Message volume', title: 'Message volume', help: 'How many messages came in each day, and from how many different customers.', period: 'Period', refresh: 'Refresh', working: 'Loading...',
+  total: 'In total', messages: 'Messages', customers: 'Different customers', perDay: 'Per day', none: 'No messages in this period.',
+  truncated1: 'This list is not complete: the numbers before ', truncated2: ' are partial.', truncatedNoDate: 'This list is not complete: the oldest numbers are partial.',
+  relogin: 'Please sign out and sign in again, then try once more.', notAvailable: 'This screen is not available yet. Please try again later.',
+  noConnection: 'Could not reach the server. Check your internet connection and try again.', failed: 'Something went wrong. Try again in a moment.', wait: 'Too many tries. Please try again in a moment.'
+};
+const W1_MV = { flag: false, busy: false, range: 'last_30d', pausedUntil: 0 };
+
+function w1MvOffsetMinutes() { const o = -new Date().getTimezoneOffset(); return isFinite(o) && o >= W1_MV_DOOR.offsetMin && o <= W1_MV_DOOR.offsetMax ? Math.round(o) : 0; }
+function w1MvLocalDay(back) {
+  const d = new Date(); d.setDate(d.getDate() - back);
+  const m = d.getMonth() + 1; const day = d.getDate();
+  return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+}
+function w1MvRangeValue(key) {
+  if (key === 'today') { const t = w1MvLocalDay(0); return { from: t, to: t }; }
+  if (key === 'yesterday') { const y = w1MvLocalDay(1); return { from: y, to: y }; }
+  if (key === 'last_7d') return { days: 7 };
+  return { days: 30 };
+}
+async function w1MvPost(key) {
+  if (Date.now() < W1_MV.pausedUntil) return { ok: false, error: 'rate_limited' };
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, error: 'relogin' };
+  const body = { token: token, action: W1_MV_DOOR.action };
+  body[W1_MV_DOOR.rangeKey] = w1MvRangeValue(key); body[W1_MV_DOOR.offsetKey] = w1MvOffsetMinutes();
+  try {
+    const r = await fetch(W1_MV_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (r.status === 429) { W1_MV.pausedUntil = Date.now() + 30000; return { ok: false, error: 'rate_limited' }; }
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, error: 'not_available' };
+    const j = await r.json();
+    return j && typeof j === 'object' ? j : { ok: false, error: 'failed' };
+  } catch (e) { return { ok: false, error: 'network' }; }
+}
+function w1MvErr(r) {
+  const code = r && (r.error || r.code);
+  if (code === 'relogin' || code === 'not_logged_in' || code === 'no_seller' || code === 'lookup_failed') return W1_MV_TEXT.relogin;
+  if (code === 'not_available') return W1_MV_TEXT.notAvailable;
+  if (code === 'network') return W1_MV_TEXT.noConnection;
+  if (code === 'rate_limited') return W1_MV_TEXT.wait;
+  return W1_MV_TEXT.failed;
+}
+function w1MvMsg(text, isError) { const e = document.getElementById('mv-msg'); if (e) { e.textContent = text; e.className = 'bk-msg' + (isError ? ' error' : ''); } }
+function w1MvNum(n) { const v = Number(n); return (isFinite(v) ? v : 0).toLocaleString(currentLang); }
+function w1MvDraw(r) {
+  const box = document.getElementById('mv-result'); if (!box) return;
+  box.textContent = '';
+  const days = (Array.isArray(r.days) ? r.days : []).filter(function(d) { return d && typeof d === 'object' && typeof d.date === 'string'; }).slice(-W1_MV_DOOR.maxDaysShown);
+  const t = r.total && typeof r.total === 'object' ? r.total : {};
+  if (!Number(t.messages) && !days.some(function(d) { return Number(d.messages) > 0; })) { box.appendChild(bkEl('p', 'bk-p', W1_MV_TEXT.none)); }
+  box.appendChild(bkEl('div', 'bk-title', W1_MV_TEXT.total));
+  box.appendChild(bkEl('div', 'bk-row', W1_MV_TEXT.messages + ': ' + w1MvNum(t.messages)));
+  box.appendChild(bkEl('div', 'bk-row', W1_MV_TEXT.customers + ': ' + w1MvNum(t.customers)));
+  if (r.truncated === true) {
+    let when = '';
+    if (typeof r.completeFrom === 'string' && r.completeFrom) { const ms = Date.parse(r.completeFrom); try { when = isFinite(ms) ? new Date(ms).toLocaleString(currentLang, { dateStyle: 'medium', timeStyle: 'short' }) : ''; } catch (e) { when = ''; } }
+    box.appendChild(bkEl('div', 'bk-msg error', when ? W1_MV_TEXT.truncated1 + when + W1_MV_TEXT.truncated2 : W1_MV_TEXT.truncatedNoDate));
+  }
+  box.appendChild(bkEl('div', 'bk-title', W1_MV_TEXT.perDay));
+  let max = 0; days.forEach(function(d) { max = Math.max(max, Number(d.messages) || 0); });
+  days.forEach(function(d) {
+    const row = bkEl('div', 'mv-day'); row.setAttribute('data-mv-date', d.date);
+    row.appendChild(bkEl('span', 'mv-date', d.date));
+    const bar = bkEl('span', 'mv-bar'); const fill = bkEl('span', 'mv-fill'); fill.style.width = (max > 0 ? Math.round(100 * (Number(d.messages) || 0) / max) : 0) + '%'; bar.appendChild(fill); row.appendChild(bar);
+    row.appendChild(bkEl('span', 'mv-num', w1MvNum(d.messages) + ' / ' + w1MvNum(d.customers)));
+    box.appendChild(row);
+  });
+}
+async function w1MvLoad() {
+  if (W1_MV.busy) return;
+  W1_MV.busy = true; w1MvMsg(W1_MV_TEXT.working, false);
+  try {
+    const r = await w1MvPost(W1_MV.range);
+    if (r.ok !== true) { w1MvMsg(w1MvErr(r), true); const b = document.getElementById('mv-result'); if (b) b.textContent = ''; return; }
+    w1MvMsg('', false); w1MvDraw(r);
+  } finally { W1_MV.busy = false; }
+}
+function w1MvRender() {
+  const box = document.getElementById('mv-content'); if (!box) return;
+  box.textContent = '';
+  box.appendChild(bkEl('div', 'bk-title', W1_MV_TEXT.title));
+  const c = bkEl('div', 'bk-card');
+  c.appendChild(bkEl('p', 'bk-p', W1_MV_TEXT.help));
+  const r1 = bkEl('div', 'bk-row');
+  r1.appendChild(bkEl('span', 'bk-small', W1_MV_TEXT.period));
+  const sel = document.createElement('select'); sel.id = 'mv-range';
+  W1_MV_RANGES.forEach(function(o) { const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; if (o[0] === W1_MV.range) op.selected = true; sel.appendChild(op); });
+  sel.addEventListener('change', function() { W1_MV.range = sel.value; w1MvLoad(); });
+  r1.appendChild(sel); r1.appendChild(bkBtn(W1_MV_TEXT.refresh, function() { w1MvLoad(); }, 'mv-refresh'));
+  c.appendChild(r1);
+  const msg = bkEl('div', 'bk-msg'); msg.id = 'mv-msg'; c.appendChild(msg);
+  const res = bkEl('div'); res.id = 'mv-result'; c.appendChild(res);
+  box.appendChild(c);
+}
+window.openMessageVolume = function() {
+  if (!W1_MV.flag) return;
+  document.getElementById('settings-tab-content').style.display = 'none';
+  const panel = document.getElementById('mv-tab-content');
+  panel.style.display = 'flex';
+  panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
+  w1MvRender(); w1MvLoad();
+};
+window.closeMessageVolume = function() {
+  document.getElementById('mv-tab-content').style.display = 'none';
+  document.getElementById('settings-tab-content').style.display = 'block';
+};
+// The row is hidden while the flag is off. With the flag on it appears only after the door answers (door gating).
+(function() {
+  const row = document.getElementById('mv-menu-row');
+  if (!row) return;
+  if (!W1_MV.flag) { row.style.display = 'none'; return; }
+  w1GateRegister('mv-menu-row', W1_MV_URL, 'availability');
+})();
+</script>
+<!-- w1-message-volume-screen:js:end -->
 <!-- w1-shipping-connect-screen:js:start -->
 <script>
 // "Shipping companies" (Business settings): connect a shipping company step by step and add parcels to a connected one. It talks only to the Shipping Connect
