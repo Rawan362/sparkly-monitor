@@ -4208,6 +4208,14 @@
   #bk-confirm .bk-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
   #bk-confirm-go { background: var(--accent); color: #fff; border-color: var(--accent); }
 /* w1-import-barcode:css:end */
+/* w1-customers-export-screen:css:start */
+  #ce-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  #ce-header-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #ce-header-row button { border: none; background: none; color: var(--text); cursor: pointer; display: flex; padding: 4px; }
+  #ce-title { font-size: 16px; font-weight: 700; }
+  #ce-content { flex: 1; overflow-y: auto; padding: 14px; }
+  #ce-content select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--w1-edge, var(--text-muted)); background: var(--panel); color: var(--text); font-size: 13px; }
+/* w1-customers-export-screen:css:end */
   /* w1-theme-contrast:css:start */
   :root { --w1-subtle: color-mix(in srgb, var(--text-muted) 60%, var(--text)); --w1-edge: var(--text-muted); --w1-danger-text: color-mix(in srgb, var(--danger) 70%, var(--text)); }
   #w1-loc-overlay, #w1-sc-card { color-scheme: light; }
@@ -4797,6 +4805,16 @@
       </div>
     </div>
     <!-- w1-import-barcode:html:end -->
+    <!-- w1-customers-export-screen:html:start -->
+    <div id="ce-tab-content" style="display:none;">
+      <div id="ce-header-row">
+        <button type="button" onclick="closeCustomersExport()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <span id="ce-title">Export customers</span>
+        <span style="width:32px;"></span>
+      </div>
+      <div id="ce-content"></div>
+    </div>
+    <!-- w1-customers-export-screen:html:end -->
     <div id="debts-tab-content" style="display:none;">
       <div id="debts-list-view">
         <div id="debts-header-row">
@@ -5097,6 +5115,12 @@
         <span id="bk-menu-label">Import and barcodes</span>
       </div>
       <!-- w1-import-barcode:row:end -->
+      <!-- w1-customers-export-screen:row:start -->
+      <div class="settings-row" id="ce-menu-row" style="display:none;" onclick="openCustomersExport()">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span id="ce-menu-label">Export customers</span>
+      </div>
+      <!-- w1-customers-export-screen:row:end -->
       <div class="settings-row" onclick="openDebtsPanel()">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
         <span id="settings-label-debts-row">Customer Debts</span>
@@ -23405,6 +23429,128 @@ window.forwardMessageTo = async function(phone) {
 })();
 </script>
 <!-- w1-chats-door:js:end -->
+<!-- w1-customers-export-screen:js:start -->
+<script>
+// Customers export screen (build chat W1). Inert: W1_CE.flag is false, so the menu row stays hidden and nothing is called.
+// Door: POST /webhook/seller-customers-export { token, action: 'count' | 'export', format: 'csv' | 'json' }. Read only. The seller comes only from the login.
+// The file is made in the browser from the door's answer and saved by the seller's own tap; the customer rows are never drawn on the screen, never logged and never
+// kept after the file is made. Only counts are shown. All door names are in W1_CE_DOOR, all words in W1_CE_TEXT.
+const W1_CE_URL = 'https://sparklly.site/webhook/seller-customers-export';
+const W1_CE_DOOR = { actions: { count: 'count', export: 'export' }, formats: ['csv', 'json'], bom: '\uFEFF', mimes: { csv: 'text/csv;charset=utf-8', json: 'application/json;charset=utf-8' }, extensions: { csv: 'csv', json: 'json' }, fallbackName: 'customers' };
+const W1_CE_TEXT = {
+  menu: 'Export customers', title: 'Export your customers', help: 'Save your customer list as a file. It opens in Excel (CSV) or in other tools (JSON). The file stays on this device.',
+  format: 'File type', formats: { csv: 'CSV (Excel)', json: 'JSON' }, count: 'Count my customers', export: 'Download the file', working: 'Working...',
+  counted1: 'Customers: ', truncated: 'Your list is longer than one file can hold, so the file will have only the first part.', saved: 'File saved: ',
+  empty: 'You have no customers to export yet.', relogin: 'Please sign out and sign in again, then try once more.',
+  notAvailable: 'This screen is not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.',
+  failed: 'Something went wrong. Nothing was saved. Try again in a moment.', wait: 'Too many tries. Please try again in a moment.'
+};
+const W1_CE = { flag: false, busy: false, pausedUntil: 0 };
+
+async function w1CePost(action, extra) {
+  if (Date.now() < W1_CE.pausedUntil) return { ok: false, error: 'rate_limited' };
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, error: 'relogin' };
+  try {
+    const r = await fetch(W1_CE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) { W1_CE.pausedUntil = Date.now() + 30000; return { ok: false, error: 'rate_limited' }; }
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, error: 'not_available' };
+    const j = await r.json();
+    return j && typeof j === 'object' ? j : { ok: false, error: 'failed' };
+  } catch (e) { return { ok: false, error: 'network' }; }
+}
+function w1CeErr(r) {
+  const code = r && (r.error || r.code);
+  if (code === 'relogin' || code === 'not_logged_in' || code === 'no_seller' || code === 'lookup_failed') return W1_CE_TEXT.relogin;
+  if (code === 'not_available') return W1_CE_TEXT.notAvailable;
+  if (code === 'network') return W1_CE_TEXT.noConnection;
+  if (code === 'rate_limited') return W1_CE_TEXT.wait;
+  return W1_CE_TEXT.failed;
+}
+function w1CeMsg(text, isError) { const e = document.getElementById('ce-msg'); if (e) { e.textContent = text; e.className = 'bk-msg' + (isError ? ' error' : ''); } }
+function w1CeFormat() { const v = (document.getElementById('ce-format') || {}).value; return W1_CE_DOOR.formats.indexOf(v) >= 0 ? v : W1_CE_DOOR.formats[0]; }
+function w1CeSafeName(name, format) {
+  const n = String(name || '').replace(/[^A-Za-z0-9._-]/g, '');
+  return n ? n.slice(0, 80) : W1_CE_DOOR.fallbackName + '.' + W1_CE_DOOR.extensions[format];
+}
+// Saves text as a file with the seller's own tap. Returns the file name.
+function w1CeSave(text, format, fileName) {
+  const body = format === 'csv' ? W1_CE_DOOR.bom + text : text;
+  const blob = new Blob([body], { type: W1_CE_DOOR.mimes[format] });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = fileName; a.style.display = 'none';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+  return fileName;
+}
+async function w1CeCount() {
+  if (W1_CE.busy) return;
+  W1_CE.busy = true; w1CeMsg(W1_CE_TEXT.working, false);
+  try {
+    const r = await w1CePost(W1_CE_DOOR.actions.count, {});
+    if (r.ok !== true) { w1CeMsg(w1CeErr(r), true); return; }
+    const n = Number(r.count) || 0;
+    w1CeMsg(n < 1 ? W1_CE_TEXT.empty : W1_CE_TEXT.counted1 + n.toLocaleString(currentLang) + (r.truncated === true ? ' ' + W1_CE_TEXT.truncated : ''), false);
+  } finally { W1_CE.busy = false; }
+}
+async function w1CeExport() {
+  if (W1_CE.busy) return;
+  const format = w1CeFormat();
+  W1_CE.busy = true; w1CeMsg(W1_CE_TEXT.working, false);
+  try {
+    const r = await w1CePost(W1_CE_DOOR.actions.export, { format: format });
+    if (r.ok !== true) { w1CeMsg(w1CeErr(r), true); return; }
+    if (!(Number(r.count) > 0)) { w1CeMsg(W1_CE_TEXT.empty, false); return; }
+    let text = '';
+    if (format === 'csv') text = typeof r.csv === 'string' ? r.csv : '';
+    else text = Array.isArray(r.rows) ? JSON.stringify(r.rows) : '';
+    if (!text) { w1CeMsg(W1_CE_TEXT.failed, true); return; }
+    const name = w1CeSave(text, format, w1CeSafeName(r.fileName, format));
+    text = '';
+    w1CeMsg(W1_CE_TEXT.saved + name + (r.truncated === true ? ' ' + W1_CE_TEXT.truncated : ''), false);
+  } finally { W1_CE.busy = false; }
+}
+function w1CeRender() {
+  const box = document.getElementById('ce-content'); if (!box) return;
+  box.textContent = '';
+  box.appendChild(bkEl('div', 'bk-title', W1_CE_TEXT.title));
+  const c = bkEl('div', 'bk-card');
+  c.appendChild(bkEl('p', 'bk-p', W1_CE_TEXT.help));
+  const r1 = bkEl('div', 'bk-row');
+  r1.appendChild(bkEl('span', 'bk-small', W1_CE_TEXT.format));
+  const sel = document.createElement('select'); sel.id = 'ce-format';
+  W1_CE_DOOR.formats.forEach(function(f) { const o = document.createElement('option'); o.value = f; o.textContent = W1_CE_TEXT.formats[f]; sel.appendChild(o); });
+  r1.appendChild(sel); c.appendChild(r1);
+  const r2 = bkEl('div', 'bk-row');
+  r2.appendChild(bkBtn(W1_CE_TEXT.count, function() { w1CeCount(); }, 'ce-count'));
+  r2.appendChild(bkBtn(W1_CE_TEXT.export, function() { w1CeExport(); }, 'ce-export'));
+  c.appendChild(r2);
+  const msg = bkEl('div', 'bk-msg'); msg.id = 'ce-msg'; c.appendChild(msg);
+  box.appendChild(c);
+}
+window.openCustomersExport = function() {
+  if (!W1_CE.flag) return;
+  document.getElementById('settings-tab-content').style.display = 'none';
+  const panel = document.getElementById('ce-tab-content');
+  panel.style.display = 'flex';
+  panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
+  w1CeRender();
+};
+window.closeCustomersExport = function() {
+  document.getElementById('ce-tab-content').style.display = 'none';
+  document.getElementById('settings-tab-content').style.display = 'block';
+};
+// The row is hidden while the flag is off. With the flag on it appears only after the door answers (door gating).
+(function() {
+  const row = document.getElementById('ce-menu-row');
+  if (!row) return;
+  if (!W1_CE.flag) { row.style.display = 'none'; return; }
+  w1GateRegister('ce-menu-row', W1_CE_URL, 'availability');
+})();
+</script>
+<!-- w1-customers-export-screen:js:end -->
 <!-- w1-shipping-connect-screen:js:start -->
 <script>
 // "Shipping companies" (Business settings): connect a shipping company step by step and add parcels to a connected one. It talks only to the Shipping Connect
