@@ -23434,6 +23434,7 @@ const W1_SC_TEXT = {
   questions: 'The system needs to know:', notes: 'Your answers or notes (optional)',
   hostsTitle: 'Step 2: check the addresses', hostsHelp: 'Your key will be sent only to these addresses:', notInDocument: 'This address is NOT in your instructions. Stop if you do not recognise it:', credentialHosts: 'Receives your key', otherHosts: 'Other addresses used', yourKeys: 'Keys needed', hostsOk: 'These addresses are right',
   goStep: 'Go to the right step', loginChecking: 'Checking your login...', loginOk: 'Login accepted', loginContinue: 'Continue to the tracking step', loginNeeded: 'Your login is saved but not checked yet. We check it once, with one login call and no parcel.', loginCheckBtn: 'Check my login', loginBlocked: 'This step opens after your login is accepted.', triesLeft: 'Login tries left this hour: ', triesOf: ' of ', retryIn: 'Try again in about ', retryMin: ' minutes.', stateNote: 'This step is not possible yet. We checked where this connection really stands and moved you there.', stateAddr: 'The addresses of this setup still need to be checked. Please start again from the instructions.',
+  goStep: 'Go to the right step', stateNote: 'This step is not possible yet. We checked where this connection really stands and moved you there.', stateAddr: 'The addresses of this setup still need to be checked. Please start again from the instructions.',
   removeBtn: 'Remove', removeAsk: 'This removes this attempt. Anything saved for it, including its keys, is deleted. Remove it?', removed: 'Removed.', testBlocked: 'This step opens after your keys are saved. Save the keys above first.', sentOnlyTo: 'Sent only to ', quickTitle: 'Your login', quickHelp: 'Type your login for this shipping company. It is saved encrypted and is never shown again. We check it once.', quickFill: 'Please fill in every field above.', quickConnect: 'Connect', quickSavedNote: 'Reusing your unfinished attempt for this shipping company.', testConn: 'Test connection', testConnHelp: 'Optional: check once more with a real tracking number.',
   keysTitle: 'Step 3: your keys', keyHelp: 'Type each key here. It is saved encrypted and is never shown again.', saveKey: 'Save key', keySaved: 'Saved.',
   testTitle: 'Step 4: test with one real tracking number', testBtn: 'Test', tracking: 'Tracking number', testShown: 'The shipping company answered:', status: 'Status', carrierSaid: 'The carrier said', where: 'Last place', expected: 'Expected', cod: 'Cash on delivery',
@@ -23893,6 +23894,7 @@ function w1ScApplyNext(ns, missing) {
   const cur = W1_SC.cur; if (!cur || typeof ns !== 'string') return false;
   W1_SC.test = null; if (ns !== 'check_login') W1_SC.login = null;
   if (ns === 'check_login') { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; W1_SC.quick = null; W1_SC.missing = w1ScNames(missing); if (!W1_SC.login || W1_SC.login.phase === 'accepted') W1_SC.login = { phase: 'needed' }; return true; }
+  W1_SC.test = null;
   if (ns === 'send_document' || ns === 'confirm_hosts') { w1ScSetConn({ hostsConfirmed: false }); W1_SC.hostReview = null; W1_SC.hostsToConfirm = null; W1_SC.missing = []; W1_SC.quick = null; return true; }
   if (ns === 'enter_credentials') { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; const m = w1ScNames(missing); if (m.length) W1_SC.missing = m; if (W1_SC.quick && W1_SC.missing.length) W1_SC.quick.fields = W1_SC.quick.fields.filter(function (f) { return W1_SC.missing.indexOf(f.name) >= 0; }); else W1_SC.quick = null; return true; }
   if (ns === 'test' || ns === 'confirm') { w1ScSetConn({ hostsConfirmed: true }); W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.quick = null; return true; }
@@ -23918,6 +23920,7 @@ function w1ScGoButton() {
   m.parentNode.insertBefore(b, m.nextSibling);
 }
 const W1_SC_STEP_ACTIONS = ['saveDraft', 'useCarrier', 'confirmHosts', 'setCredential', 'test', 'answerStatus', 'confirm', 'connectApproved', 'checkLogin'];
+const W1_SC_STEP_ACTIONS = ['saveDraft', 'useCarrier', 'confirmHosts', 'setCredential', 'test', 'answerStatus', 'confirm', 'connectApproved'];
 function w1ScAfterRefusal(action, r) {
   if (!W1_SC.cur || !r || r.ok === true || W1_SC_STEP_ACTIONS.indexOf(action) < 0) return;
   const code = r.code || '';
@@ -23967,6 +23970,7 @@ function w1ScRenderLogin(body) {
   }
   w1ScRenderTries(body);
   w1ScRenderTest(body, true, W1_SC_TEXT.loginBlocked);
+  w1ScSync(w1ScErrorText(r), code === 'bad_state' || r.reason === 'E-STATE');
 }
 // The door lists missing keys as names or as { name, label } objects: only the names are kept.
 function w1ScNames(a) { return (Array.isArray(a) ? a : []).map(function (n) { return n && typeof n === 'object' ? n.name : n; }).filter(function (n) { return typeof n === 'string' && n; }); }
@@ -23983,6 +23987,7 @@ function w1ScAfterStart(r, label, route) {
   const c = r.connection && typeof r.connection === 'object' ? r.connection : null; if (!c || !c.id) { w1ScMsg(W1_SC_TEXT.codes.failed, true); return; }
   W1_SC.cur = { id: c.id, label: w1ScStr(c.label) || label, route: c.route || route, state: c.state || 'draft', hostsConfirmed: false };
   W1_SC.missing = []; W1_SC.test = null; W1_SC.hostReview = null; W1_SC.quick = null; W1_SC.login = null; W1_SC.tries = null;
+  W1_SC.missing = []; W1_SC.test = null; W1_SC.hostReview = null; W1_SC.quick = null;
   // The door's answer decides the step (a reused attempt can already be past the addresses).
   if (typeof r.nextStep === 'string') w1ScApplyNext(r.nextStep, r.missing);
   w1ScShow();
@@ -24146,6 +24151,10 @@ function w1ScContinue(c) {
   if (c && ['send_document', 'confirm_hosts'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed === true) c = Object.assign({}, c, { hostsConfirmed: false });
   W1_SC.test = null; W1_SC.hostReview = null; W1_SC.login = null; W1_SC.tries = null;
   W1_SC.cur = c; W1_SC.missing = c && c.nextStep === 'enter_credentials' ? w1ScNames(c.missing) : []; if (c.nextStep === 'check_login') W1_SC.login = { phase: 'needed' }; W1_SC.quick = null;
+  if (c && ['enter_credentials', 'test', 'confirm'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed !== true) c = Object.assign({}, c, { hostsConfirmed: true });
+  if (c && ['send_document', 'confirm_hosts'].indexOf(c.nextStep) >= 0 && c.hostsConfirmed === true) c = Object.assign({}, c, { hostsConfirmed: false });
+  W1_SC.test = null; W1_SC.hostReview = null;
+  W1_SC.cur = c; W1_SC.missing = c && c.nextStep === 'enter_credentials' ? w1ScNames(c.missing) : []; W1_SC.quick = null;
   // A connection that waits for keys or its test: ask what is still missing before the steps are shown.
   if (c.hostsConfirmed === true && ['needs_info', 'ready_to_test', 'awaiting_confirm'].indexOf(c.state) >= 0) {
     w1ScShow();
