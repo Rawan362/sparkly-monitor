@@ -4245,6 +4245,26 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-shipping-help:css:start */
+  #w1-help { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); font-size: 15px; display: none; }
+  #w1-help .w1h-h { font-weight: 700; font-size: 15.5px; margin-bottom: 6px; }
+  #w1-help .w1h-sub { font-size: 13.5px; color: var(--w1-subtle); line-height: 1.45; }
+  #w1-help .w1h-log { margin-top: 8px; max-height: 340px; overflow-y: auto; }
+  #w1-help .w1h-b { font-size: 14.5px; line-height: 1.45; padding: 8px 10px; border-radius: 10px; margin-top: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #w1-help .w1h-me { border-color: var(--w1-edge); margin-left: 24px; }
+  #w1-help .w1h-them { margin-right: 24px; }
+  #w1-help .w1h-ask { margin-top: 8px; font-size: 14px; font-weight: 600; }
+  #w1-help .w1h-err { margin-top: 8px; font-size: 14px; line-height: 1.4; color: var(--w1-danger-text); }
+  #w1-help input[type="text"], #w1-help textarea { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); margin-top: 10px; }
+  #w1-help ::placeholder { color: var(--w1-subtle); opacity: 1; }
+  .w1h-btn { min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--w1-edge); background: transparent; color: var(--text); font-size: 15px; cursor: pointer; margin: 10px 8px 0 0; }
+  .w1h-btn.w1h-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .w1h-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .w1h-btn:focus-visible, #w1-help input:focus-visible, #w1-help textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #w1-tries { margin-top: 10px; font-size: 14px; line-height: 1.45; color: var(--w1-subtle); display: none; }
+  #w1-tries .w1h-lock { color: var(--w1-danger-text); font-weight: 600; margin-top: 2px; }
+  @media (max-width: 520px) { .w1h-btn { width: 100%; margin-right: 0; } #w1-help .w1h-me { margin-left: 12px; } #w1-help .w1h-them { margin-right: 12px; } }
+  /* w1-shipping-help:css:end */
   /* w1-secret-eye:css:start */
   .w1eye-wrap { position: relative; display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
   .w1eye-wrap > input { width: 100%; box-sizing: border-box; padding-inline-end: 52px !important; }
@@ -23468,6 +23488,7 @@ async function w1ScCall(action, extra) {
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
     const j = await r.json();
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    try { if (j.loginTries) w1ShHelpNoteTries(j.loginTries); } catch (e) { /* the tries line is only extra */ }
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
     if (j.ok === false) return { ok: false, code: code || 'failed', message: w1ScSafeText(j.message, 600), reason: /^[A-Za-z0-9_-]{1,40}$/.test(String(j.reason || '')) ? String(j.reason) : '', next: ['retry', 'paste_text', 'fix_key', 'wait', 'change_input', 'sign_in', 'contact_support', 'use_full_steps', 'enter_credentials'].indexOf(j.next) >= 0 ? j.next : '', retryable: j.retryable === true, field: /^[A-Za-z]{1,30}$/.test(String(j.field || '')) ? String(j.field) : '', engine: j.engine && typeof j.engine === 'object' ? j.engine : null, errors: Array.isArray(j.errors) ? j.errors.filter(function (x) { return typeof x === 'string'; }).slice(0, 5) : [] };
@@ -23508,7 +23529,7 @@ function w1ScCard() {
   if (mount) mount.appendChild(card); else anchor.parentNode.insertBefore(card, anchor);
   return card;
 }
-function w1ScHide() { const c = document.getElementById('w1-sc-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SC.shown = false; w1ScForget(); }
+function w1ScHide() { try { w1ShHelpClear(); } catch (e) { /* nothing to clear */ } const c = document.getElementById('w1-sc-card'); if (c) { c.style.display = 'none'; while (c.firstChild) c.removeChild(c.firstChild); } W1_SC.shown = false; w1ScForget(); }
 function w1ScForget() { W1_SC.viaCatalog = false; W1_SC.quick = null; W1_SC.chat = null; W1_SC.lastTrack = ''; W1_SC.cur = null; W1_SC.view = null; W1_SC.pending = null; W1_SC.hostReview = null; W1_SC.missing = []; W1_SC.questions = []; W1_SC.test = null; W1_SC.hostsToConfirm = null; }
 function w1ScInput(parent, id, label, opts) {
   parent.appendChild(w1ScEl('div', label, 'font-size:12.5px;margin-top:8px;'));
@@ -23526,6 +23547,7 @@ function w1ScFrame() {
   const bar = w1ScEl('div');
   if (W1_SC.cur) bar.appendChild(w1ScBtn(W1_SC_TEXT.back, function () { w1ScForget(); w1ScLoad(); }));
   else bar.appendChild(w1ScBtn(W1_SC_TEXT.refresh, function () { w1ScLoad(); }));
+  try { const hb = w1ShHelpButton(); if (hb) bar.appendChild(hb); } catch (e) { /* the help is only extra */ }
   card.appendChild(bar);
   const msg = w1ScEl('div', '', 'font-size:12.5px;margin:6px 0;'); msg.id = 'w1-sc-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
   const body = w1ScEl('div'); body.id = 'w1-sc-body'; card.appendChild(body);
@@ -23875,7 +23897,7 @@ async function w1ScStep(action, extra, onOk, onFail) {
     const r = await w1ScCall(action, extra);
     if (r.nologin) { w1ScMsg(W1_SC_TEXT.codes.not_logged_in, true); return; }
     if (r.off) { W1_SC.off = true; w1ScHide(); return; }
-    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; w1ScMsg(w1ScErrorText(r), true); failed = r; return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_SC.pausedUntil = Date.now() + 30000; w1ScMsg(w1ScErrorText(r), true); failed = r; try { w1ShHelpOnFail(action, r); } catch (e) { /* the help is only extra */ } return; }
     w1ScMsg('', false);
     good = r;
   } finally { W1_SC.busy = false; if (good) onOk(good); else if (failed && onFail) onFail(failed); }
@@ -24721,6 +24743,162 @@ window.closeShippingWindow = function () {
 })();
 </script>
 <!-- w1-shipping-window:js:end -->
+<!-- w1-shipping-help:js:start -->
+<script>
+// The Shipping help chat (build chat W1). Door action `help` on the Shipping Connect door (switch SHIPPING_HELP_CHAT; off = nothing is shown). A real back-and-forth between the seller and the AI.
+// The screen keeps the talk and sends the last turns each time (the door keeps no chat). It opens by itself under a failed login, test or call ({ opening:true }), from the "Get help" button,
+// and closes at once when the seller taps "Solved" (or the door answers closed). A password, key or token is refused HERE before anything is sent (and the door refuses it too, secret_in_chat):
+// logins have their own key boxes. The door answers { closed } | { reply, askFor, scope, setupFix?, reportNeeded? }; the tries left and the lockout warning (loginTries) come with the test and quick-connect answers.
+// A corrected setup (setupFix) is never saved by itself: it is shown, and only the seller's tap sends it with saveDraft (the usual address review still applies). Text is plain English, set with textContent.
+const W1_HELP_TEXT = {
+  get: 'Get help', title: 'Help', sub: 'Tell us what happened. We answer one step at a time. Never type a password or key here: use the key box.', box: 'Type here', send: 'Send', solved: 'Solved', close: 'Close',
+  you: 'You', helper: 'Helper', working: 'Thinking...', secret: 'That looks like a password or key. Do not type it here. Nothing was sent. Type your login in the key box instead, then tell us what happened.',
+  tooLong: 'That message is too long. Please make it shorter.', closedNote: 'Great. The help chat is closed.', off: 'The help chat is not switched on for your account yet.',
+  asks: { check_login_on_carrier_site: 'Please check your login on the shipping company\'s own site.', paste_document_part: 'Please paste that part of the shipping company\'s instructions here.', order_number: 'Please type an order number from the shipping company.', retype_login: 'Please type your login again in the key box.', tap_test: 'Please tap the Test button once.', try_again_later: 'Please try again a little later.' },
+  pasteBox: 'Paste the part here', pasteSend: 'Send this part', fixTitle: 'A corrected setup is ready.', fixHelp: 'It is not saved yet. If you agree, we will show its addresses for you to check.', fixUse: 'Use this setup', fixNo: 'No thanks',
+  report: 'This shipping company is shared with other sellers, so it is not changed here. Its owner has been told.',
+  triesLeft: 'Login tries left this hour: ', triesOf: ' of ', triesWait: 'You can try again in about ', triesMin: ' minutes.'
+};
+const W1_HELP = { open: false, off: false, busy: false, log: [], turns: [], askFor: '', fix: null, report: false, err: '', tries: null, autoFor: '' };
+function w1HEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
+function w1HBtn(text, fn, cls, id) { const b = w1HEl('button', text, 'w1h-btn' + (cls ? ' ' + cls : '')); b.type = 'button'; b.addEventListener('click', fn); if (id) b.id = id; return b; }
+// ---- refusing a secret before it is sent: the words people use for logins, a value that is typed in a visible key box, and shapes that look like a key or a token.
+function w1ShHelpLooksSecret(text) {
+  const t = String(text || '');
+  if (/\b(pass(word|wd)?|pwd|passcode|token|secret|api[ _-]?key|login|username|user)\s*(is|are|was|=|:|-)\s*\S{3,}/i.test(t)) return true;
+  if (/\bbearer\s+\S{8,}/i.test(t) || /\bsk-[A-Za-z0-9_-]{10,}/.test(t) || /\beyJ[A-Za-z0-9_-]{10,}\./.test(t)) return true;
+  const words = t.split(/\s+/);
+  for (let i = 0; i < words.length; i++) { const w = words[i].replace(/^[("'`]+|[)"'`.,;:!?]+$/g, ''); if (w.length >= 24 && /[A-Za-z]/.test(w) && /[0-9]/.test(w) && !/^https?:/i.test(w)) return true; }
+  const boxes = document.querySelectorAll('input[type="password"], input[data-w1-eye], input[data-w1-secret]');
+  for (let j = 0; j < boxes.length; j++) { const v = String(boxes[j].value || '').trim(); if (v.length >= 4 && t.indexOf(v) >= 0) return true; }
+  return false;
+}
+// ---- tries per hour and the lockout warning (from the test and quick-connect answers)
+function w1ShHelpNoteTries(lt) {
+  if (!lt || typeof lt !== 'object') return;
+  const n = function (v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? Math.floor(v) : null; };
+  W1_HELP.tries = { left: n(lt.left), perHour: n(lt.perHour), wait: n(lt.retryAfterMinutes), warn: typeof lt.lockoutWarning === 'string' ? lt.lockoutWarning.slice(0, 400) : '' };
+  w1ShHelpDrawTries();
+}
+function w1ShHelpDrawTries() {
+  const mount = document.getElementById('w1sh-mount'); if (!mount) return;
+  let box = document.getElementById('w1-tries');
+  if (!box) { box = document.createElement('div'); box.id = 'w1-tries'; box.setAttribute('role', 'status'); const h = document.getElementById('w1-help'); mount.insertBefore(box, h || null); }
+  while (box.firstChild) box.removeChild(box.firstChild);
+  const t = W1_HELP.tries; if (!t || (t.left === null && !t.warn)) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  if (t.left !== null) box.appendChild(w1HEl('div', W1_HELP_TEXT.triesLeft + t.left + (t.perHour !== null ? W1_HELP_TEXT.triesOf + t.perHour : '')));
+  if (t.wait) box.appendChild(w1HEl('div', W1_HELP_TEXT.triesWait + t.wait + W1_HELP_TEXT.triesMin));
+  if (t.warn) box.appendChild(w1HEl('div', t.warn, 'w1h-lock'));
+}
+// ---- the panel
+function w1ShHelpPanel() {
+  let p = document.getElementById('w1-help'); if (p) return p;
+  const mount = document.getElementById('w1sh-mount'); if (!mount) return null;
+  p = document.createElement('div'); p.id = 'w1-help'; p.setAttribute('role', 'region'); p.setAttribute('aria-label', W1_HELP_TEXT.title); mount.appendChild(p); return p;
+}
+function w1ShHelpDraw() {
+  const p = w1ShHelpPanel(); if (!p) return;
+  while (p.firstChild) p.removeChild(p.firstChild);
+  if (!W1_HELP.open) { p.style.display = 'none'; return; }
+  p.style.display = 'block';
+  p.appendChild(w1HEl('div', W1_HELP_TEXT.title, 'w1h-h')); p.appendChild(w1HEl('div', W1_HELP_TEXT.sub, 'w1h-sub'));
+  const log = w1HEl('div', '', 'w1h-log'); log.id = 'w1-help-log'; log.setAttribute('role', 'log'); log.setAttribute('aria-live', 'polite');
+  W1_HELP.log.forEach(function (m) { log.appendChild(w1HEl('div', (m.who === 'me' ? W1_HELP_TEXT.you : W1_HELP_TEXT.helper) + ': ' + m.text, 'w1h-b ' + (m.who === 'me' ? 'w1h-me' : 'w1h-them'))); });
+  p.appendChild(log); log.scrollTop = log.scrollHeight;
+  if (W1_HELP.busy) p.appendChild(w1HEl('div', W1_HELP_TEXT.working, 'w1h-sub'));
+  if (W1_HELP.err) p.appendChild(w1HEl('div', W1_HELP.err, 'w1h-err')).id = 'w1-help-err';
+  if (W1_HELP.askFor && W1_HELP_TEXT.asks[W1_HELP.askFor]) p.appendChild(w1HEl('div', W1_HELP_TEXT.asks[W1_HELP.askFor], 'w1h-ask'));
+  if (W1_HELP.report) p.appendChild(w1HEl('div', W1_HELP_TEXT.report, 'w1h-sub'));
+  if (W1_HELP.fix) {
+    p.appendChild(w1HEl('div', W1_HELP_TEXT.fixTitle, 'w1h-ask')); p.appendChild(w1HEl('div', W1_HELP_TEXT.fixHelp, 'w1h-sub'));
+    p.appendChild(w1HBtn(W1_HELP_TEXT.fixUse, w1ShHelpUseFix, 'w1h-primary', 'w1-help-fix'));
+    p.appendChild(w1HBtn(W1_HELP_TEXT.fixNo, function () { W1_HELP.fix = null; w1ShHelpDraw(); }, '', 'w1-help-fixno'));
+  }
+  if (W1_HELP.askFor === 'paste_document_part') {
+    const ta = document.createElement('textarea'); ta.id = 'w1-help-part'; ta.rows = 5; ta.placeholder = W1_HELP_TEXT.pasteBox; ta.setAttribute('aria-label', W1_HELP_TEXT.pasteBox); ta.maxLength = 20000; p.appendChild(ta);
+    p.appendChild(w1HBtn(W1_HELP_TEXT.pasteSend, w1ShHelpSendPart, '', 'w1-help-partsend'));
+  }
+  const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'w1-help-input'; inp.maxLength = 1500; inp.autocomplete = 'off'; inp.placeholder = W1_HELP_TEXT.box; inp.setAttribute('aria-label', W1_HELP_TEXT.box);
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') w1ShHelpSend(); }); p.appendChild(inp);
+  const s = w1HBtn(W1_HELP_TEXT.send, w1ShHelpSend, 'w1h-primary', 'w1-help-send'); s.disabled = W1_HELP.busy; p.appendChild(s);
+  p.appendChild(w1HBtn(W1_HELP_TEXT.solved, w1ShHelpSolved, '', 'w1-help-solved'));
+  p.appendChild(w1HBtn(W1_HELP_TEXT.close, function () { w1ShHelpClear(); }, '', 'w1-help-close'));
+}
+function w1ShHelpButton() {
+  if (W1_HELP.off) return null;
+  const b = w1HBtn(W1_HELP_TEXT.get, function () { w1ShHelpOpen(false, ''); }, '', 'w1-help-get'); b.setAttribute('data-w1-sc', W1_HELP_TEXT.get); return b;
+}
+function w1ShHelpClear() { W1_HELP.open = false; W1_HELP.log = []; W1_HELP.turns = []; W1_HELP.askFor = ''; W1_HELP.fix = null; W1_HELP.report = false; W1_HELP.err = ''; W1_HELP.autoFor = ''; W1_HELP.busy = false; w1ShHelpDraw(); }
+function w1ShHelpConn() { return typeof W1_SC !== 'undefined' && W1_SC.cur && W1_SC.cur.id ? W1_SC.cur.id : ''; }
+function w1ShHelpTurns() { return W1_HELP.turns.slice(-24).map(function (t) { return { role: t.role, text: String(t.text).slice(0, 1500) }; }); }
+// ---- calls. The talk is sent as the last turns; nothing is stored on this device or by the door.
+async function w1ShHelpAsk(extra, push) {
+  if (W1_HELP.busy) return;
+  W1_HELP.busy = true; W1_HELP.err = ''; if (push) { W1_HELP.log.push({ who: 'me', text: push }); }
+  w1ShHelpDraw();
+  let r = null;
+  try {
+    const body = Object.assign({}, extra); const id = w1ShHelpConn(); if (id) body.connectionId = id;
+    const lang = typeof w1ScLang === 'function' ? w1ScLang() : ''; if (lang) body.sellerLanguage = lang;
+    r = await w1ScCall('help', body);
+  } finally { W1_HELP.busy = false; }
+  if (!W1_HELP.open) return;
+  if (r.off || r.code === 'help_off') { W1_HELP.off = true; W1_HELP.open = false; w1ShHelpDraw(); const m = document.getElementById('w1-sc-msg'); if (m) { m.textContent = W1_HELP_TEXT.off; } return; }
+  if (r.ok !== true) { W1_HELP.err = w1ScErrorText(r); w1ShHelpDraw(); return; }
+  if (r.closed === true) { w1ShHelpClear(); const m = document.getElementById('w1-sc-msg'); if (m) m.textContent = W1_HELP_TEXT.closedNote; return; }
+  const reply = typeof r.reply === 'string' ? r.reply.slice(0, 4000) : '';
+  if (push) W1_HELP.turns.push({ role: 'seller', text: push });
+  if (reply) { W1_HELP.log.push({ who: 'helper', text: reply }); W1_HELP.turns.push({ role: 'helper', text: reply }); }
+  W1_HELP.askFor = typeof r.askFor === 'string' ? r.askFor : ''; W1_HELP.report = r.reportNeeded === true;
+  W1_HELP.fix = r.setupFix && typeof r.setupFix === 'object' && !Array.isArray(r.setupFix) ? r.setupFix : null;
+  w1ShHelpDraw();
+}
+function w1ShHelpOpen(auto, why) {
+  if (W1_HELP.off) return;
+  if (W1_HELP.open) { if (!auto) { const i = document.getElementById('w1-help-input'); if (i) i.focus(); } return; }
+  W1_HELP.open = true; W1_HELP.log = []; W1_HELP.turns = []; W1_HELP.askFor = ''; W1_HELP.fix = null; W1_HELP.report = false; W1_HELP.err = ''; W1_HELP.autoFor = why || '';
+  w1ShHelpDraw(); w1ShHelpAsk({ opening: true }, '');
+}
+// After a failed login, test or call the help opens by itself (only when it is not open already, and never for a lost connection or a pause).
+function w1ShHelpOnFail(action, r) {
+  if (W1_HELP.off || !r || r.ok === true) return;
+  const code = r.code || '';
+  if (['tooMany', 'network', 'help_off', 'secret_in_chat', 'relogin', 'not_logged_in', 'too_many_login_tries'].indexOf(code) >= 0) return;
+  if (action === 'help') return;
+  const failure = code === 'test_failed' || code === 'login_rejected' || !!r.engine || action === 'test' || action === 'connectApproved';
+  if (!failure) return;
+  w1ShHelpOpen(true, action + ':' + code);
+}
+function w1ShHelpSend() {
+  const inp = document.getElementById('w1-help-input'); if (!inp || W1_HELP.busy) return;
+  const text = String(inp.value || '').trim(); if (!text) return;
+  if (w1ShHelpLooksSecret(text)) { inp.value = ''; W1_HELP.err = W1_HELP_TEXT.secret; w1ShHelpDraw(); const i2 = document.getElementById('w1-help-input'); if (i2) i2.focus(); return; }
+  if (text.length > 1500) { W1_HELP.err = W1_HELP_TEXT.tooLong; w1ShHelpDraw(); return; }
+  W1_HELP.askFor = W1_HELP.askFor === 'paste_document_part' ? W1_HELP.askFor : '';
+  w1ShHelpAsk({ message: text, turns: w1ShHelpTurns() }, text);
+}
+function w1ShHelpSendPart() {
+  const ta = document.getElementById('w1-help-part'); if (!ta || W1_HELP.busy) return;
+  const part = String(ta.value || '').trim(); if (!part) return;
+  if (w1ShHelpLooksSecret(part.slice(0, 4000))) { W1_HELP.err = W1_HELP_TEXT.secret; w1ShHelpDraw(); return; }
+  W1_HELP.askFor = '';
+  w1ShHelpAsk({ message: W1_HELP_TEXT.pasteSend, documentPart: part.slice(0, 20000), turns: w1ShHelpTurns() }, W1_HELP_TEXT.pasteSend);
+}
+// Solved: the chat closes at once on this screen; the door is told once, in the background.
+function w1ShHelpSolved() {
+  const id = w1ShHelpConn(); w1ShHelpClear();
+  const m = document.getElementById('w1-sc-msg'); if (m) m.textContent = W1_HELP_TEXT.closedNote;
+  const body = { solved: true }; if (id) body.connectionId = id;
+  try { w1ScCall('help', body); } catch (e) { /* closing needs no answer */ }
+}
+function w1ShHelpUseFix() {
+  const fix = W1_HELP.fix; if (!fix || !W1_SC.cur) return;
+  W1_HELP.fix = null; w1ShHelpDraw();
+  w1ScStep('saveDraft', { connectionId: W1_SC.cur.id, config: fix }, w1ScAfterDraft);
+}
+</script>
+<!-- w1-shipping-help:js:end -->
 <!-- w1-secret-eye:js:start -->
 <script>
 // An eye button on EVERY secret box (every password, key and token field, found automatically, now and when a screen draws a new one; a field can also opt in with data-w1-secret).
