@@ -94,6 +94,7 @@ async function openApp(answer, calls, token) {
         SELLER_CHAT_ID = 'seller-test';
         document.getElementById('app').style.display = 'flex';
         document.getElementById('business-tab-content').style.display = 'flex';
+        document.getElementById('w1sh-tab-content').style.display = 'flex'; // the card lives in the Shipping window
         window.getValidAuthToken = async () => tok;
       }, token === undefined ? 'login-jwt' : token);
       break;
@@ -154,7 +155,7 @@ test('the whole path in order: start, document, addresses (tap), key (secure inp
   assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.type), 'password');
   await fill(page, 'w1-sc-key-0', 'SECRET-VALUE');
   await tap(page, '[data-w1-sc="Save key"]');
-  await page.waitForSelector('#w1-sc-track');
+  await page.waitForFunction(() => { const e = document.getElementById('w1-sc-track'); return e && !e.disabled; });
   assert.deepEqual(acts(calls, 'setCredential'), [{ token: 'login-jwt', action: 'setCredential', connectionId: 'cc', name: 'apiKey', value: 'SECRET-VALUE' }]);
   assert.doesNotMatch(await text(page), /SECRET-VALUE/);
   assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('SECRET-VALUE')), false);
@@ -180,7 +181,7 @@ test('an unexplained carrier status asks what it means; the answer is sent once 
   const t = await openApp(answer, calls);
   await load(t.page); await toHosts(t.page);
   await tap(t.page, '[data-w1-sc="These addresses are right"]'); await t.page.waitForSelector('#w1-sc-key-0');
-  await fill(t.page, 'w1-sc-key-0', 'k'); await tap(t.page, '[data-w1-sc="Save key"]'); await t.page.waitForSelector('#w1-sc-track');
+  await fill(t.page, 'w1-sc-key-0', 'k'); await tap(t.page, '[data-w1-sc="Save key"]'); await t.page.waitForFunction(() => { const e = document.getElementById('w1-sc-track'); return e && !e.disabled; });
   await fill(t.page, 'w1-sc-track', 'T1'); await tap(t.page, '[data-w1-sc="Test"]');
   await waitText(t.page, /What does this carrier status mean/);
   assert.equal(await t.page.$$eval('[data-w1-sc="Yes, connect"]', (l) => l.length), 0);
@@ -195,7 +196,7 @@ test('an unexplained carrier status asks what it means; the answer is sent once 
 
 test('reading the instructions: not available yet; questions; an address the document never mentions needs its own tap before saving', { skip }, async () => {
   let calls = [];
-  let t = await openApp(FLOW({ draft: { json: { ok: false, error: 'drafter_missing', message: 'x' } } }), calls);
+  let t = await openApp(FLOW({ draft: { json: { ok: false, error: 'drafter_missing', message: 'Reading the instructions automatically is not available yet.' } } }), calls);
   await load(t.page);
   await fill(t.page, 'w1-sc-label', 'N'); await tap(t.page, '[data-w1-sc="Start"]'); await t.page.waitForSelector('#w1-sc-doc', { state: 'attached' });
   await fill(t.page, 'w1-sc-doc', 'doc'); await tap(t.page, '[data-w1-sc="Read the instructions"]');
@@ -225,7 +226,7 @@ test('a failed test and refusals are said in plain words and nothing is resent',
     const { page } = await openApp(FLOW({ test: door }), calls);
     await load(page); await toHosts(page);
     await tap(page, '[data-w1-sc="These addresses are right"]'); await page.waitForSelector('#w1-sc-key-0');
-    await fill(page, 'w1-sc-key-0', 'k'); await tap(page, '[data-w1-sc="Save key"]'); await page.waitForSelector('#w1-sc-track');
+    await fill(page, 'w1-sc-key-0', 'k'); await tap(page, '[data-w1-sc="Save key"]'); await page.waitForFunction(() => { const e = document.getElementById('w1-sc-track'); return e && !e.disabled; });
     await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
     await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-msg').textContent), re.source);
     assert.equal(acts(calls, 'test').length, 1);
@@ -303,7 +304,7 @@ test('a ready-made setup: checked as text first, then saveDraft once with the co
 });
 
 test('a refused setup shows the door\'s problem paths as plain text; a refusal, 429 or lost connection is never resent', { skip }, async () => {
-  for (const [door, re] of [[{ json: { ok: false, error: 'config_invalid', message: 'door words', errors: ['route', 'allowedHosts[0]'] } }, /Problems found: route, allowedHosts\[0\]/], [{ json: { ok: false, error: 'route_mismatch' } }, /does not fit this connection/], [{ status: 429 }, /Too many tries/], [{ abort: true }, /No answer\. Nothing was resent/]]) {
+  for (const [door, re] of [[{ json: { ok: false, error: 'config_invalid', message: 'door words', errors: ['route', 'allowedHosts[0]'] } }, /Problems found: route, allowedHosts\[0\]/], [{ json: { ok: false, error: 'route_mismatch' } }, /does not fit how this shipping company connects/], [{ status: 429 }, /Too many tries/], [{ abort: true }, /No answer\. Nothing was resent/]]) {
     const calls = [];
     const { page } = await openApp(FLOW({ saveDraft: door }), calls);
     await load(page);
@@ -312,7 +313,7 @@ test('a refused setup shows the door\'s problem paths as plain text; a refusal, 
     await tap(page, '[data-w1-sc="Use this setup"]');
     await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-msg').textContent), re.source);
     assert.equal(acts(calls, 'saveDraft').length, 1);
-    assert.doesNotMatch(await msg(page), /door words/);
+    if (door.json && door.json.message) assert.match(await msg(page), /door words/); // the door's own words are shown
   }
 });
 
@@ -412,7 +413,7 @@ test('chat: at 20 turns the chat stops and points to the other ways; when the do
   await t.page.waitForFunction(() => /long chat/.test(document.getElementById('w1-sc-chatlog').textContent));
   assert.equal(chatCalls(calls).length, 21);
   assert.equal(chatCalls(calls)[20].turns.length, 20);
-  for (const door of [{ json: { ok: false, error: 'bad_action', message: 'x' } }, { json: { ok: false, error: 'drafter_missing' } }]) {
+  for (const door of [{ json: { ok: false, error: 'bad_action', message: 'The chat helper is not available yet.' } }, { json: { ok: false, error: 'drafter_missing' } }]) {
     calls = [];
     const { page } = await openApp(FLOW({ chat: door }), calls);
     await load(page); await toChat(page);
@@ -510,3 +511,448 @@ test('chat: a text file is the first turn as a file document with its text; a PD
   await page.evaluate(() => { w1ScStep('saveDraft', { connectionId: 'cc', config: {} }, w1ScAfterDraft); });
   await page.waitForFunction(() => /Saved for your country, without any login/.test(document.getElementById('w1-sc-msg').textContent));
 });
+
+// ---- Rawan's first tries (link needed a login, paste was refused): what the paste sends, and every door answer shown in the door's own words ----
+const REFUSE = (error, message, extra) => ({ json: Object.assign({ ok: false, error, message, reason: 'E-' + error.toUpperCase(), next: 'paste_text', retryable: false, keepChat: true }, extra || {}) });
+const noOpening = async (page) => assert.equal((await text(page)).split('Tell us about the shipping company').length - 1, 1, 'the opening message is shown once');
+
+test('chat: sellerLanguage is sent only as the first part of the browser language and only when the door can accept it (never an empty, a long or an odd value)', { skip }, async () => {
+  for (const [lang, want] of [['en-US', 'en'], ['zh-Hans-CN', 'zh'], ['ar', 'ar'], ['', undefined], ['!!', undefined], ['x', undefined]]) {
+    const calls = [];
+    const { page } = await openApp((b) => (b.action === 'chat' ? { json: ASK1 } : FLOW()(b)), calls);
+    await page.evaluate((l) => Object.defineProperty(navigator, 'language', { get: () => l, configurable: true }), lang);
+    await load(page); await toChat(page);
+    await say(page, 'Our API: GET /track');
+    await page.waitForFunction(() => /name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+    const first = chatCalls(calls)[0];
+    assert.equal(first.sellerLanguage, want, 'language ' + JSON.stringify(lang));
+    assert.equal('sellerLanguage' in first, want !== undefined);
+    assert.deepEqual(Object.keys(first).sort(), want ? ['action', 'connectionId', 'document', 'sellerLanguage', 'token'] : ['action', 'connectionId', 'document', 'token']);
+    assert.deepEqual(first.document, { kind: 'text', text: 'Our API: GET /track' });
+    await page.close();
+  }
+});
+
+test('chat: a refusal is shown in the door\'s own words (message), with what to do next and the short code; the chat is kept and the next paste is a first turn again, answered ok without repeating the opening message', { skip }, async () => {
+  const calls = [];
+  const replies = [REFUSE('needs_login', 'That page asks for a login, so we cannot read it. Paste the text of the page instead.', { next: 'paste_text', reason: 'E-NEEDS-LOGIN' }), REFUSE('bad_input', 'Something in your message could not be accepted.', { field: 'sellerLanguage', next: 'change_input', reason: 'E-BAD-INPUT' }), { json: ASK1 }];
+  const { page } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'https://docs.carrier.test/api');
+  await page.waitForFunction(() => /asks for a login/.test(document.getElementById('w1-sc-chatlog').textContent));
+  let l = await log(page);
+  assert.match(l, /That page asks for a login, so we cannot read it\. Paste the text of the page instead\./);
+  assert.match(l, /\[E-NEEDS-LOGIN\]/); assert.doesNotMatch(l, /Something went wrong|We could not finish that/);
+  assert.deepEqual(chatCalls(calls)[0].document, { kind: 'link', url: 'https://docs.carrier.test/api' });
+  await say(page, 'Our API: GET /track');
+  await page.waitForFunction(() => /could not be accepted/.test(document.getElementById('w1-sc-chatlog').textContent));
+  l = await log(page);
+  assert.match(l, /Part not accepted: sellerLanguage/); assert.match(l, /Change what you sent and try again\./);
+  await say(page, 'Our API: GET /track');
+  await page.waitForFunction(() => /name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.equal(chatCalls(calls).length, 3);
+  for (const c of chatCalls(calls)) assert.ok('document' in c && !('turns' in c) && !('documentText' in c), 'every try is still a first turn');
+  await noOpening(page);
+  assert.equal(await page.$eval('#w1-sc-chat-input', (e) => e.value), '');
+  assert.equal(acts(calls, 'saveDraft').length, 0);
+  await page.close();
+});
+
+test('chat: every refusal code shows the door\'s message verbatim (needs_login, bad_link, fetch_failed, empty, needs_javascript, bad_input, answer_too_long, internal, ai_not_ready, daily_limit_reached)', { skip }, async () => {
+  const codes = ['needs_login', 'bad_link', 'fetch_failed', 'empty', 'needs_javascript', 'bad_input', 'answer_too_long', 'internal', 'ai_not_ready', 'daily_limit_reached'];
+  const replies = codes.map((c) => REFUSE(c, 'Door words for ' + c + '.', { retryable: c === 'internal' }));
+  const calls = [];
+  const { page } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  for (const c of codes) {
+    await say(page, 'try ' + c);
+    await page.waitForFunction((s) => document.getElementById('w1-sc-chatlog').textContent.indexOf(s) >= 0, 'Door words for ' + c + '.');
+  }
+  const l = await log(page);
+  assert.doesNotMatch(l, /Something went wrong|We could not finish that/);
+  assert.equal(chatCalls(calls).length, codes.length);
+  await noOpening(page);
+  await page.close();
+});
+
+test('chat: a key-looking message is not kept and the seller is pointed to the key box (the door\'s words are not needed to say so)', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp((b) => (b.action === 'chat' ? REFUSE('secret_in_chat', 'That looks like a key.', { next: 'change_input' }) : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'my password is hunter2hunter2');
+  await page.waitForFunction(() => /separate key boxes|own box|key or a password/.test(document.getElementById('w1-sc-chatlog').textContent));
+  assert.doesNotMatch(await log(page), /hunter2/);
+  await page.close();
+});
+
+test('chat: an answer that is not understood, a summary without its config and an ask without a question are said in words; the chat and the text are kept; nothing goes back to the opening message', { skip }, async () => {
+  const calls = [];
+  const replies = [{ json: { ok: true, step: 'weird' } }, { json: { ok: true, step: 'ask' } }, { json: { ok: true, step: 'summary', summary: { lines: ['x'] } } }, { json: ASK1 }];
+  const { page } = await openApp((b) => (b.action === 'chat' ? replies.shift() : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  for (let i = 0; i < 3; i++) { await say(page, 'text ' + i); await page.waitForFunction((n) => document.getElementById('w1-sc-chatlog').textContent.split('does not understand').length - 1 >= n, i + 1); }
+  assert.doesNotMatch(await log(page), /Something went wrong/);
+  assert.match(await log(page), /text 0/); assert.match(await log(page), /text 2/);
+  await say(page, 'text 3');
+  await page.waitForFunction(() => /name of the shipping company/.test(document.getElementById('w1-sc-chatlog').textContent));
+  for (const c of chatCalls(calls)) assert.ok('document' in c && !('turns' in c));
+  await noOpening(page);
+  await page.close();
+});
+
+test('chat: a shipping company the setup cannot express yet (step unsupported) shows the door\'s message and the other ways; nothing is saved; the chat stops with the text kept', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp((b) => (b.action === 'chat' ? { json: { ok: true, step: 'unsupported', reason: 'oauth_user_consent', message: 'This company needs you to approve access on its own site first.', alternatives: ['send_list', 'tell_support'], documentText: 'DOC TEXT', truncated: false } } : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'Our API: GET /track');
+  await page.waitForFunction(() => /approve access on its own site/.test(document.getElementById('w1-sc-chatlog').textContent));
+  const l = await log(page);
+  assert.match(l, /Nothing was saved/); assert.doesNotMatch(l, /Something went wrong/);
+  assert.equal(await page.$eval('[data-w1-sc="Send"]', (e) => e.disabled), true);
+  assert.equal(acts(calls, 'saveDraft').length, 0);
+  await noOpening(page);
+  await page.close();
+});
+
+test('chat: a later answer over 800 characters is not sent (the text stays, in words); the question is cut to 400 characters; a later turn never carries an empty or odd field', { skip }, async () => {
+  const calls = [];
+  const LONGQ = Object.assign({}, ASK1, { question: 'Q'.repeat(450) });
+  const { page } = await openApp((b) => (b.action === 'chat' ? { json: calls.filter((c) => c.action === 'chat').length === 1 ? LONGQ : ASK2 } : FLOW()(b)), calls);
+  await load(page); await toChat(page);
+  await say(page, 'Our API: GET /track');
+  await page.waitForFunction(() => /QQQQ/.test(document.getElementById('w1-sc-chatlog').textContent));
+  await say(page, 'A'.repeat(801));
+  await page.waitForFunction(() => /up to 800 characters/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.equal(chatCalls(calls).length, 1);
+  assert.equal(await page.$eval('#w1-sc-chat-input', (e) => e.value.length), 801);
+  await say(page, 'Fast Ship');
+  await page.waitForFunction(() => /Does it support cancelling/.test(document.getElementById('w1-sc-chatlog').textContent));
+  const second = chatCalls(calls)[1];
+  assert.equal(second.turns.length, 1); assert.equal(second.turns[0].question.length, 400); assert.equal(second.turns[0].answer, 'Fast Ship');
+  assert.equal(typeof second.documentText, 'string'); assert.ok(second.documentText.length > 0);
+  for (const k of Object.keys(second)) assert.ok(second[k] !== '' && second[k] !== null && second[k] !== undefined, k);
+  await page.close();
+});
+
+test('other steps show the door\'s message too: a refused saveDraft says the door\'s words, what to do next and the code; no refusal says "Something went wrong"', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ saveDraft: REFUSE('save_failed', 'The setup could not be stored just now.', { next: 'retry', retryable: true, reason: 'E-SAVE' }) }), calls);
+  await load(page);
+  await fill(page, 'w1-sc-label', 'N'); await tap(page, '[data-w1-sc="Start"]'); await page.waitForSelector('#w1-sc-ready', { state: 'attached' });
+  await fill(page, 'w1-sc-ready', '{"route":"api"}');
+  await tap(page, '[data-w1-sc="Use this setup"]');
+  await page.waitForFunction(() => /could not be stored just now/.test(document.getElementById('w1-sc-msg').textContent));
+  const m = await msg(page);
+  assert.match(m, /You can try again\./); assert.match(m, /\[E-SAVE\]/); assert.doesNotMatch(m, /Something went wrong/);
+  await page.close();
+});
+
+// ---- Step 3 always before Step 4; Remove; reuse; approved carriers in one step ----
+test('after "These addresses are right" Step 3 (keys) shows before Step 4, and Step 4 is disabled with a plain reason until the keys are saved', { skip }, async () => {
+  const calls = [];
+  // The door answers no names on the draft and an empty refresh the first time would hide Step 3; the address review lists the key names, refresh answers them.
+  const { page } = await openApp(FLOW({ draft: { json: { ok: true, version: 1, state: 'needs_info', hostReview: HR, questions: [] } } }), calls);
+  await load(page); await toHosts(page);
+  await tap(page, '[data-w1-sc="These addresses are right"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$('#w1-sc-key-0') !== null, true);
+  assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.type), 'password');
+  const t = await text(page);
+  assert.ok(t.indexOf('Step 3') < t.indexOf('Step 4'));
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.equal(await page.$eval('[data-w1-sc="Test"]', (e) => e.disabled), true);
+  assert.match(await page.$eval('#w1-sc-test-reason', (e) => e.textContent), /opens after your keys are saved/);
+  assert.equal(acts(calls, 'test').length, 0);
+  // Saving the key opens Step 4.
+  await fill(page, 'w1-sc-key-0', 'secret-value');
+  await tap(page, '[data-w1-sc="Save key"]');
+  await page.waitForFunction(() => document.getElementById('w1-sc-track') && !document.getElementById('w1-sc-track').disabled);
+  assert.equal(await page.$('#w1-sc-key-0'), null);
+  // The key never went through the chat door action.
+  assert.equal(acts(calls, 'chat').length, 0);
+  await page.close();
+});
+
+test('Remove: every attempt that is not connected has Remove with the confirmation; a connected one does not; the door gets remove once, then the list is read again', { skip }, async () => {
+  const calls = []; const asked = [];
+  const LST = { ok: true, connections: [
+    { id: CID, label: 'Done', route: 'api', state: 'connected', hostsConfirmed: true },
+    { id: '22222222-2222-4222-8222-222222222222', label: 'Half', route: 'api', state: 'needs_info', hostsConfirmed: false },
+    { id: '33333333-3333-4333-8333-333333333333', label: 'Old', route: 'api', state: 'disabled', hostsConfirmed: true }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, remove: { json: { ok: true } } }), calls);
+  page.removeAllListeners('dialog'); page.on('dialog', (d) => { asked.push(d.message()); d.accept(); });
+  await load(page);
+  assert.equal(await page.$$eval('[data-w1-sc-remove]', (a) => a.length), 2);
+  await page.evaluate(() => document.querySelectorAll('[data-w1-sc-remove]')[0].click());
+  await page.waitForFunction(() => true); await page.waitForTimeout(400);
+  assert.match(asked[0], /This removes this attempt/);
+  assert.deepEqual(acts(calls, 'remove'), [{ token: 'login-jwt', action: 'remove', connectionId: '22222222-2222-4222-8222-222222222222' }]);
+  assert.ok(acts(calls, 'list').length >= 2);
+  await page.close();
+});
+
+test('Remove: a refusal is shown in the door\'s words; a declined confirmation sends nothing', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'aa', label: 'Half', route: 'api', state: 'failed', hostsConfirmed: false }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, remove: REFUSE('bad_state', 'This one cannot be removed now.', { next: 'wait' }) }), calls);
+  await load(page);
+  page.removeAllListeners('dialog'); page.on('dialog', (d) => d.dismiss());
+  await page.evaluate(() => document.querySelector('[data-w1-sc-remove]').click()); await page.waitForTimeout(300);
+  assert.equal(acts(calls, 'remove').length, 0);
+  page.removeAllListeners('dialog'); page.on('dialog', (d) => d.accept());
+  await page.evaluate(() => document.querySelector('[data-w1-sc-remove]').click());
+  await page.waitForFunction(() => /cannot be removed now/.test(document.getElementById('w1-sc-msg').textContent));
+  await page.close();
+});
+
+test('starting a carrier with the same name reuses the unfinished attempt (any capitals, spaces or dashes) and does not call start', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'dd', label: 'Al-Waseet', route: 'api', state: 'needs_info', hostsConfirmed: false }, { id: 'ee', label: 'Other', route: 'api', state: 'connected', hostsConfirmed: true }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, carriers: { json: { ok: false, error: 'x' } } }), calls);
+  await load(page);
+  await fill(page, 'w1-sc-label', ' al waseet ');
+  await tap(page, '[data-w1-sc="Start"]');
+  await page.waitForFunction(() => W1_SC.cur && W1_SC.cur.id === 'dd');
+  assert.equal(acts(calls, 'start').length, 0);
+  // A connected attempt with the same name is NOT reused (a new one is started).
+  await page.evaluate(() => { w1ScForget(); w1ScLoad(); }); await page.waitForTimeout(400);
+  await fill(page, 'w1-sc-label', 'Other'); await tap(page, '[data-w1-sc="Start"]');
+  await page.waitForFunction(() => W1_SC.cur && W1_SC.cur.id === 'cc');
+  assert.equal(acts(calls, 'start').length, 1);
+  await page.close();
+});
+
+const APPROVED = { ok: true, country: 'IQ', carriers: [{ id: 'c-ok', name: 'Approved Co', host: 'api.approved.test', status: 'approved', route: 'api', credentials: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] }] };
+const quickFlow = (extra) => (b) => (b.action === 'carriers' ? { json: APPROVED }
+  : b.action === 'useCarrier' ? { json: { ok: true, shared: true, version: 1, state: 'needs_info', hostReview: Object.assign({}, HR, { credentialHosts: ['api.approved.test'] }), missing: ['user', 'pass'] } }
+  : b.action === 'connectApproved' ? { json: { ok: true, state: 'connected' } } : FLOW(extra)(b));
+
+test('approved carrier: tap it, the login opens at once (no address step, no tracking step), "Sent only to" the approved address, Connect checks once and shows Connected', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(quickFlow(), calls);
+  await load(page);
+  await tap(page, '[data-w1-sc="Approved Co"]');
+  await page.waitForSelector('#w1-sc-quick-1', { state: 'attached' });
+  let t = await text(page);
+  assert.match(t, /Merchant username/); assert.match(t, /Merchant password/); assert.match(t, /Sent only to api\.approved\.test/);
+  assert.doesNotMatch(t, /check the addresses|tracking number|Step 4/);
+  assert.equal(await page.$eval('#w1-sc-quick-1', (e) => e.type), 'password');
+  assert.deepEqual(acts(calls, 'confirmHosts').length, 1);
+  // Empty fields: nothing is sent.
+  await tap(page, '#w1-sc-quick-connect');
+  await page.waitForFunction(() => /fill in every field/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.equal(acts(calls, 'setCredential').length, 0);
+  await fill(page, 'w1-sc-quick-0', 'u1'); await fill(page, 'w1-sc-quick-1', 'p1');
+  await tap(page, '#w1-sc-quick-connect');
+  await waitText(page, /Connected/);
+  assert.deepEqual(acts(calls, 'setCredential').map((c) => c.name), ['user', 'pass']);
+  assert.equal(acts(calls, 'connectApproved').length, 1);
+  assert.equal(acts(calls, 'test').length, 0); assert.equal(acts(calls, 'confirm').length, 0);
+  assert.equal(acts(calls, 'chat').length, 0);
+  // Optional Test connection afterwards.
+  t = await text(page); assert.match(t, /Test connection/);
+  await fill(page, 'w1-sc-track', 'T9'); await tap(page, '#w1-sc-testconn');
+  await page.waitForFunction(() => document.getElementById('w1-sc-testout').textContent.length > 0);
+  assert.equal(acts(calls, 'confirm').length, 0);
+  await page.close();
+});
+
+test('approved carrier: a rejected login stays on the login screen with the door\'s words; a carrier that is not approved keeps the full steps', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(quickFlow({}), calls);
+  await page.unroute('**/*').catch(() => {});
+  await page.close();
+  const calls2 = [];
+  const f = (b) => (b.action === 'connectApproved' ? REFUSE('login_rejected', 'The shipping company did not accept this login.', { next: 'fix_key', reason: 'login_rejected', retryable: true })
+    : quickFlow()(b));
+  const { page: p2 } = await openApp(f, calls2);
+  await load(p2); await tap(p2, '[data-w1-sc="Approved Co"]'); await p2.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  await fill(p2, 'w1-sc-quick-0', 'u'); await fill(p2, 'w1-sc-quick-1', 'p');
+  await tap(p2, '#w1-sc-quick-connect');
+  await p2.waitForFunction(() => /did not accept this login/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.ok(await p2.$('#w1-sc-quick-0'));
+  await p2.close();
+  // Not approved (a pending listed carrier): still the full steps.
+  const calls3 = [];
+  const g = (b) => (b.action === 'carriers' ? { json: { ok: true, country: 'IQ', carriers: [{ id: 'p1', name: 'Pending Co', status: 'pending', route: 'api' }] } } : b.action === 'useCarrier' ? { json: USE } : FLOW()(b));
+  const { page: p3 } = await openApp(g, calls3);
+  await load(p3); await tap(p3, '[data-w1-sc="Pending Co"]'); await waitText(p3, /check the addresses/);
+  assert.equal(await p3.$('#w1-sc-quick-0'), null);
+  await p3.close();
+});
+
+test('approved carrier: an unfinished attempt with the same name is reused (no second start); the screen has no sideways scroll on a phone or a wide screen', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'dd', label: 'Approved Co', route: 'api', state: 'needs_info', hostsConfirmed: false }] };
+  const { page } = await openApp((b) => (b.action === 'list' ? { json: LST } : quickFlow()(b)), calls);
+  await load(page);
+  await tap(page, '[data-w1-sc="Approved Co"]');
+  await page.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  assert.equal(acts(calls, 'start').length, 0);
+  assert.equal(acts(calls, 'useCarrier')[0].connectionId, 'dd');
+  for (const w of [360, 1280]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+  }
+  await page.close();
+});
+
+test('approved carrier: when the door says use the full steps (switch off, not possible) the screen goes on with the keys step and the door\'s words; a rejected login empties the fields', { skip }, async () => {
+  const calls = [];
+  const f = (b) => (b.action === 'connectApproved' ? REFUSE('quick_connect_off', 'Quick connect is not available now.', { next: 'use_full_steps' }) : b.action === 'refresh' ? { json: { ok: true, missing: ['user', 'pass'] } } : quickFlow()(b));
+  const { page } = await openApp(f, calls);
+  await load(page); await tap(page, '[data-w1-sc="Approved Co"]'); await page.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  await fill(page, 'w1-sc-quick-0', 'u'); await fill(page, 'w1-sc-quick-1', 'p');
+  await tap(page, '#w1-sc-quick-connect');
+  await waitText(page, /Step 3: your keys/);
+  assert.match(await msg(page), /Quick connect is not available now/);
+  assert.equal(await page.$('#w1-sc-quick-0'), null);
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  await page.close();
+  const { page: p2 } = await openApp((b) => (b.action === 'connectApproved' ? REFUSE('login_rejected', 'The shipping company did not accept this login.', { retryable: true }) : quickFlow()(b)), []);
+  await load(p2); await tap(p2, '[data-w1-sc="Approved Co"]'); await p2.waitForSelector('#w1-sc-quick-0', { state: 'attached' });
+  await fill(p2, 'w1-sc-quick-0', 'u'); await fill(p2, 'w1-sc-quick-1', 'p'); await tap(p2, '#w1-sc-quick-connect');
+  await p2.waitForFunction(() => /did not accept/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.equal(await p2.$eval('#w1-sc-quick-0', (e) => e.value), '');
+  await p2.close();
+});
+
+test('the door may list missing keys as { name, label } objects: Step 3 still shows and the quick login still opens', { skip }, async () => {
+  const calls = [];
+  const objs = [{ name: 'apiKey', label: 'API key' }];
+  const { page } = await openApp(FLOW({ draft: { json: { ok: true, version: 1, state: 'needs_info', nextStep: 'confirm_hosts', hostReview: HR, missing: objs, questions: [] } }, refresh: { json: { ok: true, nextStep: 'enter_credentials', missing: objs } } }), calls);
+  await load(page); await toHosts(page);
+  await tap(page, '[data-w1-sc="These addresses are right"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.getAttribute('data-name')), 'apiKey');
+  await page.close();
+  const { page: p2 } = await openApp((b) => (b.action === 'useCarrier' ? { json: { ok: true, state: 'needs_info', hostReview: HR, missing: [{ name: 'user', label: 'U' }, { name: 'pass', label: 'P' }] } } : quickFlow()(b)), []);
+  await load(p2); await tap(p2, '[data-w1-sc="Approved Co"]');
+  await p2.waitForSelector('#w1-sc-quick-1', { state: 'attached' });
+  await p2.close();
+});
+
+test('Continue follows nextStep: an attempt at enter_credentials opens the keys step (never the test), even if the list did not say the addresses were confirmed', { skip }, async () => {
+  const calls = [];
+  const LST = { ok: true, connections: [{ id: 'kk', label: 'Kept', route: 'api', state: 'needs_info', hostsConfirmed: false, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] }] };
+  const { page } = await openApp(FLOW({ list: { json: LST }, refresh: { json: { ok: true, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] } } }), calls);
+  await load(page);
+  await tap(page, '[data-w1-sc="Continue"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.ok(await page.$('#w1-sc-key-1'));
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.equal(acts(calls, 'test').length, 0);
+  await page.close();
+});
+
+// ---- E-STATE: after a refusal the screen asks the door where the connection stands and follows nextStep ----
+const KEYS_NEXT = { ok: true, state: 'needs_info', nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] };
+const ESTATE = REFUSE('bad_state', 'That step is not possible yet. Do the earlier steps first.', { reason: 'E-STATE', next: 'change_input' });
+async function toTestStep(page) {
+  await page.evaluate(() => { W1_SC.cur = { id: 'cc', label: 'X', route: 'api', state: 'ready_to_test', hostsConfirmed: true }; W1_SC.missing = []; w1ScShow(); });
+  await page.waitForSelector('#w1-sc-track');
+}
+
+test('E-STATE at Step 4: the door\'s own words are shown, the screen asks refresh and follows nextStep back to the login boxes (Step 4 closed), and a button goes to the right step', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ test: ESTATE, refresh: { json: KEYS_NEXT } }), calls);
+  await load(page); await toTestStep(page);
+  await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$eval('#w1-sc-key-0', (e) => e.getAttribute('data-name')), 'user');
+  assert.equal(await page.$eval('#w1-sc-key-1', (e) => e.type), 'password');
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.match(await msg(page), /That step is not possible yet\./); assert.match(await msg(page), /\[E-STATE\]/);
+  assert.ok(await page.$('#w1-sc-gostep'));
+  assert.equal(acts(calls, 'refresh').length, 1);
+  await tap(page, '#w1-sc-gostep');
+  await page.waitForFunction(() => true); await page.waitForTimeout(300);
+  assert.equal(acts(calls, 'refresh').length, 2);
+  await waitText(page, /Step 3: your keys/);
+  await page.close();
+});
+
+test('any refused test or confirm goes back to the door\'s step; a lost connection or a pause does not refresh; a failed refresh keeps the message and the button', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW({ test: REFUSE('test_failed', 'The shipping company did not accept the login.', { reason: 'E-TEST', next: 'fix_key' }), refresh: { json: KEYS_NEXT } }), calls);
+  await load(page); await toTestStep(page);
+  await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.match(await msg(page), /did not accept the login/);
+  await page.close();
+  const c2 = [];
+  const p2 = await openApp((b) => (b.action === 'test' ? { abort: true } : FLOW()(b)), c2);
+  await load(p2.page); await toTestStep(p2.page); await fill(p2.page, 'w1-sc-track', 'T1'); await tap(p2.page, '[data-w1-sc="Test"]');
+  await p2.page.waitForFunction(() => /No answer/.test(document.getElementById('w1-sc-msg').textContent)); await p2.page.waitForTimeout(300);
+  assert.equal(acts(c2, 'refresh').length, 0); assert.ok(await p2.page.$('#w1-sc-track'));
+  await p2.page.close();
+  const c3 = [];
+  const p3 = await openApp(FLOW({ test: ESTATE, refresh: { status: 503, json: {} } }), c3);
+  await load(p3.page); await toTestStep(p3.page);
+  p3.page.removeAllListeners('dialog');
+  await fill(p3.page, 'w1-sc-track', 'T1'); await tap(p3.page, '[data-w1-sc="Test"]');
+  await p3.page.waitForFunction(() => /That step is not possible yet/.test(document.getElementById('w1-sc-msg').textContent));
+  assert.ok(await p3.page.$('#w1-sc-gostep')); assert.ok(await p3.page.$('#w1-sc-track'));
+  await p3.page.close();
+});
+
+test('after Remove the old screen state is dropped and the list is read again; starting again follows the door\'s answer (a reused attempt at the login step opens at the login boxes, not at Step 4 or Step 1)', { skip }, async () => {
+  const calls = [];
+  let removed = false;
+  const LST = () => ({ ok: true, connections: removed ? [] : [{ id: 'dd', label: 'Half', route: 'api', state: 'needs_info', hostsConfirmed: true, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }] }] });
+  const door = (b) => (b.action === 'list' ? { json: LST() } : b.action === 'remove' ? (removed = true, { json: { ok: true, removed: true } })
+    : b.action === 'start' ? { json: { ok: true, reused: false, connection: { id: 'dd2', label: b.label, route: b.route, state: 'needs_info' }, nextStep: 'enter_credentials', missing: [{ name: 'user', label: 'Merchant username' }, { name: 'pass', label: 'Merchant password' }] } }
+    : FLOW()(b));
+  const { page } = await openApp(door, calls);
+  await load(page);
+  // Old screen state that must not survive the Remove.
+  await page.evaluate(() => { W1_SC.test = { result: { status: 'in_transit' }, unknown: [], confirmToken: 'old' }; W1_SC.lastTrack = 'OLD'; });
+  await page.evaluate(() => document.querySelector('[data-w1-sc-remove]').click());
+  await page.waitForFunction(() => W1_SC.conns.length === 0);
+  assert.equal(await page.evaluate(() => W1_SC.test === null && W1_SC.cur === null && W1_SC.lastTrack === ''), true);
+  assert.ok(acts(calls, 'list').length >= 2);
+  await fill(page, 'w1-sc-label', 'Half'); await tap(page, '[data-w1-sc="Start"]');
+  await waitText(page, /Step 3: your keys/);
+  assert.equal(await page.$('#w1-sc-doc'), null);
+  assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);
+  assert.ok(await page.$('#w1-sc-key-1'));
+  await page.close();
+});
+
+test('start answered with send_document opens Step 1; confirm_hosts without a token also goes back to the instructions, never to Step 4', { skip }, async () => {
+  for (const ns of ['send_document', 'confirm_hosts']) {
+    const { page } = await openApp(FLOW({ start: { json: { ok: true, connection: { id: 'z1', label: 'Z', route: 'api', state: 'draft' }, nextStep: ns, missing: [] } } }), []);
+    await load(page); await fill(page, 'w1-sc-label', 'Z'); await tap(page, '[data-w1-sc="Start"]');
+    await page.waitForSelector('#w1-sc-doc', { state: 'attached' });
+    assert.equal(await page.$('#w1-sc-track'), null);
+    await page.close();
+  }
+});
+
+for (const theme of ['light', 'dark']) {
+  for (const size of [{ width: 360, height: 800 }, { width: 1280, height: 900 }]) {
+    test('E-STATE message and its button (' + theme + ', ' + size.width + 'px): text and button contrast, button at least 44 px high, no sideways scroll', { skip }, async () => {
+      const { page } = await openApp(FLOW({ test: ESTATE, refresh: { json: KEYS_NEXT } }), []);
+      await page.setViewportSize(size);
+      await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t); }, theme);
+      await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
+      await load(page); await toTestStep(page);
+      await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
+      await page.waitForSelector('#w1-sc-gostep'); await waitText(page, /Step 3: your keys/);
+      const r = await page.evaluate(() => {
+        const cv = document.createElement('canvas'); cv.width = 1; cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+        const rgba = (css) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = '#000'; cx.fillStyle = css; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3]]; };
+        const bgOf = (el) => { for (let n = el; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] === 255) return c; } return rgba(getComputedStyle(document.body).backgroundColor); };
+        const lum = (c) => { const f = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+        const ratio = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+        const out = {};
+        for (const id of ['w1-sc-msg', 'w1-sc-gostep']) { const e = document.getElementById(id); out[id] = ratio(rgba(getComputedStyle(e).color), bgOf(e)); }
+        const b = document.getElementById('w1-sc-gostep'); out.border = ratio(rgba(getComputedStyle(b).borderTopColor), bgOf(b.parentElement)); out.h = b.getBoundingClientRect().height;
+        out.scroll = document.documentElement.scrollWidth <= window.innerWidth + 1;
+        return out;
+      });
+      assert.ok(r['w1-sc-msg'] >= 4.5, JSON.stringify(r)); assert.ok(r['w1-sc-gostep'] >= 4.5, JSON.stringify(r)); assert.ok(r.border >= 3, JSON.stringify(r)); assert.ok(r.scroll);
+      await page.close();
+    });
+  }
+}
