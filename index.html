@@ -24175,7 +24175,7 @@ async function w1ScLoad() {
 // "Ad campaigns" chat: its OWN new chat in the Ads section (it does not touch, wrap or reuse the main AI chat). One plain question at a time until the door's checklist says the draft is complete (the door
 // decides what is missing, never the chat), then ONE summary box with the exact budget and daily limit, then one confirm tap each for the campaign, the ad set and the ad, and a separate fourth tap to turn it
 // on. Everything is created PAUSED. The same chat pauses, resumes, renames, changes the budget of and deletes what exists. The picture or video is picked and uploaded by the app; no key, token or password is typed here.
-// The screen keeps its own draft on the screen (no storage) and sends it each turn; the server keeps no chat. Own switch W1_CC.flag (OFF) and own limit W1_CC.maxTurns per draft.
+// The screen keeps its own draft on the screen (no storage) and sends it each turn; the server keeps no chat. Own switch W1_CC.flag (ON: the card appears only after a real checklist answer from the door) and own limit W1_CC.maxTurns per draft.
 // BUILT AGAINST FAKE ANSWERS from F2's contract (docs/ads-chat-campaign-design.md section 7). EVERY door name and field name is in the ONE block below (W1_CC_DOOR and W1_CC_FIELDS): if F2 renames something,
 // only that block changes. Every write is sent once and never resent. A door that is off (503/404/502, not_available, not_ready, refused connection), no login or any odd answer shows nothing.
 const W1_CC_DOOR = {
@@ -24224,7 +24224,7 @@ const W1_CC_TEXT = {
     badToken: 'This confirmation is not valid or has expired. Nothing was changed. Prepare it again.', stale: 'Something changed since you looked, so nothing was changed. Prepare it again.', alreadyUsed: 'This confirmation was already used. Nothing was changed. Check what exists.',
     bad_file: 'That file cannot be used.', too_big: 'That file is too big.', bad_url: 'That video address cannot be used. Nothing was sent.', refused: 'Facebook did not accept that file. Nothing was sent.', unverified: 'Facebook said yes, but the check did not show it. Check your ads before you try again.', failedStep: 'Not done', unconfirmed: 'No answer from Facebook. It was not resent. Check what exists before you try again.', failed: 'Something went wrong. Nothing was changed.' }
 };
-const W1_CC = { flag: false, mediaLocked: false, turns: 0, maxTurns: 40, off: false, busy: false, shown: false, open: false, draft: null, log: [], q: null, missing: null, summary: null, mode: '', steps: null, created: [], plan: null, items: null, target: null, pausedUntil: 0, opts: null };
+const W1_CC = { flag: true, mediaLocked: false, turns: 0, maxTurns: 40, off: false, busy: false, shown: false, open: false, draft: null, log: [], q: null, missing: null, summary: null, mode: '', steps: null, created: [], plan: null, items: null, target: null, pausedUntil: 0, opts: null };
 const W1_CC_SECRET = /(EAA[A-Za-z0-9]{20,}|[A-Za-z0-9_-]{40,}|pass(word)?\b|\btoken\b|secret|api[ _-]?key|bearer\s)/i;
 
 async function w1CcPost(action, extra, url) {

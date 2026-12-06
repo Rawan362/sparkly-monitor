@@ -24,7 +24,7 @@ test('the new block and this file are plain ASCII; no seller id, no table addres
   for (const t of [block, fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')]) assert.equal([...t].filter((c) => c.charCodeAt(0) > 127).length, 0);
   assert.ok(!/\/rest\/v1\//.test(block));
   assert.ok(!/seller_id|chat_id|innerHTML/.test(block.replace(/\/\/.*$/gm, '')));
-  assert.ok(/W1_CC\s*=\s*\{ flag: false/.test(block));
+  assert.ok(/W1_CC\s*=\s*\{ flag: true/.test(block));
 });
 
 function makeServer() {
@@ -78,9 +78,9 @@ const opened = async (handler, calls) => { const r = await openApp(handler, call
 const area = (page) => page.$eval('#w1-cc-body', (e) => e.textContent);
 const STATUS = (b) => (b.action === 'checklist' ? { json: { fields: [] } } : null);
 
-test('flag OFF: nothing is asked and nothing is shown', { skip }, async () => {
+test('flag OFF (switched off on the screen): nothing is asked and nothing is shown', { skip }, async () => {
   const calls = []; const { page } = await openApp(() => ({ json: { ok: true } }), calls);
-  await page.evaluate(async () => { await w1CcProbe(); w1CcOpenPanel(); });
+  await page.evaluate(async () => { W1_CC.flag = false; await w1CcProbe(); w1CcOpenPanel(); });
   assert.deepEqual(calls, []);
   assert.equal(await page.$('#w1-cc-panel'), null); assert.equal(await page.$('#w1-cc-open-card'), null);
 });
