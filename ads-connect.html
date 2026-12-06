@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://sparklly.site https://qfmmoobwzuhiimmjixes.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Connect Facebook Ads</title>
+<style>
+  :root {
+    --bg: #F7F4ED; --panel: #FFFFFF; --border: #E1DACB; --edge: #8A8576; --text: #2A2A26; --subtle: #5C5850;
+    --accent: #2E4A87; --on-accent: #FFFFFF; --danger-text: #A32B24; --ok-text: #1F6B3A;
+  }
+  html[data-theme="dark"] {
+    --bg: #121110; --panel: #1A1917; --border: #2E2C28; --edge: #78756B; --text: #ECEAE6; --subtle: #ABA89E;
+    --accent: #7297EE; --on-accent: #10152A; --danger-text: #F2918A; --ok-text: #7FD39B;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; padding: 24px 16px 48px; }
+  main { max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .sub { color: var(--subtle); font-size: 14px; margin: 0 0 18px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .line { font-size: 15px; margin: 0 0 10px; }
+  .good { color: var(--ok-text); font-weight: 600; }
+  .bad { color: var(--danger-text); }
+  .note { color: var(--subtle); font-size: 13.5px; margin: 8px 0 0; }
+  button, a.btn {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; margin: 6px 8px 0 0;
+    border-radius: 10px; border: 1px solid var(--edge); background: transparent; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; text-decoration: none;
+  }
+  button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button[disabled] { opacity: .6; cursor: not-allowed; }
+  .acct { display: flex; width: 100%; justify-content: space-between; text-align: left; margin: 8px 0 0; }
+  .acct[aria-pressed="true"] { border-color: var(--accent); border-width: 2px; }
+  .tag { color: var(--ok-text); font-weight: 600; margin-left: 12px; }
+  #msg { min-height: 22px; margin: 12px 0 0; font-size: 14.5px; }
+  h2 { font-size: 15px; margin: 16px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect Facebook Ads</h1>
+  <p class="sub">Read-only: Sparkly can look at your ads. It cannot change them from here.</p>
+  <div class="card" id="card" aria-live="polite"></div>
+  <p id="msg" role="status"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  var DOOR = 'https://sparklly.site/webhook/seller-ads-connect';
+  var SUPABASE_URL = 'https://qfmmoobwzuhiimmjixes.supabase.co';
+  var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFmbW1vb2J3enVoaWltbWppeGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2OTMzNDcsImV4cCI6MjA5NDI2OTM0N30.ZC81X_-Fe3tjPDhL7s6oemlTJDuIWRnguDIq3ZklxeA'; // the public sign-in key, the same one the app uses; it is not a secret
+  var T = {
+    working: 'Working...', connect: 'Connect Facebook (read-only)', disconnect: 'Disconnect', connected: 'Connected', readOnly: 'Read-only', manage: 'Can manage ads',
+    notConnected: 'Facebook Ads is not connected yet. You go to Facebook\'s own page to log in. Sparkly never sees your Facebook password.',
+    pick: 'Choose the ad account to use:', noAccounts: 'No ad accounts were found on this Facebook login.', selected: 'Selected', chosen: 'Ad account chosen.',
+    disconnected: 'Disconnected. The saved connection was removed.', disconnectAsk: 'Disconnect Facebook Ads? The saved connection is removed.',
+    waiting: 'Waiting for approval. Connecting Facebook Ads is not open for your account yet.',
+    signedOut: 'Your sign-in has ended. Open the Sparkly app, sign in, then come back to this page.', openApp: 'Open the Sparkly app',
+    unavailable: 'Connecting Facebook Ads is not available yet. Nothing was changed.', network: 'No answer. Nothing was changed. Check your connection and try again.',
+    failed: 'We could not finish that and nothing was changed. Try again.', badUrl: 'The Facebook address was not valid, so nothing was opened.',
+    busy: 'Too many tries. Wait a moment, then try again.', badReturn: 'This return link is not valid. Start again with the button.', loading: 'Checking your connection...'
+  };
+  var card = document.getElementById('card'); var msg = document.getElementById('msg');
+  var busy = false;
+
+  function theme() {
+    var m = 'system'; try { m = localStorage.getItem('sparkly_theme') || 'system'; } catch (e) { m = 'system'; }
+    var dark = m === 'dark' || (m !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  }
+  theme();
+
+  function el(tag, text, cls) { var e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function say(text, bad) { msg.textContent = text || ''; msg.className = bad ? 'bad' : ''; }
+  function safe(v) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300) : ''; }
+  function btn(text, fn, main) { var b = el('button', text, main ? 'main' : ''); b.type = 'button'; b.addEventListener('click', fn); return b; }
+
+  // The login token is only read here and sent to the door. It is never shown, logged or stored by this page (a renewed login is saved the way the app saves it).
+  function expiresIn(t) {
+    try { var p = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return p && p.exp ? p.exp * 1000 - Date.now() : -1; } catch (e) { return -1; }
+  }
+  async function loginToken() {
+    var t = null; var rt = null;
+    try { t = localStorage.getItem('sparkly_auth_token'); rt = localStorage.getItem('sparkly_refresh_token'); } catch (e) { /* none */ }
+    if (t && t.split('.').length === 3 && expiresIn(t) > 60000) return t;
+    if (!rt) return null;
+    try {
+      var r = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: rt }) });
+      var d = await r.json();
+      if (!r.ok || !d.access_token) return null;
+      try { localStorage.setItem('sparkly_auth_token', d.access_token); if (d.refresh_token) localStorage.setItem('sparkly_refresh_token', d.refresh_token); } catch (e) { /* the new login is still used now */ }
+      return d.access_token;
+    } catch (e) { return null; }
+  }
+  async function call(action, extra) {
+    var token = await loginToken(); if (!token) return { ok: false, code: 'nologin' };
+    try {
+      var r = await fetch(DOOR, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+      if (r.status === 429) return { ok: false, code: 'busy' };
+      if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, code: 'off' };
+      var j = await r.json();
+      if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+      if (j.ok === false && j.code === 'not_available') return { ok: false, code: 'off' };
+      return j;
+    } catch (e) { return { ok: false, code: 'network' }; }
+  }
+  function refusal(r) {
+    if (r.code === 'nologin') return T.signedOut;
+    if (r.code === 'off') return T.unavailable;
+    if (r.code === 'network') return T.network;
+    if (r.code === 'busy') return T.busy;
+    return safe(r.message) || T.failed;
+  }
+  function waitingView() { clear(card); card.appendChild(el('p', T.waiting, 'line')); }
+  function signedOutView() {
+    clear(card); card.appendChild(el('p', T.signedOut, 'line'));
+    var a = el('a', T.openApp, 'btn'); a.href = '/'; card.appendChild(a);
+  }
+  function notConnectedView() {
+    clear(card); card.appendChild(el('p', T.notConnected, 'line'));
+    card.appendChild(btn(T.connect, startLogin, true));
+  }
+  function facebookUrl(u) {
+    try { var x = new URL(String(u)); return x.protocol === 'https:' && (x.hostname === 'facebook.com' || /\.facebook\.com$/.test(x.hostname)) ? x.href : ''; } catch (e) { return ''; }
+  }
+  async function guard(fn) {
+    if (busy) return; busy = true; say(T.working, false);
+    try { await fn(); } finally { busy = false; if (msg.textContent === T.working) say('', false); }
+  }
+  function startLogin() {
+    guard(async function () {
+      var r = await call('start', { mode: 'read_only' });
+      if (r.ok === true && r.state === 'waiting_for_approval') { say('', false); waitingView(); return; }
+      if (r.ok !== true) { say(refusal(r), true); return; }
+      var u = facebookUrl(r.url);
+      if (!u) { say(T.badUrl, true); return; }
+      say('', false);
+      window.location.assign(u);
+    });
+  }
+  function connectedView(status, accounts, selected) {
+    clear(card);
+    var l = el('p', '', 'line'); l.appendChild(el('span', T.connected, 'good'));
+    l.appendChild(document.createTextNode('  |  ' + (status && status.mode === 'manage' ? T.manage : T.readOnly))); card.appendChild(l);
+    if (accounts) {
+      if (!accounts.length) card.appendChild(el('p', T.noAccounts, 'note'));
+      else {
+        card.appendChild(el('h2', T.pick));
+        accounts.forEach(function (a) {
+          if (!a || typeof a !== 'object') return;
+          var id = String(a.id || '').replace(/^act_/, ''); if (!id) return;
+          var label = safe(a.name) || T.connected; if (typeof a.currency === 'string' && a.currency) label += ' (' + safe(a.currency).slice(0, 8) + ')';
+          var b = el('button', '', 'acct'); b.type = 'button'; b.setAttribute('aria-pressed', String(id === String(selected || '').replace(/^act_/, '')));
+          b.appendChild(el('span', label)); if (b.getAttribute('aria-pressed') === 'true') b.appendChild(el('span', T.selected, 'tag'));
+          b.addEventListener('click', function () { pick(id, status, accounts); });
+          card.appendChild(b);
+        });
+      }
+    }
+    var d = btn(T.disconnect, disconnect, false); d.style.marginTop = '16px'; card.appendChild(d);
+  }
+  async function showConnected(status) {
+    var r = await call('accounts');
+    if (r.ok !== true) { connectedView(status, null, null); say(refusal(r), true); return; }
+    connectedView(status, Array.isArray(r.accounts) ? r.accounts : [], r.selected);
+  }
+  function pick(id, status, accounts) {
+    guard(async function () {
+      var r = await call('select_account', { adAccountId: id });
+      if (r.ok !== true) { say(refusal(r), true); return; }
+      connectedView(status, accounts, r.adAccountId || id); say(T.chosen, false);
+    });
+  }
+  function disconnect() {
+    if (!window.confirm(T.disconnectAsk)) return;
+    guard(async function () {
+      var r = await call('disconnect');
+      if (r.ok !== true) { say(refusal(r), true); return; }
+      notConnectedView(); say(T.disconnected, false);
+    });
+  }
+  async function showStatus() {
+    clear(card); card.appendChild(el('p', T.loading, 'line'));
+    var r = await call('status');
+    if (r.ok !== true) { if (r.code === 'nologin') signedOutView(); else { notConnectedView(); say(refusal(r), true); } return; }
+    if (r.state === 'connected' || r.connected === true) { await showConnected(r); return; }
+    if (r.state === 'waiting_for_approval' || r.canConnect === false) { waitingView(); return; }
+    notConnectedView();
+  }
+  // Coming back from Facebook: the address holds `code` and `state` (or `error`). They are sent once to the door and removed from the address at once.
+  async function handleReturn(code, state, error) {
+    var r = await call('callback', { code: code, state: state, error: error || undefined });
+    if (r.ok !== true) { if (r.code === 'nologin') { signedOutView(); return; } await showStatus(); say(refusal(r), true); return; }
+    if (r.state === 'waiting_for_approval') { waitingView(); return; }
+    if (r.state === 'declined') { notConnectedView(); say(safe(r.message) || T.failed, true); return; }
+    await showConnected({ mode: r.mode }); say('', false);
+  }
+  function start() {
+    var q = new URLSearchParams(window.location.search);
+    var code = q.get('code') || ''; var state = q.get('state') || ''; var error = q.get('error') || '';
+    if (code.length > 4096 || state.length > 4096) { code = ''; state = ''; error = ''; }
+    var returned = !!(code || state || error);
+    try { window.history.replaceState(null, '', window.location.pathname); } catch (e) { /* address kept */ }
+    if (!returned) { guard(showStatus); return; }
+    if (!state) { notConnectedView(); say(T.badReturn, true); return; }
+    guard(function () { return handleReturn(code, state, error ? 'denied' : ''); });
+  }
+  start();
+})();
+</script>
+</body>
+</html>
