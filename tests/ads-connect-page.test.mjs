@@ -23,7 +23,7 @@ test('the page is plain ASCII, has no innerHTML, no key or secret, and is not li
   assert.ok(!/EAA[A-Za-z0-9]{20}/.test(page_html));
   assert.ok(/Content-Security-Policy/.test(page_html));
   assert.ok(/name="robots" content="noindex/.test(page_html));
-  for (const f of ['index.html', 'sw.js', 'manifest.json']) assert.ok(!/ads-connect\.html/.test(fs.readFileSync(path.join(root, f), 'utf8')), f);
+  for (const f of ['index.html', 'sw.js', 'manifest.json']) assert.ok(!/ads-connect/.test(fs.readFileSync(path.join(root, f), 'utf8')), f);
   assert.ok(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('').every((c) => c.charCodeAt(0) < 128));
 });
 
