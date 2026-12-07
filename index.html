@@ -25454,7 +25454,7 @@ function w1AdvStr(v) { return typeof v === 'string' ? v : ''; }
 function w1AdvNum(v) { return typeof v === 'number' && isFinite(v) ? String(Math.round(v * 100) / 100) : ''; }
 function w1AdvMoney(v, cur) { const n = w1AdvNum(v); return n ? n + (cur ? ' ' + cur : '') : ''; }
 function w1AdvBtn(text, fn, cls, id) { const b = w1AdvEl('button', text, 'w1adv-btn' + (cls ? ' ' + cls : '')); b.type = 'button'; b.addEventListener('click', fn); if (id) b.id = id; return b; }
-function w1AdvNotice(text, kind) { const n = document.getElementById('w1adv-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' ? 'w1adv-error' : 'w1adv-info') : ''; }
+function w1AdvNotice(text, kind) { const n = document.getElementById('w1adv-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' && !window.w1IsProtectedText(text) ? 'w1adv-error' : 'w1adv-info') : ''; }
 async function w1AdvCall(action, extra) {
   if (Date.now() < W1_ADV.pausedUntil) return { ok: false, code: 'tooMany' };
   let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
@@ -25472,6 +25472,7 @@ async function w1AdvCall(action, extra) {
   } catch (e) { return { ok: false, code: 'network' }; }
 }
 function w1AdvError(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'off') return W1_ADV_TEXT.off; if (c === 'relogin' || c === 'login') return W1_ADV_TEXT.relogin; if (c === 'network') return W1_ADV_TEXT.network; if (c === 'tooMany') return W1_ADV_TEXT.tooMany;
   const door = r && typeof r.message === 'string' ? r.message.slice(0, 400) : '';
@@ -25682,6 +25683,7 @@ async function w1AdvPrepare() {
   } finally { W1_ADV.busy = false; }
 }
 function w1AdvChangeError(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'not_available' || c === 'off') return W1_ADV_TEXT.off; if (c === 'relogin') return W1_ADV_TEXT.relogin; if (c === 'network') return W1_ADV_TEXT.network;
   const door = r && typeof r.message === 'string' ? r.message.slice(0, 400) : '';
@@ -25980,6 +25982,7 @@ async function w1AcSaveMany() {
   } finally { W1_AC.busy = false; }
 }
 function w1AcErrorText(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'tooMany') return W1_AC_TEXT.tooMany;
   if (c === 'network') return W1_AC_TEXT.network;
@@ -25993,7 +25996,7 @@ function w1AcBtn(text, fn) {
 }
 function w1AcMsg(text, isError) {
   const m = document.getElementById('w1-ac-msg'); if (!m) return;
-  m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
+  m.textContent = text || ''; m.style.color = isError && !window.w1IsProtectedText(text) ? 'var(--danger)' : 'var(--text-muted)';
 }
 function w1AcHide() { const c = document.getElementById('w1-ac-card'); if (c) { c.style.display = 'none'; c.removeAttribute('data-state'); } }
 
@@ -26335,6 +26338,7 @@ async function w1AcgCall(action, extra) {
   } catch (e) { return { ok: false, code: 'network' }; }
 }
 function w1AcgErrorText(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'tooMany') return W1_ACG_TEXT.tooMany;
   if (c === 'network') return W1_ACG_TEXT.network;
@@ -26350,7 +26354,7 @@ function w1AcgBtn(text, fn) {
   const b = w1AcgEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
   b.type = 'button'; b.setAttribute('data-w1-acg', text); b.addEventListener('click', fn); return b;
 }
-function w1AcgMsg(text, isError) { const m = document.getElementById('w1-acg-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1AcgMsg(text, isError) { const m = document.getElementById('w1-acg-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError && !window.w1IsProtectedText(text) ? 'var(--danger)' : 'var(--text-muted)'; }
 function w1AcgCard() {
   let card = document.getElementById('w1-acg-card');
   if (card) return card;
@@ -26639,6 +26643,7 @@ async function w1AlCall(url, action, extra) {
 }
 function w1AlSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
 function w1AlErrorText(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'tooMany') return W1_AL_TEXT.tooMany;
   if (c === 'network') return W1_AL_TEXT.network;
@@ -26650,7 +26655,7 @@ function w1AlBtn(text, fn) {
   b.type = 'button'; b.setAttribute('data-w1-al', text); b.addEventListener('click', fn); return b;
 }
 function w1AlLabel(w) { return W1_AL_TEXT.labels[w] || String(w); }
-function w1AlMsg(text, isError) { const m = document.getElementById('w1-al-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--w1-danger-text)' : 'var(--w1-subtle)'; }
+function w1AlMsg(text, isError) { const m = document.getElementById('w1-al-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError && !window.w1IsProtectedText(text) ? 'var(--w1-danger-text)' : 'var(--w1-subtle)'; }
 function w1AlRuleText(a) { return w1AlLabel(a && a.metric) + ' ' + (a && a.condition === 'below' ? W1_AL_TEXT.below : W1_AL_TEXT.above) + ' ' + String(a && a.threshold); }
 function w1AlCard() {
   let c = document.getElementById('w1-al-card'); if (c) return c;
@@ -26795,6 +26800,13 @@ const W1_AD_TEXT = {
   failed: 'Your ads could not be loaded. Press Refresh. If it stays like this, tell us in the chat.',
   refresh: 'Refresh'
 };
+// A protected ad account (live ads) answers every change with code protected_ad_account and a plain message: shown as a normal notice, never as an error. Reads stay open.
+window.w1ProtectedNote = function (r) {
+  if (!r || r.code !== 'protected_ad_account') return '';
+  const t = (typeof r.message === 'string' && r.message.trim() ? r.message : 'This ad account has live ads, so changes are paused. Nothing was changed.').slice(0, 400);
+  (window.W1_PROTECTED_TEXT = window.W1_PROTECTED_TEXT || {})[t] = 1; return t;
+};
+window.w1IsProtectedText = function (t) { return !!(window.W1_PROTECTED_TEXT && window.W1_PROTECTED_TEXT[t]); };
 const W1_AD = { seq: 0, loaders: (window.W1_AD_LOADERS = window.W1_AD_LOADERS || []) };
 // Where the cards of the later groups are placed: at the end of the window (the older Business settings spot is only a fallback for a page without the window).
 function w1AdAnchor() { return document.getElementById('w1ad-end') || document.getElementById('biz-save-hint'); }
