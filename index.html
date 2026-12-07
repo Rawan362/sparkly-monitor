@@ -4245,6 +4245,34 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-ads-window:css:start */
+  #w1ad-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; color-scheme: light; }
+  html[data-theme="dark"] #w1ad-tab-content { color-scheme: dark; }
+  #w1ad-header-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #w1ad-header-row button { border: none; background: none; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 4px; }
+  #w1ad-title { font-weight: 700; font-size: 17px; font-family: var(--font-display); flex: 1; text-align: center; }
+  #w1ad-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; }
+  #w1ad-wrap { max-width: 640px; margin: 0 auto; width: 100%; }
+  #w1ad-wrap * { max-width: 100%; overflow-wrap: anywhere; }
+  #w1ad-intro { font-size: 14px; line-height: 1.45; color: var(--w1-subtle); margin-bottom: 4px; }
+  #w1ad-notice { margin-top: 12px; font-size: 14px; line-height: 1.45; }
+  #w1ad-notice:empty { display: none; }
+  #w1ad-notice.w1ad-error { color: var(--w1-danger-text); }
+  #w1ad-notice.w1ad-info { color: var(--w1-subtle); }
+  #w1ad-mount > div { margin-top: 12px; padding: 16px; background: var(--panel); font-size: 15px; }
+  #w1ad-wrap button { min-height: 44px; font-size: 15px !important; }
+  #w1ad-wrap button { border-color: var(--w1-edge) !important; }
+  #w1ad-wrap input:not([type="radio"]):not([type="checkbox"]), #w1ad-wrap textarea, #w1ad-wrap select { min-height: 44px; font-size: 16px !important; }
+  #w1ad-wrap input[type="radio"], #w1ad-wrap input[type="checkbox"] { min-width: 20px; min-height: 20px; }
+  #w1ad-wrap label { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+  #w1ad-wrap button:focus-visible, #w1ad-wrap input:focus-visible, #w1ad-wrap textarea:focus-visible, #w1ad-wrap select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #w1ad-wrap select { background: var(--panel); color: var(--text); border: 1px solid var(--w1-edge); border-radius: 8px; padding: 8px 10px; }
+  #w1ad-wrap ::placeholder { color: var(--w1-subtle); opacity: 1; }
+  @media (max-width: 520px) {
+    #w1ad-content { padding: 12px; }
+    #w1ad-wrap button { width: 100%; margin-right: 0 !important; }
+  }
+  /* w1-ads-window:css:end */
   /* w1-secret-eye:css:start */
   .w1eye-wrap { position: relative; display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
   .w1eye-wrap > input { width: 100%; box-sizing: border-box; padding-inline-end: 52px !important; }
@@ -4765,6 +4793,26 @@
       </div>
     </div>
     <!-- w1-shipping-window:html:end -->
+    <!-- w1-ads-window:html:start -->
+    <div id="w1ad-tab-content" style="display:none;">
+      <div id="w1ad-header-row">
+        <button type="button" onclick="closeAdsWindow()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <span id="w1ad-title">Ads manager</span>
+        <span style="width:44px;"></span>
+      </div>
+      <div id="w1ad-content">
+        <div id="w1ad-wrap">
+          <div id="w1ad-intro">Connect your Facebook Ads, check your setup and manage your ads here.</div>
+          <div id="w1ad-notice" role="status"></div>
+          <div id="w1ad-mount">
+            <div id="w1-ac-card" class="biz-fields" style="display:none;border:1px solid var(--border);border-radius:12px;"></div>
+            <div id="w1-as-card" class="biz-fields" style="display:none;border:1px solid var(--border);border-radius:12px;"></div>
+            <div id="w1ad-end" style="display:none;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- w1-ads-window:html:end -->
     <!-- w1-alert-check:html:start -->
     <div id="ac-tab-content" style="display:none;">
       <div id="ac-header-row">
@@ -5114,6 +5162,12 @@
         <span id="w1sh-menu-label">Shipping</span>
       </div>
       <!-- w1-shipping-window:row:end -->
+      <!-- w1-ads-window:row:start -->
+      <div class="settings-row" id="w1ad-menu-row" onclick="openAdsWindow()">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+        <span id="w1ad-menu-label">Ads manager</span>
+      </div>
+      <!-- w1-ads-window:row:end -->
       <div class="settings-section-label" id="settings-label-account">Account</div>
       <div class="settings-row danger" onclick="logout()">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -5420,8 +5474,6 @@
       <!-- w1-shipping-window:biz:start -->
       <div id="w1sh-biz-link-row"><button type="button" id="w1sh-biz-link" onclick="openShippingWindow('business')">Shipping settings</button></div>
       <!-- w1-shipping-window:biz:end -->
-      <div id="w1-ac-card" class="biz-fields" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;"></div>
-      <div id="w1-as-card" class="biz-fields" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;"></div>
       <div id="biz-save-hint" class="biz-save-hint">Saved</div>
     </div>
     <div id="profile-tab-content" style="display:none;">
@@ -25376,7 +25428,7 @@ const W1_AC_TEXT = {
     unknown: 'Something went wrong. Nothing was changed.'
   }
 };
-const W1_AC = { off: false, busy: false, view: null, mode: 'read_only', lastLoad: 0, pausedUntil: 0 };
+const W1_AC = { off: false, busy: false, view: null, mode: 'read_only', lastLoad: 0, pausedUntil: 0, note: '' };
 
 // One call. { off: true } = door off (503/404/502/not_ready: shown as nothing, no retry); { nologin: true }; { code } = a real refusal; { ok:true,... } = answer.
 async function w1AcCall(action, extra) {
@@ -25389,7 +25441,7 @@ async function w1AcCall(action, extra) {
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
     const j = await r.json();
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
-    if (j.ok === false && j.code === 'not_available') return { ok: false, off: true };
+    if (j.ok === false && j.code === 'not_available') return { ok: false, off: true, notAvailable: true };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -25449,12 +25501,15 @@ function w1AcRender(view) {
 async function w1AcLoad() {
   if (W1_AC.off || W1_AC.busy || Date.now() < W1_AC.pausedUntil) return;
   if (!document.getElementById('w1-ac-card')) return;
-  W1_AC.busy = true;
+  W1_AC.busy = true; W1_AC.note = '';
   try {
     const r = await w1AcCall('status');
-    if (r.off) { W1_AC.off = true; w1AcHide(); return; }
-    if (r.nologin || r.ok !== true) { if (r.code === 'tooMany') W1_AC.pausedUntil = Date.now() + 30000; w1AcHide(); return; }
-    if (r.state === 'connected' || r.state === 'not_connected' || r.state === 'waiting_for_approval') w1AcRender(r); else w1AcHide();
+    // The door says this seller is outside the open group: show the calm waiting state, never an empty screen.
+    if (r.notAvailable) { w1AcRender({ state: 'waiting_for_approval' }); try { w1AsHide(); } catch (e) { /* no setup card */ } return; }
+    if (r.off) { W1_AC.off = true; W1_AC.note = 'off'; w1AcHide(); return; }
+    if (r.nologin) { W1_AC.note = 'nologin'; w1AcHide(); return; }
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_AC.pausedUntil = Date.now() + 30000; W1_AC.note = r.code === 'tooMany' ? 'tooMany' : 'failed'; w1AcHide(); return; }
+    if (r.state === 'connected' || r.state === 'not_connected' || r.state === 'waiting_for_approval') w1AcRender(r); else { W1_AC.note = 'failed'; w1AcHide(); }
     try { if (r.state === 'connected') w1AsLoad(); else w1AsHide(); } catch (e) { /* the setup card stays as it is */ }
   } finally { W1_AC.busy = false; }
 }
@@ -25523,16 +25578,7 @@ async function w1AcDisconnect() {
   } finally { W1_AC.busy = false; }
 }
 
-// Ask once each time the Business settings are loaded (after a door "off" answer, not again until the app is reloaded).
-(function () {
-  const prev = window.loadBizSettings;
-  if (typeof prev !== 'function') return;
-  window.loadBizSettings = async function () {
-    const out = await prev.apply(this, arguments);
-    try { w1AcLoad(); } catch (e) { /* the card stays hidden */ }
-    return out;
-  };
-})();
+// The state is read when the Ads manager window is opened (see the w1-ads-window block), not when Business settings load.
 </script>
 <!-- w1-ads-connect-screen:js:end -->
 <!-- w1-ads-setup-screen:js:start -->
@@ -26212,5 +26258,64 @@ async function w1AlConfirm() {
 })();
 </script>
 <!-- w1-ads-alerts-screen:js:end -->
+<!-- w1-ads-window:js:start -->
+<script>
+// The Ads manager window (build chat W1): its own screen in Settings, opened from the "Ads manager" row, built the same way as the Shipping window. Every ads card lives here
+// (Connect Facebook, Ads setup, and the cards added by the later groups); none of them is in Business settings. Each card talks only to its own door and hides or shows a calm
+// state by itself. This block only opens and closes the window, reads the cards when it opens (Refresh reads them again) and tells the seller in plain words when the ads doors are
+// off, the sign-in has ended or the list could not be read. No seller id is sent from here; no door is called until the window is opened. Text is plain English, set with textContent.
+const W1_AD_TEXT = {
+  off: 'Ads are not switched on for your account yet. Nothing is lost. Please try again later, or ask us to switch it on.',
+  relogin: 'Your sign-in has ended. Sign out and sign in again, then open this screen.',
+  tooMany: 'Too many tries. Please wait a moment and press Refresh.',
+  failed: 'Your ads could not be loaded. Press Refresh. If it stays like this, tell us in the chat.',
+  refresh: 'Refresh'
+};
+const W1_AD = { seq: 0, loaders: [] };
+function w1AdNotice(text, kind) { const n = document.getElementById('w1ad-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' ? 'w1ad-error' : 'w1ad-info') : ''; }
+function w1AdRetry(show) {
+  const mount = document.getElementById('w1ad-mount'); if (!mount) return;
+  const old = document.getElementById('w1ad-retry'); if (old) old.remove();
+  if (!show) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1ad-retry'; b.textContent = W1_AD_TEXT.refresh;
+  b.style.cssText = 'padding:10px 16px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);cursor:pointer;margin:12px 0 0;';
+  b.addEventListener('click', function () { w1AdLoad(true); });
+  mount.appendChild(b);
+}
+// Later groups add their loader here (one function that reads their own card); a loader that fails must not stop the others.
+window.w1AdRegister = function (fn) { if (typeof fn === 'function' && W1_AD.loaders.indexOf(fn) < 0) W1_AD.loaders.push(fn); };
+async function w1AdLoad(force) {
+  const seq = ++W1_AD.seq;
+  if (force) { W1_AC.off = false; W1_AC.pausedUntil = 0; }
+  w1AdNotice('', ''); w1AdRetry(false);
+  try { await w1AcLoad(); } catch (e) { W1_AC.note = 'failed'; }
+  for (let i = 0; i < W1_AD.loaders.length; i++) { try { await W1_AD.loaders[i](!!force); } catch (e) { /* that card stays as it is */ } }
+  if (seq !== W1_AD.seq) return;
+  const note = W1_AC.note;
+  if (note === 'off') w1AdNotice(W1_AD_TEXT.off, 'info');
+  else if (note === 'nologin') w1AdNotice(W1_AD_TEXT.relogin, 'error');
+  else if (note === 'tooMany') w1AdNotice(W1_AD_TEXT.tooMany, 'error');
+  else if (note) w1AdNotice(W1_AD_TEXT.failed, 'error');
+  w1AdRetry(!!note);
+}
+window.openAdsWindow = async function () {
+  const st = document.getElementById('settings-tab-content'); if (st) st.style.display = 'none';
+  const panel = document.getElementById('w1ad-tab-content'); if (!panel) return;
+  panel.style.display = 'flex';
+  panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
+  await w1AdLoad(false);
+};
+window.closeAdsWindow = function () {
+  const panel = document.getElementById('w1ad-tab-content'); if (panel) panel.style.display = 'none';
+  const st = document.getElementById('settings-tab-content'); if (st) st.style.display = 'block';
+};
+// Switching to another tab closes this window too.
+(function () {
+  const prev = window.hideAllSidebarPanels;
+  if (typeof prev !== 'function') return;
+  window.hideAllSidebarPanels = function () { const p = document.getElementById('w1ad-tab-content'); if (p) p.style.display = 'none'; return prev.apply(this, arguments); };
+})();
+</script>
+<!-- w1-ads-window:js:end -->
 </body>
 </html>

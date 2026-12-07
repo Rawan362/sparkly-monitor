@@ -69,7 +69,7 @@ async function openApp(connect, setup, size, theme) {
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(800);
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      await page.evaluate(([t, th]) => { SELLER_CHAT_ID = 'seller-test'; document.getElementById('app').style.display = 'flex'; document.getElementById('business-tab-content').style.display = 'flex'; window.getValidAuthToken = async () => t; if (th) document.documentElement.setAttribute('data-theme', th); }, [theme === 'none' ? null : 'login-jwt', theme && theme !== 'none' ? theme : null]);
+      await page.evaluate(([t, th]) => { SELLER_CHAT_ID = 'seller-test'; document.getElementById('app').style.display = 'flex'; document.getElementById('business-tab-content').style.display = 'flex'; document.getElementById('w1ad-tab-content').style.display = 'flex'; window.getValidAuthToken = async () => t; if (th) document.documentElement.setAttribute('data-theme', th); }, [theme === 'none' ? null : 'login-jwt', theme && theme !== 'none' ? theme : null]);
       break;
     } catch (e) { if (attempt === 5) throw e; await page.waitForTimeout(500); }
   }
