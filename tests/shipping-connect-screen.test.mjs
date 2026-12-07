@@ -109,6 +109,7 @@ const text = (page) => page.$eval('#w1-sc-card', (e) => e.textContent);
 const msg = (page) => page.$eval('#w1-sc-msg', (e) => e.textContent);
 const fill = (page, id, v) => page.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change')); }, [id, v]);
 const acts = (calls, a) => calls.filter((c) => c.action === a);
+const waitCalls = async (calls, a, n) => { for (let i = 0; i < 400 && acts(calls, a).length < n; i++) await new Promise((r) => setTimeout(r, 25)); };
 const waitText = (page, re) => page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-card').textContent), re.source);
 // Starts a new connection and reads its document; ends on the addresses step.
 async function toHosts(page) {
@@ -216,7 +217,7 @@ test('reading the instructions: not available yet; questions; an address the doc
   await waitText(t.page, /evil\.test/);
   assert.equal(acts(calls, 'saveDraft').length, 0);
   await tap(t.page, '[data-w1-sc="These addresses are right"]');
-  await waitText(t.page, /check the addresses/);
+  await waitCalls(calls, 'saveDraft', 1);
   assert.deepEqual(acts(calls, 'saveDraft'), [{ token: 'login-jwt', action: 'saveDraft', connectionId: 'cc', config: { route: 'api' }, confirmedHosts: ['evil.test'] }]);
 });
 
@@ -892,6 +893,7 @@ test('any refused test or confirm goes back to the door\'s step; a lost connecti
   p3.page.removeAllListeners('dialog');
   await fill(p3.page, 'w1-sc-track', 'T1'); await tap(p3.page, '[data-w1-sc="Test"]');
   await p3.page.waitForFunction(() => /That step is not possible yet/.test(document.getElementById('w1-sc-msg').textContent));
+  await p3.page.waitForSelector('#w1-sc-gostep');
   assert.ok(await p3.page.$('#w1-sc-gostep')); assert.ok(await p3.page.$('#w1-sc-track'));
   await p3.page.close();
 });
@@ -908,7 +910,7 @@ test('after Remove the old screen state is dropped and the list is read again; s
   // Old screen state that must not survive the Remove.
   await page.evaluate(() => { W1_SC.test = { result: { status: 'in_transit' }, unknown: [], confirmToken: 'old' }; W1_SC.lastTrack = 'OLD'; });
   await page.evaluate(() => document.querySelector('[data-w1-sc-remove]').click());
-  await page.waitForFunction(() => W1_SC.conns.length === 0);
+  await page.waitForFunction(() => W1_SC.conns.length === 0 && !W1_SC.busy);
   assert.equal(await page.evaluate(() => W1_SC.test === null && W1_SC.cur === null && W1_SC.lastTrack === ''), true);
   assert.ok(acts(calls, 'list').length >= 2);
   await fill(page, 'w1-sc-label', 'Half'); await tap(page, '[data-w1-sc="Start"]');
