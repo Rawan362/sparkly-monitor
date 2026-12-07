@@ -31,21 +31,28 @@
     display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; margin: 6px 8px 0 0;
     border-radius: 10px; border: 1px solid var(--edge); background: transparent; color: var(--text); font: inherit; font-size: 15px; cursor: pointer; text-decoration: none;
   }
-  button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  a.main, button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   button[disabled] { opacity: .6; cursor: not-allowed; }
   .acct { display: flex; width: 100%; justify-content: space-between; text-align: left; margin: 8px 0 0; }
   .acct[aria-pressed="true"] { border-color: var(--accent); border-width: 2px; }
   .tag { color: var(--ok-text); font-weight: 600; margin-left: 12px; }
   #msg { min-height: 22px; margin: 12px 0 0; font-size: 14.5px; }
   h2 { font-size: 15px; margin: 16px 0 0; }
+  a.x { position: fixed; top: 8px; right: 8px; width: 44px; height: 44px; margin: 0; padding: 0; z-index: 5; background: var(--panel); }
+  [dir="rtl"] a.x { right: auto; left: 8px; }
+  .foot { position: sticky; bottom: 0; display: flex; justify-content: center; padding: 10px 0 0; margin-top: 18px; background: var(--bg); border-top: 1px solid var(--border); }
+  .foot a.btn { min-width: 160px; margin: 0; font-weight: 600; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
 <body>
+<a class="btn x" id="x" href="/#ads-manager" aria-label="Close" title="Close" data-w1-close><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></a>
 <main>
   <h1>Connect Facebook Ads</h1>
   <p class="sub">Read-only: Sparkly can look at your ads. It cannot change them from here.</p>
   <div class="card" id="card" aria-live="polite"></div>
   <p id="msg" role="status"></p>
+  <div class="foot"><a class="btn main" id="done" href="/#ads-manager" data-w1-done>Done</a></div>
 </main>
 <script>
 (function () {

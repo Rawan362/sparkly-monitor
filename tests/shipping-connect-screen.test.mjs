@@ -806,6 +806,8 @@ test('approved carrier: when the door says use the full steps (switch off, not p
   await fill(page, 'w1-sc-quick-0', 'u'); await fill(page, 'w1-sc-quick-1', 'p');
   await tap(page, '#w1-sc-quick-connect');
   await waitText(page, /Step 3: your keys/);
+  // The door's words are put back after the keys list is read again, so wait for them instead of reading the message at once.
+  await page.waitForFunction(() => /Quick connect is not available now/.test((document.getElementById('w1-sc-msg') || { textContent: '' }).textContent));
   assert.match(await msg(page), /Quick connect is not available now/);
   assert.equal(await page.$('#w1-sc-quick-0'), null);
   assert.equal(await page.$eval('#w1-sc-track', (e) => e.disabled), true);

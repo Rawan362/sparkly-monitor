@@ -174,3 +174,25 @@ test('an old saved login is renewed once the way the app does it, then used; wit
   assert.equal(r.renewals.length, 1); assert.equal(r.calls.length, 1);
   await r.page.close();
 });
+
+test('Standing rule: the page has a close cross in the top corner and a Done button; after "Ad account chosen." both stay visible and both lead back to Settings > Ads manager', { skip }, async () => {
+  let selected = null;
+  const door = (b) => ({ json: b.action === 'callback' ? { ok: true, connected: true, mode: 'read_only', downgraded: false } : b.action === 'accounts' ? Object.assign({}, ACCOUNTS, { selected }) : b.action === 'select_account' ? { ok: true, adAccountId: b.adAccountId } : b.action === 'status' ? CONN : { ok: false } });
+  for (const size of [{ width: 360, height: 700 }, { width: 1280, height: 800 }]) {
+    const { page } = await open(door, '', { size });
+    await waitCard(page, /Choose the ad account/);
+    await page.click('.acct >> nth=1');
+    await page.waitForFunction(() => /Ad account chosen/.test(document.getElementById('msg').textContent));
+    const r = await page.evaluate(() => {
+      const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, left: b.left, right: b.right, bottom: b.bottom, w: b.width, h: b.height }; };
+      const x = document.querySelector('[data-w1-close]'); const d = document.querySelector('[data-w1-done]');
+      return { x: box(x), d: box(d), xHref: x.getAttribute('href'), dHref: d.getAttribute('href'), dText: d.textContent, xLabel: x.getAttribute('aria-label'), vw: window.innerWidth, vh: window.innerHeight, doc: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    assert.equal(r.xHref, '/#ads-manager'); assert.equal(r.dHref, '/#ads-manager');
+    assert.equal(r.dText, 'Done'); assert.equal(r.xLabel, 'Close');
+    assert.ok(r.x.w >= 44 && r.x.h >= 44 && r.x.top < 20 && (r.x.right > r.vw - 20 || r.x.left < 20), 'the cross is in the top corner: ' + JSON.stringify(r.x));
+    assert.ok(r.d.w >= 44 && r.d.h >= 44 && r.d.bottom <= r.vh && r.d.top >= 0, 'Done is on screen');
+    assert.ok(r.doc <= 0, 'no sideways scroll');
+    await page.close();
+  }
+});
