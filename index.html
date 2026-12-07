@@ -25196,38 +25196,6 @@ async function w1AsPages() {
 }
 </script>
 <!-- w1-ads-setup-screen:js:end -->
-<!-- w1-ads-alerts-screen:js:start -->
-<script>
-// "Ad alerts and saved choices" card (Business settings, Ads section): the seller's default report metrics, the daily ad digest and the alert rules.
-// Reads with the Ads Extras door (POST /webhook/seller-ads-extras, action list). Removing a rule, turning the digest off, clearing the metrics and Undo go through that door;
-// setting the metrics, setting the digest and adding a rule go through the Ads door (POST /webhook/seller-ads). EVERY change is two steps: prepare (changes nothing) shows
-// the door's own summary and warning, then ONE Confirm tap sends the signed token once (never resent, whatever the answer). The seller always comes from the login; no seller
-// id is ever sent. The card is created only from a real list answer: door off (503/404/502, not_available, refused connection), no login or any odd answer shows nothing.
-const W1_AL_EXTRAS = 'https://sparklly.site/webhook/seller-ads-extras';
-const W1_AL_ADS = 'https://sparklly.site/webhook/seller-ads';
-const W1_AL_TEXT = {
-  title: 'Ad alerts and saved choices', help: 'Nothing is saved until you tap Confirm on the box that shows exactly what will change.',
-  metricsTitle: 'My default report numbers', metricsNone: 'No default numbers saved.', saveMetrics: 'Save these numbers', clearMetrics: 'Clear saved numbers',
-  digestTitle: 'Daily ad summary', digestOn: 'On: sent every day with your daily sales summary.', digestOff: 'Off.', saveDigest: 'Send me this every day', digestOffBtn: 'Turn it off',
-  rulesTitle: 'Alert rules', rulesNone: 'No alert rules yet.', rulesNote: 'Rules are saved, but nothing checks them yet, so no alert is sent for now.', rulesChecked: 'Your rules are checked and you are told when one is met.',
-  addRule: 'Add rule', remove: 'Remove', metric: 'Number', condition: 'When it is', threshold: 'Value', above: 'above', below: 'below', max: 'You can have at most ',
-  undo: 'Undo last change', confirm: 'Confirm', cancel: 'Cancel', valid: 'Valid until ', warning: 'Please read: ',
-  pickOne: 'Choose at least one number from the list.', badValue: 'Type a number for the value.', maxReached: 'You have the most rules allowed. Remove one first.',
-  saved: 'Saved.', cancelled: 'Cancelled. Nothing was changed.', working: 'Working...',
-  signIn: 'Please sign in with your email on this device to use this.', tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Check the list before you try again.',
-  labels: { spend: 'Spend', clicks: 'Clicks', ctr: 'Click rate (CTR)', cpc: 'Cost per click', cpm: 'Cost per 1000 views', reach: 'Reach', frequency: 'Frequency', impressions: 'Views', conversations: 'Conversations', messages_started: 'Conversations started', actions: 'Purchases', cpa: 'Cost per sale', cost_per_message: 'Cost per conversation', cost_per_purchase: 'Cost per purchase', roas: 'Return on ad spend' },
-  codes: {
-    bad_metrics: 'Choose at least one number from the list.', too_many_rules: 'You can have at most 50 alert rules.', changed_since_preview: 'Something changed since you looked, so nothing was saved. Look again and try once more.',
-    undo_copy_failed: 'Nothing was changed. Try again.', not_saved: 'Nothing was changed. Try again.', unavailable: 'Nothing was changed. Try again in a moment.', failed: 'Nothing was changed. Try again.',
-    relogin: 'Please sign out and sign in again, then try once more.', ads_not_connected: 'Connect Facebook Ads first.', expired: 'This box ran out of time. Nothing was changed. Prepare it again.',
-    invalid_token: 'This confirmation is not valid. Nothing was changed. Prepare it again.', already_used: 'This confirmation was already used. Look at the list before you try again.',
-    wrong_seller: 'This account could not be checked. Please sign out and sign in again.', nothing_to_undo: 'There is nothing to undo.', cannot_undo: 'That change cannot be undone.',
-    rule_not_found: 'That rule is no longer in the list.', no_change: 'That is already how it is saved.', bad_alert: 'That rule is not valid. Check the number, the condition and the value.'
-  }
-};
-const W1_AL = { off: false, busy: false, shown: false, data: null, plan: null, pausedUntil: 0 };
-// One call. { off:true } = door off; { nologin:true }; { code } = a real refusal; { ok:true, ... } = answer.
-async function w1AlCall(url, action, extra) {
 <!-- w1-ads-changes-screen:js:start -->
 <script>
 // "Approved changes" (Business settings, Ads section): the confirm screen and the history of changes to the seller's ads. It talks only to the Seller
@@ -25279,158 +25247,6 @@ async function w1AcgCall(action, extra) {
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return { ok: false, nologin: true };
   try {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
-    if (r.status === 429) return { ok: false, code: 'tooMany' };
-    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
-    const j = await r.json();
-    if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, code: 'failed' };
-    const code = j.code || j.error || '';
-    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1AlSafe(j.message, 400) };
-    return j;
-  } catch (e) { return { ok: false, code: 'network' }; }
-}
-function w1AlSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
-function w1AlErrorText(r) {
-  const c = r && r.code;
-  if (c === 'tooMany') return W1_AL_TEXT.tooMany;
-  if (c === 'network') return W1_AL_TEXT.network;
-  return W1_AL_TEXT.codes[c] || (r && r.message) || W1_AL_TEXT.codes.failed;
-}
-function w1AlEl(tag, text, css) { const e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
-function w1AlBtn(text, fn) {
-  const b = w1AlEl('button', text, 'min-height:44px;padding:9px 14px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);font-size:14px;margin:6px 6px 0 0;cursor:pointer;');
-  b.type = 'button'; b.setAttribute('data-w1-al', text); b.addEventListener('click', fn); return b;
-}
-function w1AlLabel(w) { return W1_AL_TEXT.labels[w] || String(w); }
-function w1AlMsg(text, isError) { const m = document.getElementById('w1-al-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--w1-danger-text)' : 'var(--w1-subtle)'; }
-function w1AlRuleText(a) { return w1AlLabel(a && a.metric) + ' ' + (a && a.condition === 'below' ? W1_AL_TEXT.below : W1_AL_TEXT.above) + ' ' + String(a && a.threshold); }
-function w1AlCard() {
-  let c = document.getElementById('w1-al-card'); if (c) return c;
-  const hint = document.getElementById('biz-save-hint'); if (!hint || !hint.parentNode) return null;
-  c = w1AlEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;'); c.id = 'w1-al-card';
-  hint.parentNode.insertBefore(c, hint); return c;
-}
-function w1AlChecks(parent, list, chosen, name) {
-  const box = w1AlEl('div', '', 'margin:6px 0;');
-  list.forEach(function (w) {
-    const lab = w1AlEl('label', '', 'display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;');
-    const i = document.createElement('input'); i.type = 'checkbox'; i.value = String(w); i.name = name; i.checked = chosen.indexOf(w) >= 0; i.style.cssText = 'width:20px;height:20px;';
-    lab.appendChild(i); lab.appendChild(document.createTextNode(w1AlLabel(w))); box.appendChild(lab);
-  });
-  parent.appendChild(box); return box;
-}
-function w1AlTicked(name) { return Array.prototype.map.call(document.querySelectorAll('#w1-al-card input[name="' + name + '"]:checked'), function (i) { return i.value; }); }
-function w1AlRender() {
-  const d = W1_AL.data; const card = w1AlCard(); if (!d || !card) return;
-  while (card.firstChild) card.removeChild(card.firstChild);
-  card.style.display = '';
-  const ch = d.choices && typeof d.choices === 'object' ? d.choices : {};
-  const arr = function (v) { return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string'; }) : []; };
-  const metrics = arr(d.metrics); const digest = d.digest && typeof d.digest === 'object' ? d.digest : { enabled: false, metrics: [] };
-  const alerts = Array.isArray(d.alerts) ? d.alerts.filter(function (a) { return a && typeof a === 'object'; }) : [];
-  card.appendChild(w1AlEl('div', W1_AL_TEXT.title, 'font-weight:600;font-size:15px;'));
-  card.appendChild(w1AlEl('div', W1_AL_TEXT.help, 'font-size:12.5px;color:var(--w1-subtle);margin-top:2px;'));
-  const sec = function (t) { const s = w1AlEl('div', '', 'border-top:1px solid var(--border);margin-top:10px;padding-top:8px;'); s.appendChild(w1AlEl('div', t, 'font-weight:600;font-size:14px;')); card.appendChild(s); return s; };
-  // 1. default metrics
-  let s = sec(W1_AL_TEXT.metricsTitle);
-  if (!metrics.length) s.appendChild(w1AlEl('div', W1_AL_TEXT.metricsNone, 'font-size:13px;color:var(--w1-subtle);'));
-  w1AlChecks(s, arr(ch.reportMetrics), metrics, 'w1-al-metric');
-  s.appendChild(w1AlBtn(W1_AL_TEXT.saveMetrics, function () { const m = w1AlTicked('w1-al-metric'); if (!m.length) { w1AlMsg(W1_AL_TEXT.pickOne, true); return; } w1AlPrepare('ads', { type: 'set_metrics', metrics: m }); }));
-  if (metrics.length) s.appendChild(w1AlBtn(W1_AL_TEXT.clearMetrics, function () { w1AlPrepare('extras', { type: 'clear_metrics' }); }));
-  // 2. daily digest
-  s = sec(W1_AL_TEXT.digestTitle);
-  s.appendChild(w1AlEl('div', digest.enabled === true ? W1_AL_TEXT.digestOn : W1_AL_TEXT.digestOff, 'font-size:13px;color:var(--w1-subtle);'));
-  w1AlChecks(s, arr(ch.digestMetrics), arr(digest.metrics), 'w1-al-digest');
-  s.appendChild(w1AlBtn(W1_AL_TEXT.saveDigest, function () { const m = w1AlTicked('w1-al-digest'); if (!m.length) { w1AlMsg(W1_AL_TEXT.pickOne, true); return; } w1AlPrepare('ads', { type: 'set_digest', metrics: m }); }));
-  if (digest.enabled === true) s.appendChild(w1AlBtn(W1_AL_TEXT.digestOffBtn, function () { w1AlPrepare('extras', { type: 'turn_off_digest' }); }));
-  // 3. alert rules
-  s = sec(W1_AL_TEXT.rulesTitle);
-  s.appendChild(w1AlEl('div', d.rulesChecked === true ? W1_AL_TEXT.rulesChecked : W1_AL_TEXT.rulesNote, 'font-size:13px;color:var(--w1-subtle);')).id = 'w1-al-rulesnote';
-  if (!alerts.length) s.appendChild(w1AlEl('div', W1_AL_TEXT.rulesNone, 'font-size:13px;margin-top:4px;'));
-  alerts.forEach(function (a) {
-    const row = w1AlEl('div', '', 'display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;'); row.setAttribute('data-rule', '1');
-    row.appendChild(w1AlEl('span', w1AlRuleText(a)));
-    row.appendChild(w1AlBtn(W1_AL_TEXT.remove, function () { w1AlPrepare('extras', { type: 'remove_alert_rule', alert: a }); }));
-    s.appendChild(row);
-  });
-  const form = w1AlEl('div', '', 'margin-top:8px;');
-  const sel = function (id, label, list) {
-    form.appendChild(w1AlEl('div', label, 'font-size:12.5px;margin-top:6px;'));
-    const e = document.createElement('select'); e.id = id; e.style.cssText = 'width:100%;min-height:44px;padding:8px;border:1px solid var(--w1-edge);border-radius:8px;background:transparent;color:var(--text);';
-    list.forEach(function (w) { const o = document.createElement('option'); o.value = String(w); o.textContent = id === 'w1-al-cond' ? (w === 'below' ? W1_AL_TEXT.below : W1_AL_TEXT.above) : w1AlLabel(w); e.appendChild(o); });
-    form.appendChild(e);
-  };
-  sel('w1-al-metric-new', W1_AL_TEXT.metric, arr(ch.alertMetrics)); sel('w1-al-cond', W1_AL_TEXT.condition, arr(ch.alertConditions));
-  form.appendChild(w1AlEl('div', W1_AL_TEXT.threshold, 'font-size:12.5px;margin-top:6px;'));
-  const th = document.createElement('input'); th.type = 'text'; th.id = 'w1-al-threshold'; th.setAttribute('inputmode', 'decimal'); th.setAttribute('autocomplete', 'off');
-  th.style.cssText = 'width:100%;min-height:44px;padding:8px;border:1px solid var(--w1-edge);border-radius:8px;background:transparent;color:var(--text);box-sizing:border-box;'; form.appendChild(th);
-  form.appendChild(w1AlBtn(W1_AL_TEXT.addRule, function () {
-    const max = typeof ch.maxAlertRules === 'number' ? ch.maxAlertRules : 50;
-    if (alerts.length >= max) { w1AlMsg(W1_AL_TEXT.maxReached, true); return; }
-    const raw = String((document.getElementById('w1-al-threshold') || {}).value || '').trim().replace(',', '.');
-    const n = Number(raw); if (!raw || !isFinite(n) || n < 0) { w1AlMsg(W1_AL_TEXT.badValue, true); return; }
-    w1AlPrepare('ads', { type: 'add_alert_rule', alert: { metric: document.getElementById('w1-al-metric-new').value, condition: document.getElementById('w1-al-cond').value, threshold: n } });
-  }));
-  s.appendChild(form);
-  // 4. undo + panel + message
-  card.appendChild(w1AlBtn(W1_AL_TEXT.undo, function () { w1AlPrepare('extras', { type: 'undo_last' }); }));
-  const panel = w1AlEl('div', '', 'margin-top:10px;'); panel.id = 'w1-al-panel'; card.appendChild(panel);
-  const msg = w1AlEl('div', '', 'font-size:13px;margin:6px 0;min-height:18px;'); msg.id = 'w1-al-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
-  w1AlDrawPlan();
-}
-// Read the lists. Creates the card only from a real answer.
-async function w1AlLoad() {
-  if (W1_AL.off || W1_AL.busy || Date.now() < W1_AL.pausedUntil) return;
-  W1_AL.busy = true;
-  try {
-    const r = await w1AlCall(W1_AL_EXTRAS, 'list');
-    if (r.off) { W1_AL.off = true; return; }
-    if (r.nologin) return;
-    if (r.ok !== true) { if (r.code === 'tooMany') W1_AL.pausedUntil = Date.now() + 30000; return; }
-    if (!r.choices || typeof r.choices !== 'object') return;
-    W1_AL.data = r; W1_AL.shown = true; w1AlRender();
-  } finally { W1_AL.busy = false; }
-}
-// Step 1 of every change: prepare changes nothing; the exact words of the door are shown with Confirm and Cancel.
-async function w1AlPrepare(which, change) {
-  if (W1_AL.busy) return;
-  W1_AL.busy = true; W1_AL.plan = null; w1AlDrawPlan(); w1AlMsg(W1_AL_TEXT.working, false);
-  try {
-    const r = await w1AlCall(which === 'ads' ? W1_AL_ADS : W1_AL_EXTRAS, 'prepare', { change: change });
-    if (r.nologin) { w1AlMsg(W1_AL_TEXT.signIn, true); return; }
-    if (r.off) { W1_AL.off = true; w1AlMsg(W1_AL_TEXT.codes.failed, true); return; }
-    const pv = r.preview && typeof r.preview === 'object' ? r.preview : null;
-    if (r.ok !== true || typeof r.confirmToken !== 'string' || !pv) { w1AlMsg(r.ok === true ? W1_AL_TEXT.codes.failed : w1AlErrorText(r), true); return; }
-    W1_AL.plan = { which: which, token: r.confirmToken, summary: w1AlSafe(pv.summary, 600), warning: w1AlSafe(pv.warning, 600), expiresAt: typeof r.expiresAt === 'string' ? r.expiresAt : '' };
-    w1AlMsg('', false); w1AlDrawPlan();
-  } finally { W1_AL.busy = false; }
-}
-function w1AlDrawPlan() {
-  const p = document.getElementById('w1-al-panel'); if (!p) return;
-  while (p.firstChild) p.removeChild(p.firstChild);
-  const pl = W1_AL.plan; if (!pl) return;
-  const box = w1AlEl('div', '', 'padding:10px;border:2px solid var(--w1-edge);border-radius:12px;');
-  box.appendChild(w1AlEl('div', pl.summary, 'font-size:14px;font-weight:600;'));
-  if (pl.warning) { const w = w1AlEl('div', W1_AL_TEXT.warning + pl.warning, 'font-size:13px;font-weight:600;color:var(--w1-danger-text);margin-top:6px;'); w.id = 'w1-al-warning'; box.appendChild(w); }
-  if (pl.expiresAt) { const d = new Date(pl.expiresAt); if (!isNaN(d.getTime())) box.appendChild(w1AlEl('div', W1_AL_TEXT.valid + d.toLocaleTimeString(), 'font-size:12.5px;color:var(--w1-subtle);margin-top:4px;')); }
-  box.appendChild(w1AlBtn(W1_AL_TEXT.confirm, w1AlConfirm)); box.appendChild(w1AlBtn(W1_AL_TEXT.cancel, function () { W1_AL.plan = null; w1AlDrawPlan(); w1AlMsg(W1_AL_TEXT.cancelled, false); }));
-  p.appendChild(box);
-}
-// Step 2: ONE tap. The plan is dropped first, so the same token can never be sent twice, whatever the answer; the list is read again after.
-async function w1AlConfirm() {
-  const pl = W1_AL.plan; if (!pl || W1_AL.busy) return;
-  W1_AL.plan = null; w1AlDrawPlan(); W1_AL.busy = true; w1AlMsg(W1_AL_TEXT.working, false);
-  let note = ''; let bad = false;
-  try {
-    const r = await w1AlCall(pl.which === 'ads' ? W1_AL_ADS : W1_AL_EXTRAS, 'confirm', { confirmToken: pl.token });
-    if (r.nologin) { note = W1_AL_TEXT.signIn; bad = true; }
-    else if (r.ok === true) note = W1_AL_TEXT.saved;
-    else { note = w1AlErrorText(r); bad = true; }
-  } finally { W1_AL.busy = false; }
-  try { const r2 = await w1AlCall(W1_AL_EXTRAS, 'list'); if (r2.ok === true && r2.choices) { W1_AL.data = r2; w1AlRender(); } } catch (e) { /* the old list stays */ }
-  w1AlMsg(note, bad);
-}
     const r = await fetch(W1_ACG_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
     if (r.status === 429) return { ok: false, code: 'tooMany' };
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
@@ -25698,13 +25514,210 @@ window.w1ArRowExtra = function (item, row, action) {
   if (typeof prev !== 'function') return;
   window.loadBizSettings = async function () {
     const out = await prev.apply(this, arguments);
-    try { w1AlLoad(); } catch (e) { /* no card */ }
     try { if (!W1_ACG.shown) w1AcgLoad(false); } catch (e) { /* the card stays hidden */ }
     return out;
   };
 })();
 </script>
-<!-- w1-ads-alerts-screen:js:end -->
 <!-- w1-ads-changes-screen:js:end -->
+<!-- w1-ads-alerts-screen:js:start -->
+<script>
+// "Ad alerts and saved choices" card (Business settings, Ads section): the seller's default report metrics, the daily ad digest and the alert rules.
+// Reads with the Ads Extras door (POST /webhook/seller-ads-extras, action list). Removing a rule, turning the digest off, clearing the metrics and Undo go through that door;
+// setting the metrics, setting the digest and adding a rule go through the Ads door (POST /webhook/seller-ads). EVERY change is two steps: prepare (changes nothing) shows
+// the door's own summary and warning, then ONE Confirm tap sends the signed token once (never resent, whatever the answer). The seller always comes from the login; no seller
+// id is ever sent. The card is created only from a real list answer: door off (503/404/502, not_available, refused connection), no login or any odd answer shows nothing.
+const W1_AL_EXTRAS = 'https://sparklly.site/webhook/seller-ads-extras';
+const W1_AL_ADS = 'https://sparklly.site/webhook/seller-ads';
+const W1_AL_TEXT = {
+  title: 'Ad alerts and saved choices', help: 'Nothing is saved until you tap Confirm on the box that shows exactly what will change.',
+  metricsTitle: 'My default report numbers', metricsNone: 'No default numbers saved.', saveMetrics: 'Save these numbers', clearMetrics: 'Clear saved numbers',
+  digestTitle: 'Daily ad summary', digestOn: 'On: sent every day with your daily sales summary.', digestOff: 'Off.', saveDigest: 'Send me this every day', digestOffBtn: 'Turn it off',
+  rulesTitle: 'Alert rules', rulesNone: 'No alert rules yet.', rulesNote: 'Rules are saved, but nothing checks them yet, so no alert is sent for now.', rulesChecked: 'Your rules are checked and you are told when one is met.',
+  addRule: 'Add rule', remove: 'Remove', metric: 'Number', condition: 'When it is', threshold: 'Value', above: 'above', below: 'below', max: 'You can have at most ',
+  undo: 'Undo last change', confirm: 'Confirm', cancel: 'Cancel', valid: 'Valid until ', warning: 'Please read: ',
+  pickOne: 'Choose at least one number from the list.', badValue: 'Type a number for the value.', maxReached: 'You have the most rules allowed. Remove one first.',
+  saved: 'Saved.', cancelled: 'Cancelled. Nothing was changed.', working: 'Working...',
+  signIn: 'Please sign in with your email on this device to use this.', tooMany: 'Too many tries. Please try again in a moment.', network: 'No answer. Nothing was resent. Check the list before you try again.',
+  labels: { spend: 'Spend', clicks: 'Clicks', ctr: 'Click rate (CTR)', cpc: 'Cost per click', cpm: 'Cost per 1000 views', reach: 'Reach', frequency: 'Frequency', impressions: 'Views', conversations: 'Conversations', messages_started: 'Conversations started', actions: 'Purchases', cpa: 'Cost per sale', cost_per_message: 'Cost per conversation', cost_per_purchase: 'Cost per purchase', roas: 'Return on ad spend' },
+  codes: {
+    bad_metrics: 'Choose at least one number from the list.', too_many_rules: 'You can have at most 50 alert rules.', changed_since_preview: 'Something changed since you looked, so nothing was saved. Look again and try once more.',
+    undo_copy_failed: 'Nothing was changed. Try again.', not_saved: 'Nothing was changed. Try again.', unavailable: 'Nothing was changed. Try again in a moment.', failed: 'Nothing was changed. Try again.',
+    relogin: 'Please sign out and sign in again, then try once more.', ads_not_connected: 'Connect Facebook Ads first.', expired: 'This box ran out of time. Nothing was changed. Prepare it again.',
+    invalid_token: 'This confirmation is not valid. Nothing was changed. Prepare it again.', already_used: 'This confirmation was already used. Look at the list before you try again.',
+    wrong_seller: 'This account could not be checked. Please sign out and sign in again.', nothing_to_undo: 'There is nothing to undo.', cannot_undo: 'That change cannot be undone.',
+    rule_not_found: 'That rule is no longer in the list.', no_change: 'That is already how it is saved.', bad_alert: 'That rule is not valid. Check the number, the condition and the value.'
+  }
+};
+const W1_AL = { off: false, busy: false, shown: false, data: null, plan: null, pausedUntil: 0 };
+// One call. { off:true } = door off; { nologin:true }; { code } = a real refusal; { ok:true, ... } = answer.
+async function w1AlCall(url, action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, code: 'failed' };
+    const code = j.code || j.error || '';
+    if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1AlSafe(j.message, 400) };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1AlSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
+function w1AlErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_AL_TEXT.tooMany;
+  if (c === 'network') return W1_AL_TEXT.network;
+  return W1_AL_TEXT.codes[c] || (r && r.message) || W1_AL_TEXT.codes.failed;
+}
+function w1AlEl(tag, text, css) { const e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
+function w1AlBtn(text, fn) {
+  const b = w1AlEl('button', text, 'min-height:44px;padding:9px 14px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);font-size:14px;margin:6px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-al', text); b.addEventListener('click', fn); return b;
+}
+function w1AlLabel(w) { return W1_AL_TEXT.labels[w] || String(w); }
+function w1AlMsg(text, isError) { const m = document.getElementById('w1-al-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--w1-danger-text)' : 'var(--w1-subtle)'; }
+function w1AlRuleText(a) { return w1AlLabel(a && a.metric) + ' ' + (a && a.condition === 'below' ? W1_AL_TEXT.below : W1_AL_TEXT.above) + ' ' + String(a && a.threshold); }
+function w1AlCard() {
+  let c = document.getElementById('w1-al-card'); if (c) return c;
+  const hint = document.getElementById('biz-save-hint'); if (!hint || !hint.parentNode) return null;
+  c = w1AlEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;'); c.id = 'w1-al-card';
+  hint.parentNode.insertBefore(c, hint); return c;
+}
+function w1AlChecks(parent, list, chosen, name) {
+  const box = w1AlEl('div', '', 'margin:6px 0;');
+  list.forEach(function (w) {
+    const lab = w1AlEl('label', '', 'display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;');
+    const i = document.createElement('input'); i.type = 'checkbox'; i.value = String(w); i.name = name; i.checked = chosen.indexOf(w) >= 0; i.style.cssText = 'width:20px;height:20px;';
+    lab.appendChild(i); lab.appendChild(document.createTextNode(w1AlLabel(w))); box.appendChild(lab);
+  });
+  parent.appendChild(box); return box;
+}
+function w1AlTicked(name) { return Array.prototype.map.call(document.querySelectorAll('#w1-al-card input[name="' + name + '"]:checked'), function (i) { return i.value; }); }
+function w1AlRender() {
+  const d = W1_AL.data; const card = w1AlCard(); if (!d || !card) return;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  const ch = d.choices && typeof d.choices === 'object' ? d.choices : {};
+  const arr = function (v) { return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string'; }) : []; };
+  const metrics = arr(d.metrics); const digest = d.digest && typeof d.digest === 'object' ? d.digest : { enabled: false, metrics: [] };
+  const alerts = Array.isArray(d.alerts) ? d.alerts.filter(function (a) { return a && typeof a === 'object'; }) : [];
+  card.appendChild(w1AlEl('div', W1_AL_TEXT.title, 'font-weight:600;font-size:15px;'));
+  card.appendChild(w1AlEl('div', W1_AL_TEXT.help, 'font-size:12.5px;color:var(--w1-subtle);margin-top:2px;'));
+  const sec = function (t) { const s = w1AlEl('div', '', 'border-top:1px solid var(--border);margin-top:10px;padding-top:8px;'); s.appendChild(w1AlEl('div', t, 'font-weight:600;font-size:14px;')); card.appendChild(s); return s; };
+  // 1. default metrics
+  let s = sec(W1_AL_TEXT.metricsTitle);
+  if (!metrics.length) s.appendChild(w1AlEl('div', W1_AL_TEXT.metricsNone, 'font-size:13px;color:var(--w1-subtle);'));
+  w1AlChecks(s, arr(ch.reportMetrics), metrics, 'w1-al-metric');
+  s.appendChild(w1AlBtn(W1_AL_TEXT.saveMetrics, function () { const m = w1AlTicked('w1-al-metric'); if (!m.length) { w1AlMsg(W1_AL_TEXT.pickOne, true); return; } w1AlPrepare('ads', { type: 'set_metrics', metrics: m }); }));
+  if (metrics.length) s.appendChild(w1AlBtn(W1_AL_TEXT.clearMetrics, function () { w1AlPrepare('extras', { type: 'clear_metrics' }); }));
+  // 2. daily digest
+  s = sec(W1_AL_TEXT.digestTitle);
+  s.appendChild(w1AlEl('div', digest.enabled === true ? W1_AL_TEXT.digestOn : W1_AL_TEXT.digestOff, 'font-size:13px;color:var(--w1-subtle);'));
+  w1AlChecks(s, arr(ch.digestMetrics), arr(digest.metrics), 'w1-al-digest');
+  s.appendChild(w1AlBtn(W1_AL_TEXT.saveDigest, function () { const m = w1AlTicked('w1-al-digest'); if (!m.length) { w1AlMsg(W1_AL_TEXT.pickOne, true); return; } w1AlPrepare('ads', { type: 'set_digest', metrics: m }); }));
+  if (digest.enabled === true) s.appendChild(w1AlBtn(W1_AL_TEXT.digestOffBtn, function () { w1AlPrepare('extras', { type: 'turn_off_digest' }); }));
+  // 3. alert rules
+  s = sec(W1_AL_TEXT.rulesTitle);
+  s.appendChild(w1AlEl('div', d.rulesChecked === true ? W1_AL_TEXT.rulesChecked : W1_AL_TEXT.rulesNote, 'font-size:13px;color:var(--w1-subtle);')).id = 'w1-al-rulesnote';
+  if (!alerts.length) s.appendChild(w1AlEl('div', W1_AL_TEXT.rulesNone, 'font-size:13px;margin-top:4px;'));
+  alerts.forEach(function (a) {
+    const row = w1AlEl('div', '', 'display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;'); row.setAttribute('data-rule', '1');
+    row.appendChild(w1AlEl('span', w1AlRuleText(a)));
+    row.appendChild(w1AlBtn(W1_AL_TEXT.remove, function () { w1AlPrepare('extras', { type: 'remove_alert_rule', alert: a }); }));
+    s.appendChild(row);
+  });
+  const form = w1AlEl('div', '', 'margin-top:8px;');
+  const sel = function (id, label, list) {
+    form.appendChild(w1AlEl('div', label, 'font-size:12.5px;margin-top:6px;'));
+    const e = document.createElement('select'); e.id = id; e.style.cssText = 'width:100%;min-height:44px;padding:8px;border:1px solid var(--w1-edge);border-radius:8px;background:transparent;color:var(--text);';
+    list.forEach(function (w) { const o = document.createElement('option'); o.value = String(w); o.textContent = id === 'w1-al-cond' ? (w === 'below' ? W1_AL_TEXT.below : W1_AL_TEXT.above) : w1AlLabel(w); e.appendChild(o); });
+    form.appendChild(e);
+  };
+  sel('w1-al-metric-new', W1_AL_TEXT.metric, arr(ch.alertMetrics)); sel('w1-al-cond', W1_AL_TEXT.condition, arr(ch.alertConditions));
+  form.appendChild(w1AlEl('div', W1_AL_TEXT.threshold, 'font-size:12.5px;margin-top:6px;'));
+  const th = document.createElement('input'); th.type = 'text'; th.id = 'w1-al-threshold'; th.setAttribute('inputmode', 'decimal'); th.setAttribute('autocomplete', 'off');
+  th.style.cssText = 'width:100%;min-height:44px;padding:8px;border:1px solid var(--w1-edge);border-radius:8px;background:transparent;color:var(--text);box-sizing:border-box;'; form.appendChild(th);
+  form.appendChild(w1AlBtn(W1_AL_TEXT.addRule, function () {
+    const max = typeof ch.maxAlertRules === 'number' ? ch.maxAlertRules : 50;
+    if (alerts.length >= max) { w1AlMsg(W1_AL_TEXT.maxReached, true); return; }
+    const raw = String((document.getElementById('w1-al-threshold') || {}).value || '').trim().replace(',', '.');
+    const n = Number(raw); if (!raw || !isFinite(n) || n < 0) { w1AlMsg(W1_AL_TEXT.badValue, true); return; }
+    w1AlPrepare('ads', { type: 'add_alert_rule', alert: { metric: document.getElementById('w1-al-metric-new').value, condition: document.getElementById('w1-al-cond').value, threshold: n } });
+  }));
+  s.appendChild(form);
+  // 4. undo + panel + message
+  card.appendChild(w1AlBtn(W1_AL_TEXT.undo, function () { w1AlPrepare('extras', { type: 'undo_last' }); }));
+  const panel = w1AlEl('div', '', 'margin-top:10px;'); panel.id = 'w1-al-panel'; card.appendChild(panel);
+  const msg = w1AlEl('div', '', 'font-size:13px;margin:6px 0;min-height:18px;'); msg.id = 'w1-al-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+  w1AlDrawPlan();
+}
+// Read the lists. Creates the card only from a real answer.
+async function w1AlLoad() {
+  if (W1_AL.off || W1_AL.busy || Date.now() < W1_AL.pausedUntil) return;
+  W1_AL.busy = true;
+  try {
+    const r = await w1AlCall(W1_AL_EXTRAS, 'list');
+    if (r.off) { W1_AL.off = true; return; }
+    if (r.nologin) return;
+    if (r.ok !== true) { if (r.code === 'tooMany') W1_AL.pausedUntil = Date.now() + 30000; return; }
+    if (!r.choices || typeof r.choices !== 'object') return;
+    W1_AL.data = r; W1_AL.shown = true; w1AlRender();
+  } finally { W1_AL.busy = false; }
+}
+// Step 1 of every change: prepare changes nothing; the exact words of the door are shown with Confirm and Cancel.
+async function w1AlPrepare(which, change) {
+  if (W1_AL.busy) return;
+  W1_AL.busy = true; W1_AL.plan = null; w1AlDrawPlan(); w1AlMsg(W1_AL_TEXT.working, false);
+  try {
+    const r = await w1AlCall(which === 'ads' ? W1_AL_ADS : W1_AL_EXTRAS, 'prepare', { change: change });
+    if (r.nologin) { w1AlMsg(W1_AL_TEXT.signIn, true); return; }
+    if (r.off) { W1_AL.off = true; w1AlMsg(W1_AL_TEXT.codes.failed, true); return; }
+    const pv = r.preview && typeof r.preview === 'object' ? r.preview : null;
+    if (r.ok !== true || typeof r.confirmToken !== 'string' || !pv) { w1AlMsg(r.ok === true ? W1_AL_TEXT.codes.failed : w1AlErrorText(r), true); return; }
+    W1_AL.plan = { which: which, token: r.confirmToken, summary: w1AlSafe(pv.summary, 600), warning: w1AlSafe(pv.warning, 600), expiresAt: typeof r.expiresAt === 'string' ? r.expiresAt : '' };
+    w1AlMsg('', false); w1AlDrawPlan();
+  } finally { W1_AL.busy = false; }
+}
+function w1AlDrawPlan() {
+  const p = document.getElementById('w1-al-panel'); if (!p) return;
+  while (p.firstChild) p.removeChild(p.firstChild);
+  const pl = W1_AL.plan; if (!pl) return;
+  const box = w1AlEl('div', '', 'padding:10px;border:2px solid var(--w1-edge);border-radius:12px;');
+  box.appendChild(w1AlEl('div', pl.summary, 'font-size:14px;font-weight:600;'));
+  if (pl.warning) { const w = w1AlEl('div', W1_AL_TEXT.warning + pl.warning, 'font-size:13px;font-weight:600;color:var(--w1-danger-text);margin-top:6px;'); w.id = 'w1-al-warning'; box.appendChild(w); }
+  if (pl.expiresAt) { const d = new Date(pl.expiresAt); if (!isNaN(d.getTime())) box.appendChild(w1AlEl('div', W1_AL_TEXT.valid + d.toLocaleTimeString(), 'font-size:12.5px;color:var(--w1-subtle);margin-top:4px;')); }
+  box.appendChild(w1AlBtn(W1_AL_TEXT.confirm, w1AlConfirm)); box.appendChild(w1AlBtn(W1_AL_TEXT.cancel, function () { W1_AL.plan = null; w1AlDrawPlan(); w1AlMsg(W1_AL_TEXT.cancelled, false); }));
+  p.appendChild(box);
+}
+// Step 2: ONE tap. The plan is dropped first, so the same token can never be sent twice, whatever the answer; the list is read again after.
+async function w1AlConfirm() {
+  const pl = W1_AL.plan; if (!pl || W1_AL.busy) return;
+  W1_AL.plan = null; w1AlDrawPlan(); W1_AL.busy = true; w1AlMsg(W1_AL_TEXT.working, false);
+  let note = ''; let bad = false;
+  try {
+    const r = await w1AlCall(pl.which === 'ads' ? W1_AL_ADS : W1_AL_EXTRAS, 'confirm', { confirmToken: pl.token });
+    if (r.nologin) { note = W1_AL_TEXT.signIn; bad = true; }
+    else if (r.ok === true) note = W1_AL_TEXT.saved;
+    else { note = w1AlErrorText(r); bad = true; }
+  } finally { W1_AL.busy = false; }
+  try { const r2 = await w1AlCall(W1_AL_EXTRAS, 'list'); if (r2.ok === true && r2.choices) { W1_AL.data = r2; w1AlRender(); } } catch (e) { /* the old list stays */ }
+  w1AlMsg(note, bad);
+}
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { w1AlLoad(); } catch (e) { /* no card */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-ads-alerts-screen:js:end -->
 </body>
 </html>
