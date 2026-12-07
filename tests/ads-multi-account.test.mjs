@@ -122,12 +122,12 @@ const waitFor = async (fn, ms) => { for (let i = 0; i < (ms || 8000) / 25 && !(a
 const openMgr = async (page) => { await page.click('#w1ad-menu-row'); await page.waitForSelector('#w1-ac-card[data-state="connected"]'); await page.waitForSelector('#w1-ac-accts > *'); };
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent);
 
-test('connected: the active account shows with name and the last 4 digits; two accounts with the same name can be told apart', { skip }, async () => {
+test('connected: the active account shows with name, full id and currency; two accounts with the same name can be told apart', { skip }, async () => {
   const calls = []; const door = connectDoor({ chosen: ['1111111111', '2222222222'], active: '1111111111' });
   const page = await openApp(door, () => ({ json: {} }), calls);
   await openMgr(page);
   const opts = await page.$$eval('#w1-ac-active option', (o) => o.map((x) => x.textContent));
-  assert.deepEqual(opts, ['Elegant Store (ends in 1111)', 'Elegant Store (ends in 2222)']);
+  assert.deepEqual(opts, ['Elegant Store - ID 1111111111 - USD', 'Elegant Store - ID 2222222222 - USD']);
   assert.equal(await page.$eval('#w1-ac-active', (e) => e.value), '1111111111');
   assert.equal(await page.$eval('#w1-ac-oneline', (e) => e.style.display), 'none');
   assert.equal(await page.$$eval('#w1-ac-card [data-w1-ac="Choose ad accounts"]', (b) => b.length), 1);
@@ -141,7 +141,7 @@ test('ticking several accounts: one add_account per new tick, one remove_account
   await page.click('#w1-ac-card [data-w1-ac="Choose ad accounts"]');
   await page.waitForSelector('#w1-ac-picker input[type="checkbox"]');
   const labels = await page.$$eval('#w1-ac-picker label', (l) => l.map((x) => x.textContent));
-  assert.equal(labels.length, 4); assert.ok(labels[0].includes('Elegant Store (ends in 1111)') && labels[1].includes('Elegant Store (ends in 2222)'));
+  assert.equal(labels.length, 4); assert.ok(labels[0].includes('Elegant Store - ID 1111111111 - USD') && labels[1].includes('Elegant Store - ID 2222222222 - USD') && labels[2].includes('Double Line - ID 3333333333 - IQD'));
   assert.equal(await page.$$eval('#w1-ac-picker input[type="radio"]', (r) => r.length), 0, 'tick boxes, not a radio');
   assert.equal(await page.$eval('[data-w1-ac-tick="1111111111"]', (c) => c.checked), true);
   await page.click('[data-w1-ac-tick="2222222222"]'); await page.click('[data-w1-ac-tick="3333333333"]');
@@ -176,7 +176,7 @@ test('unticking the active account asks for a new active one; the switcher then 
   await page.selectOption('#w1-ac-active', '2222222222');
   await waitFor(async () => acts(calls, 'switch_account').length === 1);
   assert.equal(acts(calls, 'switch_account')[0].adAccountId, '2222222222');
-  await page.waitForFunction(() => /Active ad account: Elegant Store \(ends in 2222\)/.test(document.getElementById('w1-ac-msg').textContent));
+  await page.waitForFunction(() => /Active ad account: Elegant Store - ID 2222222222 - USD/.test(document.getElementById('w1-ac-msg').textContent));
   await page.close();
 });
 

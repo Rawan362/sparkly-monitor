@@ -25862,7 +25862,7 @@ const W1_AC_TEXT = {
   noAccounts: 'No ad accounts were found on this Facebook login.', accountSaved: 'Ad account saved.',
   disconnect: 'Disconnect', disconnectAsk: 'Disconnect Facebook Ads? Sparkly will stop reading your ads. You can connect again later.', disconnected: 'Facebook Ads is disconnected.',
   expires: 'Connection valid until ',
-  endsIn: 'ends in ', adAccount: 'Ad account', activeTitle: 'Active ad account (the one Sparkly changes ads on)', activeNone: 'Pick the active ad account.', chooseActive: 'Choose the active ad account',
+  idWord: 'ID ', adAccount: 'Ad account', activeTitle: 'Active ad account (the one Sparkly changes ads on)', activeNone: 'Pick the active ad account.', chooseActive: 'Choose the active ad account',
   activeChanged: 'Active ad account: ', chooseMany: 'Choose ad accounts', pickManyHelp: 'Tick every ad account you want to use. Nothing is deleted on Facebook.', saveMany: 'Save ad accounts', manySaved: 'Ad accounts saved.', noneChosen: 'No ad account is ticked yet.',
   signIn: 'Please sign in with your email on this device to connect Facebook Ads.',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
@@ -25897,10 +25897,10 @@ async function w1AcCall(action, extra) {
 // ---- the seller's ad accounts (the Connect door answers: accounts = every account on the login, chosen = the ticked list, selected = the ACTIVE one) ----
 const W1_ACCOUNTS = { loaded: false, list: [], chosen: null, active: '' };
 function w1AcId(v) { return String(v === null || v === undefined ? '' : v).replace(/^act_/, '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40); }
-function w1AcLast(id) { const s = w1AcId(id); return s.length > 4 ? s.slice(-4) : s; }
-// The name and the last digits of the id, so two accounts with the same name can be told apart.
-function w1AcLabel(a) { const nm = a && typeof a.name === 'string' ? a.name.slice(0, 80) : ''; return (nm || W1_AC_TEXT.adAccount) + ' (' + W1_AC_TEXT.endsIn + w1AcLast(a && a.id) + ')'; }
-window.w1AccountLabel = function (id) { const k = w1AcId(id); if (!k) return ''; const a = W1_ACCOUNTS.list.filter(function (x) { return x.id === k; })[0]; return a ? w1AcLabel(a) : W1_AC_TEXT.adAccount + ' (' + W1_AC_TEXT.endsIn + w1AcLast(k) + ')'; };
+// The name, the full ad account id and the currency, so two accounts with the same name can be told apart.
+function w1AcCur(a) { return a && typeof a.currency === 'string' ? a.currency.replace(/[^0-9A-Za-z]/g, '').slice(0, 8).toUpperCase() : ''; }
+function w1AcLabel(a) { const nm = a && typeof a.name === 'string' ? a.name.slice(0, 80) : ''; const cur = w1AcCur(a); return (nm || W1_AC_TEXT.adAccount) + ' - ' + W1_AC_TEXT.idWord + w1AcId(a && a.id) + (cur ? ' - ' + cur : ''); }
+window.w1AccountLabel = function (id) { const k = w1AcId(id); if (!k) return ''; const a = W1_ACCOUNTS.list.filter(function (x) { return x.id === k; })[0]; return a ? w1AcLabel(a) : W1_AC_TEXT.adAccount + ' - ' + W1_AC_TEXT.idWord + k; };
 async function w1AcAccountsLoad() {
   const r = await w1AcCall('accounts');
   if (r.ok !== true) return r;
@@ -25956,7 +25956,7 @@ function w1AcPickMany(r) {
   A.list.forEach(function (a) {
     const lab = document.createElement('label'); lab.style.cssText = 'display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;';
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = a.id; cb.setAttribute('data-w1-ac-tick', a.id); cb.checked = Array.isArray(A.chosen) && A.chosen.indexOf(a.id) >= 0; cb.style.cssText = 'width:22px;height:22px;flex-shrink:0;';
-    lab.appendChild(cb); lab.appendChild(document.createTextNode(w1AcLabel(a) + (a.currency ? ' - ' + a.currency : ''))); box.appendChild(lab);
+    lab.appendChild(cb); lab.appendChild(document.createTextNode(w1AcLabel(a))); box.appendChild(lab);
   });
   box.appendChild(w1AcBtn(W1_AC_TEXT.saveMany, w1AcSaveMany));
   box.appendChild(w1AcBtn(W1_AC_TEXT.cancel, function () { box.remove(); }));
