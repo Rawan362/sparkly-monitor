@@ -5420,6 +5420,8 @@
       <!-- w1-shipping-window:biz:start -->
       <div id="w1sh-biz-link-row"><button type="button" id="w1sh-biz-link" onclick="openShippingWindow('business')">Shipping settings</button></div>
       <!-- w1-shipping-window:biz:end -->
+      <div id="w1-ac-card" class="biz-fields" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;"></div>
+      <div id="w1-as-card" class="biz-fields" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;"></div>
       <div id="biz-save-hint" class="biz-save-hint">Saved</div>
     </div>
     <div id="profile-tab-content" style="display:none;">
@@ -24886,11 +24888,226 @@ const W1_AL = { off: false, busy: false, shown: false, data: null, plan: null, p
 
 // One call. { off:true } = door off; { nologin:true }; { code } = a real refusal; { ok:true, ... } = answer.
 async function w1AlCall(url, action, extra) {
+<!-- w1-ads-connect-screen:js:start -->
+<script>
+// "Connect Facebook Ads" card (Business settings, Ads section). It talks only to the Seller Ads Connect door (POST /webhook/seller-ads-connect,
+// backend PR 359; the seller always comes from the login, no seller id is ever sent). The card is hidden until the door has answered the status
+// read, so while the door is off (503/404/502/not_ready, refused connection, any odd answer) nothing is shown and nothing is changed. There is
+// no older path for this feature. A real answer is never sent again (a repeated callback would only answer badState); a 429 is shown and not resent.
+const W1_AC_URL = 'https://sparklly.site/webhook/seller-ads-connect';
+const W1_AC_TEXT = {
+  title: 'Facebook Ads', connected: 'Connected', notConnected: 'Not connected',
+  readOnly: 'Read only: your ads can be read but not changed.', manage: 'Manage: your ads can be read and changed.',
+  pickMode: 'What may Sparkly do?', optRead: 'Read only', optManage: 'Read and manage', connect: 'Connect Facebook Ads', connecting: 'Opening Facebook...',
+  waitingTitle: 'Waiting for Meta verification', waiting: 'Meta (Facebook) is still checking our app, so connecting Facebook Ads is not open for your account yet. We will tell you when it is.',
+  account: 'Ad account: ', noAccount: 'No ad account chosen yet.', chooseAccount: 'Choose ad account', saveAccount: 'Use this account', cancel: 'Cancel',
+  noAccounts: 'No ad accounts were found on this Facebook login.', accountSaved: 'Ad account saved.',
+  disconnect: 'Disconnect', disconnectAsk: 'Disconnect Facebook Ads? Sparkly will stop reading your ads. You can connect again later.', disconnected: 'Facebook Ads is disconnected.',
+  expires: 'Connection valid until ',
+  signIn: 'Please sign in with your email on this device to connect Facebook Ads.',
+  tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
+  codes: {
+    login: 'Please sign out and sign in again, then try once more.', not_available: 'Connecting Facebook Ads is not available yet.',
+    badState: 'This connection link is not valid or has expired. Start again.', failed: 'Something went wrong. Nothing was changed.',
+    wrongSeller: 'This account could not be checked. Please sign out and sign in again.', badMode: 'Please choose Read only or Read and manage.',
+    noCode: 'Facebook did not send a login code. Start again.', metaRefused: 'Facebook did not accept the login. Start again.',
+    noAnswer: 'No answer from Facebook. Nothing was saved. Try again.', notConnected: 'Facebook Ads is not connected.',
+    tokenLost: 'The Facebook connection was lost. Please connect again.', badAccount: 'That ad account cannot be used. Choose another one.',
+    unknown: 'Something went wrong. Nothing was changed.'
+  }
+};
+const W1_AC = { off: false, busy: false, view: null, mode: 'read_only', lastLoad: 0, pausedUntil: 0 };
+
+// One call. { off: true } = door off (503/404/502/not_ready: shown as nothing, no retry); { nologin: true }; { code } = a real refusal; { ok:true,... } = answer.
+async function w1AcCall(action, extra) {
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return { ok: false, nologin: true };
   try {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    const r = await fetch(W1_AC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) return { ok: false, code: 'tooMany' };
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    if (j.ok === false && j.code === 'not_available') return { ok: false, off: true };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1AcErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_AC_TEXT.tooMany;
+  if (c === 'network') return W1_AC_TEXT.network;
+  return W1_AC_TEXT.codes[c] || W1_AC_TEXT.codes.failed;
+}
+function w1AcEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1AcBtn(text, fn) {
+  const b = w1AcEl('button', text); b.type = 'button'; b.setAttribute('data-w1-ac', text);
+  b.style.cssText = 'padding:9px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface,transparent);color:var(--text);font-size:14px;margin:4px 6px 0 0;cursor:pointer;';
+  b.addEventListener('click', fn); return b;
+}
+function w1AcMsg(text, isError) {
+  const m = document.getElementById('w1-ac-msg'); if (!m) return;
+  m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
+}
+function w1AcHide() { const c = document.getElementById('w1-ac-card'); if (c) { c.style.display = 'none'; c.removeAttribute('data-state'); } }
+
+function w1AcRender(view) {
+  const card = document.getElementById('w1-ac-card'); if (!card) return;
+  W1_AC.view = view;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  card.setAttribute('data-state', view.state);
+  card.appendChild(w1AcEl('div', W1_AC_TEXT.title, 'biz-title'));
+  const msg = w1AcEl('div'); msg.id = 'w1-ac-msg'; msg.style.cssText = 'font-size:12.5px;margin:6px 0;'; msg.setAttribute('role', 'status');
+  const body = w1AcEl('div');
+  card.appendChild(body); card.appendChild(msg);
+  if (view.state === 'connected') {
+    body.appendChild(w1AcEl('div', W1_AC_TEXT.connected + '. ' + (view.mode === 'manage' ? W1_AC_TEXT.manage : W1_AC_TEXT.readOnly), 'biz-sub'));
+    body.appendChild(w1AcEl('div', view.adAccountId ? W1_AC_TEXT.account + String(view.adAccountId) : W1_AC_TEXT.noAccount, 'biz-sub'));
+    if (view.expiresAt) { const d = new Date(view.expiresAt); if (!isNaN(d.getTime())) body.appendChild(w1AcEl('div', W1_AC_TEXT.expires + d.toLocaleDateString(), 'biz-sub')); }
+    const row = w1AcEl('div');
+    row.appendChild(w1AcBtn(W1_AC_TEXT.chooseAccount, w1AcChoose));
+    row.appendChild(w1AcBtn(W1_AC_TEXT.disconnect, w1AcDisconnect));
+    body.appendChild(row);
+  } else if (view.state === 'waiting_for_approval') {
+    { const wh = w1AcEl('div', W1_AC_TEXT.waitingTitle, 'biz-sub'); wh.style.fontWeight = '600'; wh.id = 'w1-ac-waiting'; body.appendChild(wh); }
+    body.appendChild(w1AcEl('div', typeof view.message === 'string' && view.message ? view.message : W1_AC_TEXT.waiting, 'biz-sub'));
+  } else {
+    body.appendChild(w1AcEl('div', W1_AC_TEXT.notConnected, 'biz-sub'));
+    body.appendChild(w1AcEl('div', W1_AC_TEXT.pickMode, 'biz-sub'));
+    [['read_only', W1_AC_TEXT.optRead], ['manage', W1_AC_TEXT.optManage]].forEach(function (o) {
+      const lab = w1AcEl('label'); lab.style.cssText = 'display:block;font-size:14px;margin:4px 0;';
+      const inp = document.createElement('input'); inp.type = 'radio'; inp.name = 'w1-ac-mode'; inp.value = o[0]; inp.checked = W1_AC.mode === o[0];
+      inp.addEventListener('change', function () { W1_AC.mode = o[0]; });
+      lab.appendChild(inp); lab.appendChild(document.createTextNode(' ' + o[1])); body.appendChild(lab);
+    });
+    body.appendChild(w1AcBtn(W1_AC_TEXT.connect, w1AcConnect));
+  }
+}
+
+// Read the state. Draws the card only when the door answered with a real state; every other outcome leaves the card hidden.
+async function w1AcLoad() {
+  if (W1_AC.off || W1_AC.busy || Date.now() < W1_AC.pausedUntil) return;
+  if (!document.getElementById('w1-ac-card')) return;
+  W1_AC.busy = true;
+  try {
+    const r = await w1AcCall('status');
+    if (r.off) { W1_AC.off = true; w1AcHide(); return; }
+    if (r.nologin || r.ok !== true) { if (r.code === 'tooMany') W1_AC.pausedUntil = Date.now() + 30000; w1AcHide(); return; }
+    if (r.state === 'connected' || r.state === 'not_connected' || r.state === 'waiting_for_approval') w1AcRender(r); else w1AcHide();
+    try { if (r.state === 'connected') w1AsLoad(); else w1AsHide(); } catch (e) { /* the setup card stays as it is */ }
+  } finally { W1_AC.busy = false; }
+}
+
+async function w1AcConnect() {
+  if (W1_AC.busy) return;
+  W1_AC.busy = true; w1AcMsg(W1_AC_TEXT.connecting, false);
+  try {
+    const r = await w1AcCall('start', { mode: W1_AC.mode });
+    if (r.nologin) { w1AcMsg(W1_AC_TEXT.signIn, true); return; }
+    if (r.off) { W1_AC.off = true; w1AcHide(); return; }
+    if (r.ok === true && r.state === 'waiting_for_approval') { w1AcRender(r); return; }
+    if (r.ok === true && typeof r.url === 'string' && /^https:\/\//i.test(r.url)) { window.location.assign(r.url); return; }
+    w1AcMsg(w1AcErrorText(r.ok === true ? { code: 'failed' } : r), true);
+  } finally { W1_AC.busy = false; }
+}
+
+async function w1AcChoose() {
+  if (W1_AC.busy) return;
+  W1_AC.busy = true;
+  try {
+    const r = await w1AcCall('accounts');
+    if (r.nologin) { w1AcMsg(W1_AC_TEXT.signIn, true); return; }
+    if (r.off) { W1_AC.off = true; w1AcHide(); return; }
+    if (r.ok !== true) { w1AcMsg(w1AcErrorText(r), true); return; }
+    const list = Array.isArray(r.accounts) ? r.accounts : [];
+    if (!list.length) { w1AcMsg(W1_AC_TEXT.noAccounts, false); return; }
+    const card = document.getElementById('w1-ac-card'); if (!card) return;
+    const old = document.getElementById('w1-ac-picker'); if (old) old.remove();
+    const box = w1AcEl('div'); box.id = 'w1-ac-picker'; box.style.marginTop = '8px';
+    const sel = document.createElement('select'); sel.id = 'w1-ac-select'; sel.style.cssText = 'width:100%;padding:8px;margin-bottom:6px;';
+    list.forEach(function (a) {
+      const o = document.createElement('option'); o.value = String(a.id);
+      o.textContent = String(a.name || a.id) + (a.currency ? ' (' + a.currency + ')' : ''); if (String(a.id) === String(r.selected)) o.selected = true; sel.appendChild(o);
+    });
+    box.appendChild(sel);
+    box.appendChild(w1AcBtn(W1_AC_TEXT.saveAccount, w1AcSelect));
+    box.appendChild(w1AcBtn(W1_AC_TEXT.cancel, function () { box.remove(); }));
+    card.appendChild(box);
+  } finally { W1_AC.busy = false; }
+}
+
+async function w1AcSelect() {
+  if (W1_AC.busy) return;
+  const sel = document.getElementById('w1-ac-select'); if (!sel || !sel.value) return;
+  W1_AC.busy = true;
+  try {
+    const r = await w1AcCall('select_account', { adAccountId: sel.value });
+    if (r.nologin) { w1AcMsg(W1_AC_TEXT.signIn, true); return; }
+    if (r.off) { W1_AC.off = true; w1AcHide(); return; }
+    if (r.ok !== true) { w1AcMsg(w1AcErrorText(r), true); return; }
+    const v = Object.assign({}, W1_AC.view, { adAccountId: sel.value }); w1AcRender(v); w1AcMsg(W1_AC_TEXT.accountSaved, false);
+  } finally { W1_AC.busy = false; }
+}
+
+async function w1AcDisconnect() {
+  if (W1_AC.busy) return;
+  if (!window.confirm(W1_AC_TEXT.disconnectAsk)) return;
+  W1_AC.busy = true;
+  try {
+    const r = await w1AcCall('disconnect');
+    if (r.nologin) { w1AcMsg(W1_AC_TEXT.signIn, true); return; }
+    if (r.off) { W1_AC.off = true; w1AcHide(); return; }
+    if (r.ok !== true) { w1AcMsg(w1AcErrorText(r), true); return; }
+    w1AcRender({ state: 'not_connected' }); w1AcMsg(W1_AC_TEXT.disconnected, false);
+  } finally { W1_AC.busy = false; }
+}
+
+// Ask once each time the Business settings are loaded (after a door "off" answer, not again until the app is reloaded).
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev !== 'function') return;
+  window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { w1AcLoad(); } catch (e) { /* the card stays hidden */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-ads-connect-screen:js:end -->
+<!-- w1-ads-setup-screen:js:start -->
+<script>
+// "Ads setup" card (Business settings, Ads section, under the Connect Facebook Ads card). It talks only to the Ads Setup door (POST /webhook/seller-ads-setup, read only):
+// four checks in order (permissions, Page, WhatsApp number, ad account), each with a plain state and one fix in the door's own words (never a raw Meta error), a Page
+// picker from the seller's OWN Pages, and one box for the WhatsApp number (a phone number, never a key or a password). The seller always comes from the login; no seller id
+// is sent. Hidden while the door is off or the seller is not connected. Nothing is stored on this device; a real answer is never resent.
+const W1_AS_URL = 'https://sparklly.site/webhook/seller-ads-setup';
+const W1_AS_TEXT = {
+  title: 'Ads setup', help: 'Four things must be green before the ads helpers may work for you.',
+  ready: 'Ready: all four checks are green.', notReady: 'Not ready yet: fix the steps below.',
+  states: { green: 'Done', fix: 'Fix needed', todo: 'Not checked yet', locked: 'Waits for the step above' },
+  labels: { permissions: 'Permissions', page: 'Facebook Page', whatsapp: 'WhatsApp number', account: 'Ad account' },
+  choosePage: 'Choose Page', usePage: 'Use this Page', noPages: 'No Pages were found on this Facebook login.', noAdvertise: ' (no Advertise role)', pageChosen: 'Page chosen. Checking...',
+  waLabel: 'WhatsApp number of this Page', waHelp: 'A phone number only, with its country code. This is not a password. Never type a key or a password here.', waCheck: 'Check number',
+  accountHint: 'Choose the ad account in the Facebook Ads card above.', permHint: 'Press Disconnect and Connect in the Facebook Ads card above, and tick every box.',
+  again: 'Check again', checking: 'Checking...',
+  signIn: 'Please sign in with your email on this device to check your ads setup.', tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Nothing was changed. Try again.',
+  codes: {
+    login: 'Please sign out and sign in again, then try once more.', wrongSeller: 'This account could not be checked. Please sign out and sign in again.',
+    secret_in_chat: 'That looks like a key or a password, so it was not read. Type only a phone number here.', bad_number: 'That is not a phone number. Type digits with the country code.',
+    page_not_found: 'That Page could not be used. Choose another one.', token_expired: 'The Facebook connection has ended. Connect Facebook Ads again in the card above.',
+    meta_error: 'Facebook did not answer. Nothing was changed. Try again.', failed: 'Something went wrong. Nothing was changed. Try again.', unknown: 'Something went wrong. Nothing was changed. Try again.'
+  }
+};
+const W1_AS = { off: false, busy: false, pageId: '', whatsapp: '', pausedUntil: 0 };
+
+async function w1AsCall(action, extra) {
+  let token = null;
+  try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, nologin: true };
+  try {
+    const r = await fetch(W1_AS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
     if (r.status === 429) return { ok: false, code: 'tooMany' };
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
     const j = await r.json();
@@ -25058,5 +25275,121 @@ async function w1AlConfirm() {
 })();
 </script>
 <!-- w1-ads-alerts-screen:js:end -->
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1AsSafe(j.message, 400) };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1AsSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
+function w1AsLang() { const m = /^([A-Za-z]{2,3})(?:-|$)/.exec(String((typeof navigator !== 'undefined' && navigator && navigator.language) || '')); return m ? m[1].toLowerCase() : ''; }
+function w1AsErrorText(r) {
+  const c = r && r.code;
+  if (c === 'tooMany') return W1_AS_TEXT.tooMany;
+  if (c === 'network') return W1_AS_TEXT.network;
+  return (r && r.message) || W1_AS_TEXT.codes[c] || W1_AS_TEXT.codes.failed;
+}
+function w1AsEl(tag, text, css) { const e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; }
+function w1AsBtn(text, fn) {
+  const b = w1AsEl('button', text, 'min-height:44px;padding:9px 14px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);font-size:14px;margin:6px 6px 0 0;cursor:pointer;');
+  b.type = 'button'; b.setAttribute('data-w1-as', text); b.addEventListener('click', fn); return b;
+}
+function w1AsMsg(text, isError) { const m = document.getElementById('w1-as-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--w1-danger-text)' : 'var(--w1-subtle)'; }
+function w1AsHide() { const c = document.getElementById('w1-as-card'); if (c) { c.style.display = 'none'; c.removeAttribute('data-state'); } }
+function w1AsParams() {
+  const p = { lang: w1AsLang() }; if (!p.lang) delete p.lang;
+  if (W1_AS.pageId) p.page_id = W1_AS.pageId;
+  if (W1_AS.whatsapp) p.whatsapp = W1_AS.whatsapp;
+  return p;
+}
+
+function w1AsRender(r) {
+  const card = document.getElementById('w1-as-card'); if (!card) return;
+  while (card.firstChild) card.removeChild(card.firstChild);
+  card.style.display = '';
+  const ready = r.ready === true;
+  card.setAttribute('data-state', ready ? 'ready' : 'not_ready');
+  card.appendChild(w1AsEl('div', W1_AS_TEXT.title, 'font-weight:600;font-size:15px;'));
+  card.appendChild(w1AsEl('div', W1_AS_TEXT.help, 'font-size:12.5px;color:var(--w1-subtle);margin-top:2px;'));
+  const banner = w1AsEl('div', (r.banner && w1AsSafe(r.banner.message, 300)) || (ready ? W1_AS_TEXT.ready : W1_AS_TEXT.notReady), 'font-weight:600;font-size:14px;margin:10px 0;padding:8px 10px;border:1px solid var(--w1-edge);border-radius:10px;');
+  banner.id = 'w1-as-banner'; banner.setAttribute('data-ready', ready ? 'yes' : 'no'); card.appendChild(banner);
+  const steps = Array.isArray(r.steps) ? r.steps : [];
+  steps.forEach(function (s) {
+    if (!s || typeof s !== 'object') return;
+    const id = String(s.id || ''); const st = W1_AS_TEXT.states[s.state] ? s.state : 'todo';
+    const row = w1AsEl('div', '', 'padding:8px 0;border-top:1px solid var(--border);'); row.setAttribute('data-step', id); row.setAttribute('data-state', st);
+    const head = w1AsEl('div', '', 'display:flex;justify-content:space-between;gap:8px;font-size:14px;');
+    head.appendChild(w1AsEl('span', w1AsSafe(s.label, 60) || W1_AS_TEXT.labels[id] || id, 'font-weight:600;'));
+    head.appendChild(w1AsEl('span', (st === 'green' ? '\u2713 ' : '') + W1_AS_TEXT.states[st], 'font-weight:600;'));
+    row.appendChild(head);
+    if (s.message) row.appendChild(w1AsEl('div', w1AsSafe(s.message, 300), 'font-size:13px;color:var(--w1-subtle);margin-top:2px;'));
+    if (id === 'permissions' && st === 'fix') row.appendChild(w1AsEl('div', W1_AS_TEXT.permHint, 'font-size:12.5px;color:var(--w1-subtle);margin-top:2px;'));
+    if (id === 'account' && st !== 'green') row.appendChild(w1AsEl('div', W1_AS_TEXT.accountHint, 'font-size:12.5px;color:var(--w1-subtle);margin-top:2px;'));
+    if (id === 'page' && st !== 'locked') row.appendChild(w1AsBtn(W1_AS_TEXT.choosePage, w1AsPages));
+    if (id === 'whatsapp' && st !== 'locked') {
+      row.appendChild(w1AsEl('div', W1_AS_TEXT.waLabel, 'font-size:12.5px;margin-top:6px;'));
+      const inp = document.createElement('input'); inp.type = 'tel'; inp.id = 'w1-as-wa'; inp.setAttribute('inputmode', 'tel'); inp.setAttribute('autocomplete', 'off'); inp.value = W1_AS.whatsapp;
+      inp.style.cssText = 'width:100%;min-height:44px;padding:8px;border:1px solid var(--w1-edge);border-radius:8px;background:transparent;color:var(--text);box-sizing:border-box;margin-top:4px;';
+      row.appendChild(inp);
+      row.appendChild(w1AsEl('div', W1_AS_TEXT.waHelp, 'font-size:12.5px;color:var(--w1-subtle);margin-top:2px;'));
+      row.appendChild(w1AsBtn(W1_AS_TEXT.waCheck, function () { const v = document.getElementById('w1-as-wa'); w1AsRun({ whatsapp: v ? v.value.trim() : '' }); }));
+    }
+    card.appendChild(row);
+  });
+  const foot = w1AsEl('div', '', 'border-top:1px solid var(--border);padding-top:6px;'); foot.appendChild(w1AsBtn(W1_AS_TEXT.again, function () { w1AsRun({}); })); card.appendChild(foot);
+  const msg = w1AsEl('div', '', 'font-size:13px;margin:6px 0;min-height:18px;'); msg.id = 'w1-as-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+}
+
+// Run the checks. { whatsapp } sets the number the seller typed (kept in memory only); a refusal is shown with the door's own words and nothing is resent.
+async function w1AsRun(set) {
+  if (W1_AS.busy) return;
+  if (set && typeof set.whatsapp === 'string') W1_AS.whatsapp = set.whatsapp;
+  W1_AS.busy = true; w1AsMsg(W1_AS_TEXT.checking, false);
+  try {
+    const r = await w1AsCall('check', w1AsParams());
+    if (r.nologin) { w1AsMsg(W1_AS_TEXT.signIn, true); return; }
+    if (r.off) { W1_AS.off = true; w1AsHide(); return; }
+    if (r.ok !== true) {
+      if (r.code === 'tooMany') W1_AS.pausedUntil = Date.now() + 30000;
+      if (r.code === 'secret_in_chat' || r.code === 'bad_number') W1_AS.whatsapp = '';
+      if (r.code === 'not_connected') { w1AsHide(); return; }
+      w1AsMsg(w1AsErrorText(r), true); return;
+    }
+    w1AsRender(r);
+  } finally { W1_AS.busy = false; }
+}
+async function w1AsLoad() {
+  if (W1_AS.off || W1_AS.busy || Date.now() < W1_AS.pausedUntil) return;
+  if (!document.getElementById('w1-as-card')) return;
+  W1_AS.busy = true;
+  try {
+    const r = await w1AsCall('check', w1AsParams());
+    if (r.off) { W1_AS.off = true; w1AsHide(); return; }
+    if (r.nologin || r.ok !== true) { if (r.code === 'tooMany') W1_AS.pausedUntil = Date.now() + 30000; w1AsHide(); return; }
+    w1AsRender(r);
+  } finally { W1_AS.busy = false; }
+}
+
+async function w1AsPages() {
+  if (W1_AS.busy) return;
+  W1_AS.busy = true;
+  try {
+    const r = await w1AsCall('pages', w1AsLang() ? { lang: w1AsLang() } : {});
+    if (r.nologin) { w1AsMsg(W1_AS_TEXT.signIn, true); return; }
+    if (r.off) { W1_AS.off = true; w1AsHide(); return; }
+    if (r.ok !== true) { w1AsMsg(w1AsErrorText(r), true); return; }
+    const list = Array.isArray(r.pages) ? r.pages.filter(function (p) { return p && typeof p === 'object' && /^[0-9]{1,30}$/.test(String(p.id || '')); }) : [];
+    if (!list.length) { w1AsMsg(W1_AS_TEXT.noPages, false); return; }
+    const card = document.getElementById('w1-as-card'); if (!card) return;
+    const old = document.getElementById('w1-as-picker'); if (old) old.remove();
+    const box = w1AsEl('div', '', 'margin-top:8px;padding:8px;border:1px solid var(--w1-edge);border-radius:10px;'); box.id = 'w1-as-picker';
+    list.forEach(function (p) {
+      const label = (w1AsSafe(p.name, 80) || String(p.id)) + (p.canAdvertise === false ? W1_AS_TEXT.noAdvertise : '');
+      const b = w1AsBtn(label, function () { W1_AS.pageId = String(p.id); box.remove(); w1AsRun({}); w1AsMsg(W1_AS_TEXT.pageChosen, false); });
+      b.style.display = 'block'; b.style.width = '100%'; b.style.textAlign = 'left'; b.setAttribute('data-page', '1'); box.appendChild(b);
+    });
+    const msg = document.getElementById('w1-as-msg'); card.insertBefore(box, msg || null);
+  } finally { W1_AS.busy = false; }
+}
+</script>
+<!-- w1-ads-setup-screen:js:end -->
 </body>
 </html>
