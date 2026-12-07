@@ -80,7 +80,7 @@ async function openApp(answer, calls, token, promptText) {
       await page.evaluate((tok) => {
         SELLER_CHAT_ID = 'seller-test';
         document.getElementById('app').style.display = 'flex';
-        document.getElementById('business-tab-content').style.display = 'flex';
+        document.getElementById('business-tab-content').style.display = 'flex'; document.getElementById('w1ad-tab-content').style.display = 'flex';
         window.getValidAuthToken = async () => tok;
       }, token === undefined ? 'login-jwt' : token);
       break;

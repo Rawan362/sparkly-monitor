@@ -24736,7 +24736,7 @@ async function w1CcChange(kind) {
 // ---- the opener: its OWN card in the Ads section (before the save hint); only with the flag on and only after the door answered. It does not touch, wrap or reuse the main AI chat. ----
 function w1CcCard() {
   let c = document.getElementById('w1-cc-open-card'); if (c) return c;
-  const hint = document.getElementById('biz-save-hint'); if (!hint || !hint.parentNode) return null;
+  const hint = w1AdAnchor(); if (!hint || !hint.parentNode) return null;
   c = w1CcEl('div', '', 'display:none;margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:12px;'); c.id = 'w1-cc-open-card';
   c.appendChild(w1CcEl('div', W1_CC_TEXT.open, 'font-weight:700;'));
   c.appendChild(w1CcEl('div', W1_CC_TEXT.cardHelp, 'font-size:12.5px;color:var(--w1-subtle, color-mix(in srgb, var(--text-muted) 60%, var(--text)));margin:4px 0 8px;'));
@@ -24756,15 +24756,8 @@ async function w1CcProbe() {
     W1_CC.shown = true; w1CcCard(); w1CcPanel(); w1CcPillSync();
   } finally { W1_CC.busy = false; }
 }
-(function () {
-  const prev = window.loadBizSettings;
-  if (typeof prev !== 'function') return;
-  window.loadBizSettings = async function () {
-    const out = await prev.apply(this, arguments);
-    try { if (W1_CC.flag) { await w1CcProbe(); w1CcPillSync(); } } catch (e) { /* no opener */ }
-    return out;
-  };
-})();
+// The opener is read when the Ads manager window is opened (see the w1-ads-window block), not when Business settings load.
+(window.W1_AD_LOADERS = window.W1_AD_LOADERS || []).push(async function () { if (W1_CC.flag) { await w1CcProbe(); w1CcPillSync(); } });
 </script>
 <!-- w1-ads-chat-screen:js:end -->
 <!-- w1-location-flow:js:start -->
@@ -25866,7 +25859,7 @@ function w1AcgMsg(text, isError) { const m = document.getElementById('w1-acg-msg
 function w1AcgCard() {
   let card = document.getElementById('w1-acg-card');
   if (card) return card;
-  const anchor = document.getElementById('biz-save-hint');
+  const anchor = w1AdAnchor();
   if (!anchor || !anchor.parentNode) return null;
   card = w1AcgEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;display:none;');
   card.id = 'w1-acg-card';
@@ -26098,15 +26091,8 @@ window.w1ArRowExtra = function (item, row, action) {
   } catch (e) { /* no change buttons on this row */ }
 };
 // Ask once each time the Business settings are loaded (not again after a door "off" answer until the app is reloaded).
-(function () {
-  const prev = window.loadBizSettings;
-  if (typeof prev !== 'function') return;
-  window.loadBizSettings = async function () {
-    const out = await prev.apply(this, arguments);
-    try { if (!W1_ACG.shown) w1AcgLoad(false); } catch (e) { /* the card stays hidden */ }
-    return out;
-  };
-})();
+// The history is read when the Ads manager window is opened (see the w1-ads-window block), not when Business settings load.
+(window.W1_AD_LOADERS = window.W1_AD_LOADERS || []).push(async function () { if (!W1_ACG.shown) await w1AcgLoad(false); });
 </script>
 <!-- w1-ads-changes-screen:js:end -->
 <!-- w1-ads-alerts-screen:js:start -->
@@ -26173,7 +26159,7 @@ function w1AlMsg(text, isError) { const m = document.getElementById('w1-al-msg')
 function w1AlRuleText(a) { return w1AlLabel(a && a.metric) + ' ' + (a && a.condition === 'below' ? W1_AL_TEXT.below : W1_AL_TEXT.above) + ' ' + String(a && a.threshold); }
 function w1AlCard() {
   let c = document.getElementById('w1-al-card'); if (c) return c;
-  const hint = document.getElementById('biz-save-hint'); if (!hint || !hint.parentNode) return null;
+  const hint = w1AdAnchor(); if (!hint || !hint.parentNode) return null;
   c = w1AlEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:12px;'); c.id = 'w1-al-card';
   hint.parentNode.insertBefore(c, hint); return c;
 }
@@ -26297,15 +26283,8 @@ async function w1AlConfirm() {
   try { const r2 = await w1AlCall(W1_AL_EXTRAS, 'list'); if (r2.ok === true && r2.choices) { W1_AL.data = r2; w1AlRender(); } } catch (e) { /* the old list stays */ }
   w1AlMsg(note, bad);
 }
-(function () {
-  const prev = window.loadBizSettings;
-  if (typeof prev !== 'function') return;
-  window.loadBizSettings = async function () {
-    const out = await prev.apply(this, arguments);
-    try { w1AlLoad(); } catch (e) { /* no card */ }
-    return out;
-  };
-})();
+// The alerts card is read when the Ads manager window is opened (see the w1-ads-window block), not when Business settings load.
+(window.W1_AD_LOADERS = window.W1_AD_LOADERS || []).push(async function () { await w1AlLoad(); });
 </script>
 <!-- w1-ads-alerts-screen:js:end -->
 <!-- w1-ads-window:js:start -->
@@ -26321,7 +26300,9 @@ const W1_AD_TEXT = {
   failed: 'Your ads could not be loaded. Press Refresh. If it stays like this, tell us in the chat.',
   refresh: 'Refresh'
 };
-const W1_AD = { seq: 0, loaders: [] };
+const W1_AD = { seq: 0, loaders: (window.W1_AD_LOADERS = window.W1_AD_LOADERS || []) };
+// Where the cards of the later groups are placed: at the end of the window (the older Business settings spot is only a fallback for a page without the window).
+function w1AdAnchor() { return document.getElementById('w1ad-end') || document.getElementById('biz-save-hint'); }
 function w1AdNotice(text, kind) { const n = document.getElementById('w1ad-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' ? 'w1ad-error' : 'w1ad-info') : ''; }
 function w1AdRetry(show) {
   const mount = document.getElementById('w1ad-mount'); if (!mount) return;
@@ -26336,7 +26317,7 @@ function w1AdRetry(show) {
 window.w1AdRegister = function (fn) { if (typeof fn === 'function' && W1_AD.loaders.indexOf(fn) < 0) W1_AD.loaders.push(fn); };
 async function w1AdLoad(force) {
   const seq = ++W1_AD.seq;
-  if (force) { W1_AC.off = false; W1_AC.pausedUntil = 0; }
+  if (force) { W1_AC.off = false; W1_AC.pausedUntil = 0; [W1_ACG, W1_AL, W1_CC].forEach(function (o) { try { o.off = false; o.pausedUntil = 0; } catch (e) { /* none */ } }); }
   w1AdNotice('', ''); w1AdRetry(false);
   try { await w1AcLoad(); } catch (e) { W1_AC.note = 'failed'; }
   for (let i = 0; i < W1_AD.loaders.length; i++) { try { await W1_AD.loaders[i](!!force); } catch (e) { /* that card stays as it is */ } }

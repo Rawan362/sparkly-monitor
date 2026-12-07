@@ -188,6 +188,40 @@ test('a connected seller sees the Ads setup checklist in the same window', { ski
   await page.close();
 });
 
+test('the history, alerts and ad expert opener cards are drawn inside the Ads manager window, after the window is opened, and never in Business settings', { skip }, async () => {
+  const hits = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  const CH = { reportMetrics: ['spend'], digestMetrics: ['spend'], alertMetrics: ['ctr'], alertConditions: ['above', 'below'], maxAlertRules: 2 };
+  await page.route('**/*', (route) => {
+    const u = route.request().url();
+    if (u.startsWith(base)) return route.continue();
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: H });
+    const m = u.match(/\/webhook\/seller-ads-(connect|setup|changes|extras|chat)$/);
+    let json = [];
+    if (m) {
+      hits.push(m[1]);
+      json = m[1] === 'connect' ? { ok: true, state: 'not_connected', canConnect: true } : m[1] === 'changes' ? { ok: true, history: [] } : m[1] === 'extras' ? { ok: true, metrics: ['spend'], digest: { enabled: false, metrics: [] }, alerts: [], rulesChecked: false, choices: CH } : { ok: true, fields: [] };
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: H, body: JSON.stringify(json) });
+  });
+  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(800);
+  await page.evaluate(() => { SELLER_CHAT_ID = 'seller-test'; const l = document.getElementById('landing'); if (l) l.remove(); document.getElementById('app').style.display = 'flex'; document.getElementById('business-tab-content').style.display = 'flex'; window.getValidAuthToken = async () => 'login-jwt'; });
+  await page.evaluate(() => loadBizSettings()).catch(() => {});
+  await page.waitForTimeout(500);
+  assert.deepEqual(hits, [], 'Business settings asks no ads door');
+  await page.evaluate(() => { document.getElementById('business-tab-content').style.display = 'none'; document.getElementById('settings-tab-content').style.display = 'block'; });
+  await open(page);
+  await waitFor(async () => hits.includes('changes') && hits.includes('extras') && hits.includes('chat'), 8000);
+  for (const d of ['connect', 'changes', 'extras', 'chat']) assert.ok(hits.includes(d), d + ' was asked when the window opened');
+  await waitFor(async () => !!(await page.$('#w1ad-mount #w1-acg-card')) && !!(await page.$('#w1ad-mount #w1-al-card')), 8000);
+  assert.ok(await page.$('#w1ad-mount #w1-acg-card'), 'history card in the window');
+  assert.ok(await page.$('#w1ad-mount #w1-al-card'), 'alerts card in the window');
+  await waitFor(async () => !!(await page.$('#w1ad-mount #w1-cc-open-card')), 8000);
+  assert.ok(await page.$('#w1ad-mount #w1-cc-open-card'), 'ad expert opener in the window');
+  assert.equal(await page.$('#business-tab-content #w1-acg-card, #business-tab-content #w1-al-card, #business-tab-content #w1-cc-open-card'), null);
+  await page.close();
+});
+
 for (const theme of ['light', 'dark']) {
   for (const size of [{ width: 360, height: 800 }, { width: 1280, height: 800 }]) {
     test('Ads manager window (' + theme + ', ' + size.width + 'px): contrast, buttons at least 44 px, no sideways scroll', { skip }, async () => {
