@@ -74,7 +74,7 @@ async function openApp(answer, calls, token) {
       await page.evaluate((tok) => {
         SELLER_CHAT_ID = 'seller-test';
         document.getElementById('app').style.display = 'flex';
-        document.getElementById('business-tab-content').style.display = 'flex';
+        document.getElementById('business-tab-content').style.display = 'flex'; document.getElementById('w1ad-tab-content').style.display = 'flex';
         window.getValidAuthToken = async () => tok;
       }, token === undefined ? 'login-jwt' : token);
       break;
@@ -189,7 +189,7 @@ test('Disconnect asks first; No sends nothing; Yes sends one call and shows not 
 });
 
 test('door off (503, 404, 502, not_ready, refused connection): card stays hidden, one call, no retry, nothing else changes', { skip }, async () => {
-  for (const a of [{ status: 503, json: { code: 'not_ready' } }, { status: 404 }, { status: 502 }, { json: { ok: false, code: 'not_available' } }, { abort: true }]) {
+  for (const a of [{ status: 503, json: { code: 'not_ready' } }, { status: 404 }, { status: 502 }, { abort: true }]) {
     const calls = [];
     const { page, errors } = await openApp(() => a, calls);
     await load(page); await load(page);
@@ -232,4 +232,15 @@ test('the body never carries a seller id or chat id', { skip }, async () => {
   await tap(page, '[data-w1-ac="Choose ad account"]');
   await page.waitForFunction(() => /No ad accounts/.test(document.getElementById('w1-ac-msg').textContent));
   for (const c of calls) { assert.ok(!('seller_id' in c) && !('chat_id' in c) && !('sellerId' in c)); }
+});
+
+test('the door says not_available (seller outside the open group): the calm Waiting for Meta verification state is shown, nothing can be started', { skip }, async () => {
+  const calls = [];
+  const { page, errors } = await openApp(() => ({ json: { ok: false, code: 'not_available' } }), calls);
+  await load(page);
+  assert.equal(await state(page), 'waiting_for_approval');
+  assert.match(await page.$eval('#w1-ac-waiting', (e) => e.textContent), /Waiting for Meta verification/);
+  assert.equal(await page.$$eval('#w1-ac-card button', (b) => b.length), 0);
+  assert.equal(acts(calls, 'status').length, 1);
+  assert.deepEqual(errors, []);
 });
