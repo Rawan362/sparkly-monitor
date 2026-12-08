@@ -4266,6 +4266,32 @@
   .w1adm-row { display: block; width: 100%; text-align: left; min-height: 44px; margin: 0 0 10px; padding: 12px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--w1-edge); border-radius: 10px; font-size: 15px; cursor: pointer; }
   .w1adm-row small { display: block; margin-top: 2px; font-size: 13px; color: var(--w1-subtle); }
   /* w1-admin-view:css:end */
+  /* w1-connect-by-api:css:start */
+  #w1cba { display: none; position: fixed; inset: 0; z-index: 400; flex-direction: column; background: var(--bg); color: var(--text); color-scheme: light; }
+  html[data-theme="dark"] #w1cba { color-scheme: dark; }
+  #w1cba.open { display: flex; }
+  #w1cba-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #w1cba-title { font-weight: 700; font-size: 17px; font-family: var(--font-display); flex: 1; text-align: center; }
+  #w1cba-x { border: none; background: none; color: var(--text); cursor: pointer; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; }
+  #w1cba-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; }
+  #w1cba-wrap { max-width: 560px; margin: 0 auto; width: 100%; }
+  #w1cba-wrap * { max-width: 100%; overflow-wrap: anywhere; }
+  #w1cba-wrap h3 { margin: 14px 0 6px; font-size: 16px; }
+  #w1cba-wrap label { display: block; margin: 10px 0 4px; font-size: 14px; font-weight: 600; }
+  #w1cba-wrap input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; font-size: 16px; border-radius: 10px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); }
+  #w1cba-wrap input::placeholder { color: var(--w1-subtle); opacity: 1; }
+  #w1cba-wrap button { min-height: 44px; padding: 10px 16px; margin: 8px 8px 0 0; font-size: 15px; border-radius: 10px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); cursor: pointer; }
+  #w1cba-wrap button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  #w1cba-wrap button:disabled { opacity: .55; cursor: default; }
+  #w1cba-wrap .note { font-size: 13.5px; line-height: 1.45; color: var(--w1-subtle); }
+  #w1cba-wrap .ok { color: var(--text); font-weight: 600; }
+  #w1cba-msg { margin: 10px 0; font-size: 14px; line-height: 1.45; min-height: 1px; }
+  #w1cba-msg.bad { color: var(--w1-danger-text); }
+  #w1cba-foot { flex-shrink: 0; display: flex; justify-content: center; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg); }
+  #w1cba-done { min-height: 44px; min-width: 160px; padding: 10px 28px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; }
+  #w1cba button:focus-visible, #w1cba input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 520px) { #w1cba-done { width: 100%; } #w1cba-wrap button { width: 100%; margin-right: 0; } }
+  /* w1-connect-by-api:css:end */
   /* w1-window-exit:css:start */
   .w1x-footer { flex-shrink: 0; display: flex; justify-content: center; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg); }
   .w1x-done { min-height: 44px; min-width: 160px; padding: 10px 28px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; }
@@ -23363,6 +23389,193 @@ window.w1MigeUpgrade = function () { w1MigReset(); showMigrateAccountScreen(1); 
 window.w1MigeHaveLogin = function () { w1MigReset(); w1MigShow(3); };
 </script>
 <!-- w1-migrate-entry:js:end -->
+<!-- w1-connect-by-api:js:start -->
+<script>
+// Connect by API: a second way to connect a WhatsApp number. The seller already has a Meta WhatsApp Business account and a Meta access token; the token is typed ONLY in a
+// password field, is sent on each call and is never kept anywhere in the page (not in a variable, not in storage), and the window clears every field when it closes.
+// Door: POST /webhook/connect-by-api (backend PR 513, flag CONNECT_BY_API_LIVE, NOT live yet): check, addNumber, requestCode, verifyCode, register, useTestNumber.
+// Behind a switch that is OFF, and not placed on any screen yet: only w1CbaOpen() opens it, and it does nothing while the switch is off.
+// Only the last 4 digits of numbers and ids are shown. The phone number id that addNumber returns is kept in memory for the next steps of this window only.
+const W1_CBA = { flag: false, only: [], url: 'https://sparklly.site/webhook/connect-by-api', step: 'mode', mode: '', busy: false, waba: '', pnid: '', numbers: null, name: '', last4: '', connected: false, note: '', msg: '', bad: false };
+const W1_CBA_TEXT = {
+  title: 'Connect by API', rowLabel: 'Connect WhatsApp by API', s1: 'Step 1: Paste your Meta token', s2: 'Step 2: Add your number', s3: 'Step 3: Enter the code', s4: 'Step 4: Enter a PIN', closeWord: 'Close', doneWord: 'Done', working: 'One moment...',
+  modeAsk: 'Which number do you want to connect?', own: 'My own number', test: 'Meta free test number',
+  modeHelp: 'You need your WhatsApp Business account id and a Meta access token with the permissions whatsapp_business_management and whatsapp_business_messaging. Type the token only in the box below. It is never shown again and never saved on this device.',
+  waba: 'WhatsApp Business account id', token: 'Meta access token', check: 'Check my account', accountIs: 'Account: ', numbersOn: 'Numbers on this account (last 4 digits): ', noNumbers: 'No numbers on this account yet.',
+  addNew: 'Add a new number', useOld: 'Use a number already on the account', pnid: 'Phone number id (shown in Meta\'s dashboard)', useThis: 'Use this number',
+  number: 'Phone number with the country code, for example +15550000000', cc: 'Country code (digits only, the start of the number)', vname: 'Verified business name', add: 'Add the number',
+  codeAsk: 'Get a verification code', sms: 'Send an SMS', voice: 'Call me', codeSent: 'A code was requested. Type the 6 digits you received.', code: '6-digit code', verify: 'Verify',
+  verified: 'The number is verified. Choose a 6-digit PIN for it.', pin: 'Choose a 6-digit PIN', register: 'Connect this number',
+  testPn: 'Test number phone number id', useTest: 'Connect the test number', testNote: 'Meta test number: its access token expires in about 24 hours, and the test number can message only up to 5 verified recipients.',
+  connected: 'Connected. Number ending in ', back: 'Back',
+  needDigits: 'Please fill in every box with digits only.', needToken: 'Type your Meta access token first.', needCc: 'The phone number must start with a plus and the country code.',
+  codes: { not_ready: 'Connect by API is not available yet. Nothing was changed.', not_available: 'Connect by API is not available for your account yet. Nothing was changed.', not_logged_in: 'Please sign out and sign in again, then try once more.',
+    login_check_failed: 'Your login could not be checked. Try again in a moment.', not_your_account: 'That account does not belong to your login. Nothing was changed.', bad_request: 'Please check what you typed.',
+    rate_limited: 'Too many tries. Wait a few minutes and try again.', token_rejected: 'Meta did not accept the token. It needs the permissions whatsapp_business_management and whatsapp_business_messaging.',
+    meta_refused: 'Meta refused that. Check the details and try again.', meta_busy: 'Meta is busy. Try again in a moment.', meta_unavailable: 'Meta could not be reached. Try again in a moment.',
+    number_not_found: 'That number is not on your account. Nothing was changed.', save_failed: 'The number could not be saved. Nothing was connected.', unconfirmed: 'Meta did not confirm in time. Check Meta\'s dashboard before trying again.',
+    failed: 'That did not work. Nothing was changed.', network: 'The connection failed. Nothing was changed.' }
+};
+function w1CbaEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1CbaById(id) { return document.getElementById(id); }
+function w1CbaVal(id) { const e = w1CbaById(id); return e ? String(e.value || '').trim() : ''; }
+function w1CbaSay(t, bad) { W1_CBA.msg = t || ''; W1_CBA.bad = !!bad; const m = w1CbaById('w1cba-msg'); if (m) { m.textContent = W1_CBA.msg; m.className = bad ? 'bad' : ''; } }
+function w1CbaDigits(s, min, max) { return new RegExp('^[0-9]{' + min + ',' + max + '}$').test(s); }
+async function w1CbaCall(action, extra) {
+  let login = null; try { login = await getValidAuthToken(); } catch (e) { login = null; }
+  if (!login) return { success: false, code: 'not_logged_in' };
+  const meta = w1CbaVal('w1cba-token');
+  if (!meta) return { success: false, code: 'needToken' };
+  let r;
+  try { r = await fetch(W1_CBA.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: action, seller_id: SELLER_CHAT_ID, token: login, accessToken: meta }, extra || {})) }); } catch (e) { return { success: false, code: 'network' }; }
+  if (r.status === 503) return { success: false, code: 'not_ready' };
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.success === true) return j;
+  const code = j && typeof j.code === 'string' && /^[a-z_]{1,40}$/.test(j.code) ? j.code : 'failed';
+  return { success: false, code: code };
+}
+function w1CbaErr(r) { return r.code === 'needToken' ? W1_CBA_TEXT.needToken : (W1_CBA_TEXT.codes[r.code] || W1_CBA_TEXT.codes.failed); }
+async function w1CbaStep(action, extra, onOk) {
+  if (W1_CBA.busy) return; W1_CBA.busy = true; w1CbaSay(W1_CBA_TEXT.working, false); w1CbaLock(true);
+  const r = await w1CbaCall(action, extra);
+  W1_CBA.busy = false; w1CbaLock(false);
+  if (r.success !== true) { w1CbaSay(w1CbaErr(r), true); return; }
+  w1CbaSay('', false); onOk(r);
+}
+function w1CbaLock(on) { const w = w1CbaById('w1cba-wrap'); if (w) w.querySelectorAll('button').forEach(function (b) { b.disabled = on; }); }
+function w1CbaField(parent, id, label, opts) {
+  parent.appendChild(w1CbaEl('label', label)).setAttribute('for', id);
+  const i = document.createElement('input'); i.id = id; i.type = (opts && opts.type) || 'text'; i.autocomplete = (opts && opts.type === 'password') ? 'new-password' : 'off';
+  if (opts && opts.inputmode) i.setAttribute('inputmode', opts.inputmode); if (opts && opts.max) i.maxLength = opts.max; parent.appendChild(i); return i;
+}
+function w1CbaBtn(parent, text, fn, primary, id) { const b = w1CbaEl('button', text, primary ? 'primary' : ''); b.type = 'button'; if (id) b.id = id; b.onclick = fn; parent.appendChild(b); return b; }
+// The token box lives above the steps and keeps what was typed until the window closes; it is the only place the token exists.
+function w1CbaDraw() {
+  const wrap = w1CbaById('w1cba-wrap'); if (!wrap) return;
+  const keep = w1CbaById('w1cba-token'); const tokenValue = keep ? keep.value : '';
+  while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+  const s = W1_CBA.step;
+  if (s === 'mode') {
+    wrap.appendChild(w1CbaEl('h3', W1_CBA_TEXT.modeAsk)); wrap.appendChild(w1CbaEl('p', W1_CBA_TEXT.modeHelp, 'note'));
+    w1CbaBtn(wrap, W1_CBA_TEXT.own, function () { W1_CBA.mode = 'own'; W1_CBA.step = 'account'; w1CbaDraw(); }, true, 'w1cba-own');
+    w1CbaBtn(wrap, W1_CBA_TEXT.test, function () { W1_CBA.mode = 'test'; W1_CBA.step = 'test'; w1CbaDraw(); }, false, 'w1cba-test');
+  } else {
+    const stepTitle = { account: 's1', test: 's1', pick: 's2', old: 's2', add: 's2', code: 's3', verify: 's3', pin: 's4' }[s];
+    if (stepTitle) wrap.appendChild(w1CbaEl('h3', W1_CBA_TEXT[stepTitle], 'w1cba-step'));
+    const tk = w1CbaField(wrap, 'w1cba-token', W1_CBA_TEXT.token, { type: 'password' }); tk.value = tokenValue;
+    if (s === 'account') {
+      w1CbaField(wrap, 'w1cba-waba', W1_CBA_TEXT.waba, { inputmode: 'numeric', max: 30 }).value = W1_CBA.waba;
+      w1CbaBtn(wrap, W1_CBA_TEXT.check, w1CbaCheck, true, 'w1cba-check');
+    } else if (s === 'pick') {
+      wrap.appendChild(w1CbaEl('p', W1_CBA_TEXT.accountIs + W1_CBA.name, 'ok'));
+      wrap.appendChild(w1CbaEl('p', (W1_CBA.numbers && W1_CBA.numbers.length ? W1_CBA_TEXT.numbersOn + W1_CBA.numbers.join(', ') : W1_CBA_TEXT.noNumbers), 'note'));
+      w1CbaBtn(wrap, W1_CBA_TEXT.addNew, function () { W1_CBA.step = 'add'; w1CbaDraw(); }, true, 'w1cba-addnew');
+      w1CbaBtn(wrap, W1_CBA_TEXT.useOld, function () { W1_CBA.step = 'old'; w1CbaDraw(); }, false, 'w1cba-useold');
+    } else if (s === 'old') {
+      w1CbaField(wrap, 'w1cba-pnid', W1_CBA_TEXT.pnid, { inputmode: 'numeric', max: 30 });
+      w1CbaBtn(wrap, W1_CBA_TEXT.useThis, function () { const v = w1CbaVal('w1cba-pnid'); if (!w1CbaDigits(v, 5, 30)) { w1CbaSay(W1_CBA_TEXT.needDigits, true); return; } W1_CBA.pnid = v; W1_CBA.step = 'code'; w1CbaDraw(); }, true, 'w1cba-usethis');
+    } else if (s === 'add') {
+      w1CbaField(wrap, 'w1cba-number', W1_CBA_TEXT.number, { type: 'tel', inputmode: 'tel', max: 20 });
+      w1CbaField(wrap, 'w1cba-cc', W1_CBA_TEXT.cc, { inputmode: 'numeric', max: 3 });
+      w1CbaField(wrap, 'w1cba-vname', W1_CBA_TEXT.vname, { max: 100 });
+      w1CbaBtn(wrap, W1_CBA_TEXT.add, w1CbaAdd, true, 'w1cba-add');
+    } else if (s === 'code') {
+      wrap.appendChild(w1CbaEl('h3', W1_CBA_TEXT.codeAsk));
+      w1CbaBtn(wrap, W1_CBA_TEXT.sms, function () { w1CbaRequest('SMS'); }, true, 'w1cba-sms');
+      w1CbaBtn(wrap, W1_CBA_TEXT.voice, function () { w1CbaRequest('VOICE'); }, false, 'w1cba-voice');
+    } else if (s === 'verify') {
+      wrap.appendChild(w1CbaEl('p', W1_CBA_TEXT.codeSent, 'note'));
+      w1CbaField(wrap, 'w1cba-code', W1_CBA_TEXT.code, { type: 'password', inputmode: 'numeric', max: 6 });
+      w1CbaBtn(wrap, W1_CBA_TEXT.verify, w1CbaVerify, true, 'w1cba-verify');
+    } else if (s === 'pin') {
+      wrap.appendChild(w1CbaEl('p', W1_CBA_TEXT.verified, 'note'));
+      w1CbaField(wrap, 'w1cba-pin', W1_CBA_TEXT.pin, { type: 'password', inputmode: 'numeric', max: 6 });
+      w1CbaBtn(wrap, W1_CBA_TEXT.register, w1CbaRegister, true, 'w1cba-register');
+    } else if (s === 'test') {
+      w1CbaField(wrap, 'w1cba-waba', W1_CBA_TEXT.waba, { inputmode: 'numeric', max: 30 }).value = W1_CBA.waba;
+      w1CbaField(wrap, 'w1cba-pnid', W1_CBA_TEXT.testPn, { inputmode: 'numeric', max: 30 });
+      wrap.appendChild(w1CbaEl('p', W1_CBA_TEXT.testNote, 'note'));
+      w1CbaBtn(wrap, W1_CBA_TEXT.useTest, w1CbaUseTest, true, 'w1cba-usetest');
+    } else if (s === 'done') {
+      wrap.appendChild(w1CbaEl('p', W1_CBA_TEXT.connected + W1_CBA.last4 + '.', 'ok'));
+      if (W1_CBA.note) wrap.appendChild(w1CbaEl('p', W1_CBA.note, 'note'));
+    }
+    if (s !== 'done') w1CbaBtn(wrap, W1_CBA_TEXT.back, function () { W1_CBA.step = s === 'account' || s === 'test' ? 'mode' : (s === 'pick' ? 'account' : (s === 'old' || s === 'add' ? 'pick' : (s === 'code' ? (W1_CBA.mode === 'own' ? 'pick' : 'mode') : 'code'))); w1CbaDraw(); }, false, 'w1cba-back');
+  }
+  if (W1_CBA.msg) w1CbaSay(W1_CBA.msg, W1_CBA.bad);
+}
+function w1CbaCheck() {
+  const w = w1CbaVal('w1cba-waba'); if (!w1CbaDigits(w, 5, 30)) { w1CbaSay(W1_CBA_TEXT.needDigits, true); return; }
+  W1_CBA.waba = w;
+  w1CbaStep('check', { wabaId: w }, function (r) { W1_CBA.name = typeof r.wabaName === 'string' ? r.wabaName.slice(0, 120) : ''; W1_CBA.numbers = (Array.isArray(r.numbers) ? r.numbers : []).map(function (n) { return n && typeof n.numberLast4 === 'string' ? n.numberLast4.slice(-4) : ''; }).filter(Boolean); W1_CBA.step = 'pick'; w1CbaDraw(); });
+}
+function w1CbaAdd() {
+  const num = w1CbaVal('w1cba-number'), cc = w1CbaVal('w1cba-cc'), vn = w1CbaVal('w1cba-vname');
+  if (!/^\+[0-9]{8,15}$/.test(num) || !w1CbaDigits(cc, 1, 3) || !vn) { w1CbaSay(W1_CBA_TEXT.needDigits, true); return; }
+  if (num.indexOf('+' + cc) !== 0) { w1CbaSay(W1_CBA_TEXT.needCc, true); return; }
+  w1CbaStep('addNumber', { wabaId: W1_CBA.waba, number: num, countryCode: cc, verifiedName: vn.slice(0, 100) }, function (r) {
+    W1_CBA.pnid = typeof r.phoneNumberId === 'string' ? r.phoneNumberId : ''; if (!W1_CBA.pnid) { w1CbaSay(W1_CBA_TEXT.codes.failed, true); return; } W1_CBA.step = 'code'; w1CbaDraw(); });
+}
+function w1CbaRequest(method) { w1CbaStep('requestCode', { phoneNumberId: W1_CBA.pnid, method: method }, function () { W1_CBA.step = 'verify'; w1CbaDraw(); }); }
+function w1CbaVerify() {
+  const c = w1CbaVal('w1cba-code'); if (!w1CbaDigits(c, 6, 6)) { w1CbaSay(W1_CBA_TEXT.needDigits, true); return; }
+  w1CbaStep('verifyCode', { phoneNumberId: W1_CBA.pnid, code: c }, function () { W1_CBA.step = 'pin'; w1CbaDraw(); });
+}
+function w1CbaDone(r) { W1_CBA.last4 = typeof r.numberLast4 === 'string' ? r.numberLast4.slice(-4) : ''; W1_CBA.note = r.testNumber === true ? (typeof r.note === 'string' && r.note ? r.note.slice(0, 300) : W1_CBA_TEXT.testNote) : ''; W1_CBA.connected = true; W1_CBA.step = 'done'; w1CbaDraw(); }
+function w1CbaRegister() {
+  const p = w1CbaVal('w1cba-pin'); if (!w1CbaDigits(p, 6, 6)) { w1CbaSay(W1_CBA_TEXT.needDigits, true); return; }
+  w1CbaStep('register', { wabaId: W1_CBA.waba, phoneNumberId: W1_CBA.pnid, pin: p }, function (r) { if (r.connected === true) w1CbaDone(r); else w1CbaSay(W1_CBA_TEXT.codes.failed, true); });
+}
+function w1CbaUseTest() {
+  const w = w1CbaVal('w1cba-waba'), p = w1CbaVal('w1cba-pnid'); if (!w1CbaDigits(w, 5, 30) || !w1CbaDigits(p, 5, 30)) { w1CbaSay(W1_CBA_TEXT.needDigits, true); return; }
+  W1_CBA.waba = w; W1_CBA.pnid = p;
+  w1CbaStep('useTestNumber', { wabaId: w, phoneNumberId: p }, function (r) { w1CbaDone(r); });
+}
+function w1CbaBuild() {
+  if (w1CbaById('w1cba')) return;
+  const o = document.createElement('div'); o.id = 'w1cba'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', W1_CBA_TEXT.title);
+  const head = w1CbaEl('div'); head.id = 'w1cba-head'; head.appendChild(w1CbaEl('span')); head.lastChild.style.cssText = 'width:44px;';
+  head.appendChild(w1CbaEl('span', W1_CBA_TEXT.title)).id = 'w1cba-title';
+  const x = document.createElement('button'); x.id = 'w1cba-x'; x.type = 'button'; x.setAttribute('data-w1-close', ''); x.setAttribute('aria-label', W1_CBA_TEXT.closeWord); x.title = W1_CBA_TEXT.closeWord;
+  x.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  x.onclick = function () { w1CbaClose(); }; head.appendChild(x); o.appendChild(head);
+  const body = w1CbaEl('div'); body.id = 'w1cba-body'; const wrap = w1CbaEl('div'); wrap.id = 'w1cba-wrap'; body.appendChild(wrap);
+  const msg = w1CbaEl('div'); msg.id = 'w1cba-msg'; msg.setAttribute('role', 'status'); body.appendChild(msg); o.appendChild(body);
+  const foot = w1CbaEl('div'); foot.id = 'w1cba-foot'; const d = w1CbaEl('button', W1_CBA_TEXT.doneWord); d.id = 'w1cba-done'; d.type = 'button'; d.setAttribute('data-w1-done', ''); d.onclick = function () { w1CbaClose(); };
+  foot.appendChild(d); o.appendChild(foot); document.body.appendChild(o);
+}
+// Closing clears every field and everything kept in memory: the token, the phone number id, the account id.
+function w1CbaClose() {
+  const o = w1CbaById('w1cba'); if (o) o.remove();
+  W1_CBA.step = 'mode'; W1_CBA.mode = ''; W1_CBA.busy = false; W1_CBA.waba = ''; W1_CBA.pnid = ''; W1_CBA.numbers = null; W1_CBA.name = ''; W1_CBA.last4 = ''; W1_CBA.connected = false; W1_CBA.note = ''; W1_CBA.msg = ''; W1_CBA.bad = false;
+}
+// The Settings row, next to "Connect WhatsApp Number". Shown only while the switch is on, and then only to the seller ids in W1_CBA.only (an empty list means every seller;
+// the door has its own seller list as well). The ids are put in by the PR that turns the switch on, never typed into this code before.
+function w1CbaRowSync() {
+  let row = w1CbaById('w1cba-row');
+  if (!W1_CBA.flag && !row) return;
+  if (!row) {
+    const st = w1CbaById('whatsapp-connect-status'); const base = st && st.closest ? st.closest('.settings-row') : null; if (!base || !base.parentNode) return;
+    row = base.cloneNode(false); row.id = 'w1cba-row'; row.removeAttribute('onclick'); row.style.display = 'none';
+    const svg = base.querySelector('svg'); if (svg) row.appendChild(svg.cloneNode(true));
+    row.appendChild(w1CbaEl('span', W1_CBA_TEXT.rowLabel)); row.setAttribute('role', 'button'); row.tabIndex = 0;
+    row.onclick = function () { window.w1CbaOpen(); }; row.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); window.w1CbaOpen(); } };
+    base.parentNode.insertBefore(row, base.nextSibling);
+  }
+  const mine = W1_CBA.only.length === 0 || W1_CBA.only.indexOf(String(SELLER_CHAT_ID)) >= 0;
+  row.style.display = W1_CBA.flag && mine ? '' : 'none';
+}
+(function () {
+  const prevOpen = window.openSettings;
+  if (typeof prevOpen === 'function') window.openSettings = function () { const out = prevOpen.apply(this, arguments); try { w1CbaRowSync(); } catch (e) { /* Settings stays as it is */ } return out; };
+})();
+// Opens the window. It does nothing while the switch is off.
+window.w1CbaOpen = function () {
+  if (!W1_CBA.flag) return false;
+  w1CbaClose(); w1CbaBuild(); w1CbaById('w1cba').classList.add('open'); w1CbaDraw(); return true;
+};
+</script>
+<!-- w1-connect-by-api:js:end -->
 <!-- w1-chats-door:js:start -->
 <script>
 // Customer chat writes (Chats list and open chat) go through the Seller Chats door (POST /webhook/seller-chats) instead of writing straight to
