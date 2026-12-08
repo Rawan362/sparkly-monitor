@@ -4245,6 +4245,28 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-model-picker:css:start */
+  #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+  #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
+  #w1mp .w1mp-note { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; color: var(--w1-subtle); }
+  #w1mp .w1mp-state { margin: 0 0 10px; font-size: 14px; line-height: 1.45; color: var(--text); }
+  #w1mp .w1mp-state.bad { color: var(--w1-danger-text); }
+  #w1mp .w1mp-opt, #w1mp2 .w1mp-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; min-height: 44px; margin: 0 0 8px; padding: 10px 12px; background: var(--bg); color: var(--text); border: 1px solid var(--w1-edge); border-radius: 10px; font-size: 15px; cursor: pointer; }
+  #w1mp .w1mp-opt[aria-checked="true"], #w1mp2 .w1mp-opt[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  #w1mp .w1mp-dot, #w1mp2 .w1mp-dot { flex: 0 0 16px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--w1-edge); }
+  #w1mp .w1mp-opt[aria-checked="true"] .w1mp-dot, #w1mp2 .w1mp-opt[aria-checked="true"] .w1mp-dot { border-color: var(--accent); background: var(--accent); }
+  #w1mp .w1mp-opt small, #w1mp2 .w1mp-opt small { display: block; font-size: 12.5px; color: var(--w1-subtle); }
+  #w1mp .w1mp-btn, #w1mp2 .w1mp-btn { min-height: 44px; padding: 10px 18px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; margin: 4px 8px 0 0; }
+  #w1mp .w1mp-btn.sec, #w1mp2 .w1mp-btn.sec { background: none; color: var(--text); border-color: var(--w1-edge); }
+  #w1mp .w1mp-btn:disabled, #w1mp2 .w1mp-btn:disabled { opacity: .55; cursor: default; }
+  #w1mp2 { margin: 0 0 16px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+  #w1mp2 .w1mp-note { margin: 0 0 10px; font-size: 13.5px; color: var(--w1-subtle); }
+  #w1mp2 label { display: block; margin: 8px 0 4px; font-size: 14px; font-weight: 600; color: var(--text); }
+  #w1mp2 select { width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--w1-edge); background: var(--bg); color: var(--text); font-size: 15px; }
+  #w1mp *, #w1mp2 * { max-width: 100%; overflow-wrap: anywhere; }
+  .w1mp-x { border: none; background: none; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; }
+  #w1mp button:focus-visible, #w1mp2 select:focus-visible, .w1mp-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* w1-model-picker:css:end */
   /* w1-ads-guided:css:start */
   #w1agr-tab-content, #w1agn-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
   #w1agr-header-row, #w1agn-header-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
@@ -26962,6 +26984,159 @@ window.closeAdsWindow = function () {
 })();
 </script>
 <!-- w1-ads-window:js:end -->
+<!-- w1-model-picker:js:start -->
+<script>
+// The Engine screen's model picker (seller view and admin view, the same screen). Reads and saves through the Model Picker door
+// (POST /webhook/seller-model-picker, body always { token, action }: list, save { model }, reset). Behind two switches, both OFF:
+// flag = the picker; flag2 = the second step (three lists: customer chats, admin chat, ads advisor). Nothing is drawn and nothing is sent while a switch is off.
+// The second step saves a separate model only when the door's list answer says it can (a purposes list); until then its lists are shown but cannot be saved.
+const W1_MP = { flag: false, flag2: false, url: 'https://sparklly.site/webhook/seller-model-picker', state: 'idle', data: null, pick: null, code: '', busy: false, msg: '', pick2: {} };
+const W1_MP_TEXT = {
+  title: 'Model', cost: 'Larger models cost more per message', loading: 'Loading the models...', noKey: 'Add your key first',
+  noList: 'Your key cannot list models right now. Check the key above, then try again.', usingDefault: 'Using the default', saved: 'Saved',
+  gone: 'Your chosen model is no longer available, using the default.', save: 'Save', useDefault: 'Use the default', retry: 'Try again',
+  noPrice: 'No price is known for this model yet.', current: 'Current choice', failed: 'Could not load the models. Try again in a moment.',
+  saveFailed: 'Could not save. Nothing was changed.', login: 'Please sign out and sign in again, then try once more.',
+  step2: 'Separate models', step2Note: 'Pick a different model for each job, or keep the same one.', same: 'Same as my main model',
+  customer: 'Customer chats', admin: 'Admin chat', ads: 'Ads advisor', step2Off: 'Saving a separate model is not available yet.', saveSeparate: 'Save separate models',
+  closeWord: 'Close', doneWord: 'Done'
+};
+function w1MpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+async function w1MpCall(action, extra) {
+  let tok = null; try { tok = await getValidAuthToken(); } catch (e) { tok = null; }
+  if (!tok) return { ok: false, code: 'not_logged_in' };
+  let r; try { r = await fetch(W1_MP.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: tok, action: action }, extra || {})) }); } catch (e) { return { ok: false, code: 'failed' }; }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true) return j;
+  return { ok: false, code: String((j && (j.code || j.error)) || 'failed') };
+}
+function w1MpKeyState() {
+  const c = engineState && engineState.conn; if (!c) return 'wait';
+  if (c.loginRequired) return 'login';
+  return c.connected ? 'key' : 'nokey';
+}
+async function w1MpLoad() {
+  if (W1_MP.busy) return; W1_MP.busy = true; W1_MP.state = 'loading'; W1_MP.msg = ''; w1MpDraw();
+  const r = await w1MpCall('list');
+  W1_MP.busy = false;
+  if (r.ok === true && Array.isArray(r.models)) { W1_MP.data = r; W1_MP.state = 'ready'; W1_MP.pick = null; W1_MP.code = ''; }
+  else { W1_MP.data = null; W1_MP.code = r.code; W1_MP.state = r.code === 'not_available' ? 'hidden' : (r.code === 'no_key' ? 'nokey' : (r.code === 'models_unavailable' ? 'nolist' : (r.code === 'not_logged_in' ? 'login' : 'error'))); }
+  w1MpDraw();
+}
+function w1MpDraw() {
+  ['w1mp', 'w1mp2'].forEach(function (id) { const o = document.getElementById(id); if (o) o.remove(); });
+  if (!W1_MP.flag) return;
+  const box = document.getElementById('engine-content'); if (!box) return;
+  const sec = w1MpEl('section'); sec.id = 'w1mp'; sec.setAttribute('aria-label', W1_MP_TEXT.title);
+  sec.appendChild(w1MpEl('h3', W1_MP_TEXT.title));
+  const ks = w1MpKeyState();
+  if (ks === 'wait') { sec.appendChild(w1MpEl('p', W1_MP_TEXT.loading, 'w1mp-state')); }
+  else if (ks === 'login' || W1_MP.state === 'login') sec.appendChild(w1MpEl('p', W1_MP_TEXT.login, 'w1mp-state bad'));
+  else if (ks === 'nokey' || W1_MP.state === 'nokey') sec.appendChild(w1MpEl('p', W1_MP_TEXT.noKey, 'w1mp-state'));
+  else if (W1_MP.state === 'hidden') return;
+  else if (W1_MP.state === 'loading' || W1_MP.state === 'idle') sec.appendChild(w1MpEl('p', W1_MP_TEXT.loading, 'w1mp-state'));
+  else if (W1_MP.state === 'nolist' || W1_MP.state === 'error') {
+    sec.appendChild(w1MpEl('p', W1_MP.state === 'nolist' ? W1_MP_TEXT.noList : W1_MP_TEXT.failed, 'w1mp-state bad'));
+    const b = w1MpEl('button', W1_MP_TEXT.retry, 'w1mp-btn sec'); b.type = 'button'; b.id = 'w1mp-retry'; b.onclick = function () { w1MpLoad(); }; sec.appendChild(b);
+  } else if (W1_MP.state === 'ready') w1MpDrawList(sec);
+  const conn = box.querySelector('.eng-conn');
+  let at = conn; while (at && at.nextElementSibling && at.nextElementSibling.tagName === 'BUTTON') at = at.nextElementSibling;
+  if (at) at.parentNode.insertBefore(sec, at.nextSibling); else box.appendChild(sec);
+  if (W1_MP.flag2 && W1_MP.state === 'ready') sec.parentNode.insertBefore(w1MpDraw2(), sec.nextSibling);
+}
+function w1MpDrawList(sec) {
+  const d = W1_MP.data, cur = d.current && d.current.chat ? String(d.current.chat) : '';
+  const models = d.models.filter(function (m) { return m && typeof m.id === 'string'; });
+  const inList = models.some(function (m) { return m.id === cur; });
+  const chosen = W1_MP.pick !== null ? W1_MP.pick : (inList ? cur : '');
+  sec.appendChild(w1MpEl('p', typeof d.costNote === 'string' && d.costNote ? d.costNote : W1_MP_TEXT.cost, 'w1mp-note'));
+  let line = W1_MP.msg;
+  if (!line) line = !cur ? W1_MP_TEXT.usingDefault : (inList ? '' : W1_MP_TEXT.gone);
+  if (line) { const p = w1MpEl('p', line, 'w1mp-state'); p.id = 'w1mp-status'; p.setAttribute('role', 'status'); sec.appendChild(p); }
+  const grp = w1MpEl('div'); grp.setAttribute('role', 'radiogroup'); grp.setAttribute('aria-label', W1_MP_TEXT.title);
+  models.forEach(function (m) {
+    const b = w1MpEl('button', '', 'w1mp-opt'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('data-model', m.id);
+    b.setAttribute('aria-checked', m.id === chosen ? 'true' : 'false');
+    b.appendChild(w1MpEl('span', '', 'w1mp-dot'));
+    const t = w1MpEl('span'); t.appendChild(document.createTextNode(typeof m.name === 'string' && m.name ? m.name : m.id));
+    if (typeof m.tier === 'string' && m.tier) t.appendChild(w1MpEl('small', m.tier));
+    if (m.id === cur) t.appendChild(w1MpEl('small', W1_MP_TEXT.current));
+    if (m.priced === false) t.appendChild(w1MpEl('small', W1_MP_TEXT.noPrice));
+    b.appendChild(t);
+    b.onclick = function () { W1_MP.pick = m.id; W1_MP.msg = ''; w1MpDraw(); };
+    grp.appendChild(b);
+  });
+  sec.appendChild(grp);
+  const save = w1MpEl('button', W1_MP_TEXT.save, 'w1mp-btn'); save.type = 'button'; save.id = 'w1mp-save';
+  save.disabled = W1_MP.busy || !chosen || chosen === cur;
+  save.onclick = function () { w1MpSave(chosen); };
+  sec.appendChild(save);
+  if (cur) { const r = w1MpEl('button', W1_MP_TEXT.useDefault, 'w1mp-btn sec'); r.type = 'button'; r.id = 'w1mp-reset'; r.disabled = W1_MP.busy; r.onclick = function () { w1MpSave(null); }; sec.appendChild(r); }
+}
+async function w1MpSave(model) {
+  if (W1_MP.busy) return; W1_MP.busy = true; w1MpDraw();
+  const r = model ? await w1MpCall('save', { model: model }) : await w1MpCall('reset');
+  W1_MP.busy = false;
+  if (r.ok === true) { await w1MpReloadQuiet(); W1_MP.msg = W1_MP_TEXT.saved; }
+  else W1_MP.msg = r.code === 'not_logged_in' ? W1_MP_TEXT.login : (r.code === 'no_key' ? W1_MP_TEXT.noKey : W1_MP_TEXT.saveFailed);
+  W1_MP.pick = null; w1MpDraw();
+}
+async function w1MpReloadQuiet() { const r = await w1MpCall('list'); if (r.ok === true && Array.isArray(r.models)) W1_MP.data = r; }
+// Second step (its own switch): three lists, each starting at "Same as my main model". A separate model is saved only when the door says it takes one (a purposes list in its answer).
+function w1MpDraw2() {
+  const sec = w1MpEl('section'); sec.id = 'w1mp2'; sec.setAttribute('aria-label', W1_MP_TEXT.step2);
+  sec.appendChild(w1MpEl('h3', W1_MP_TEXT.step2)); sec.appendChild(w1MpEl('p', W1_MP_TEXT.step2Note, 'w1mp-note'));
+  const d = W1_MP.data, can = Array.isArray(d.purposes) && d.purposes.length > 0;
+  const rows = [['customer', W1_MP_TEXT.customer], ['admin', W1_MP_TEXT.admin], ['ads', W1_MP_TEXT.ads]];
+  rows.forEach(function (row) {
+    const id = 'w1mp2-' + row[0]; const l = w1MpEl('label', row[1]); l.setAttribute('for', id); sec.appendChild(l);
+    const s = document.createElement('select'); s.id = id; s.disabled = !can;
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = W1_MP_TEXT.same; s.appendChild(o0);
+    d.models.forEach(function (m) { if (!m || typeof m.id !== 'string') return; const o = document.createElement('option'); o.value = m.id; o.textContent = typeof m.name === 'string' && m.name ? m.name : m.id; s.appendChild(o); });
+    s.value = W1_MP.pick2[row[0]] || ''; s.onchange = function () { W1_MP.pick2[row[0]] = s.value; };
+    sec.appendChild(s);
+  });
+  if (!can) sec.appendChild(w1MpEl('p', W1_MP_TEXT.step2Off, 'w1mp-note'));
+  const b = w1MpEl('button', W1_MP_TEXT.saveSeparate, 'w1mp-btn'); b.type = 'button'; b.id = 'w1mp2-save'; b.disabled = !can || W1_MP.busy;
+  b.onclick = async function () {
+    if (W1_MP.busy) return; W1_MP.busy = true; w1MpDraw();
+    const r = await w1MpCall('save', { purposes: Object.assign({ customer: '', admin: '', ads: '' }, W1_MP.pick2) });
+    W1_MP.busy = false; if (r.ok === true) { await w1MpReloadQuiet(); W1_MP.msg = W1_MP_TEXT.saved; } else W1_MP.msg = W1_MP_TEXT.saveFailed; w1MpDraw();
+  };
+  sec.appendChild(b);
+  return sec;
+}
+// Close X and Done on the Engine screen (the admin view already has them).
+function w1MpDecorate() {
+  const panel = document.getElementById('engine-tab-content'); if (!panel || panel.querySelector('[data-w1-close]')) return;
+  const head = panel.firstElementChild;
+  if (head) {
+    const spacer = head.lastElementChild;
+    const x = w1MpEl('button', '', 'w1mp-x'); x.type = 'button'; x.setAttribute('data-w1-close', ''); x.setAttribute('aria-label', W1_MP_TEXT.closeWord); x.title = W1_MP_TEXT.closeWord;
+    x.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+    x.onclick = function () { window.closeEnginePanel(); };
+    if (spacer && spacer.tagName === 'SPAN') head.replaceChild(x, spacer); else head.appendChild(x);
+  }
+  const foot = w1MpEl('div', '', 'w1x-footer'); const dn = w1MpEl('button', W1_MP_TEXT.doneWord, 'w1x-done'); dn.type = 'button'; dn.setAttribute('data-w1-done', ''); dn.onclick = function () { window.closeEnginePanel(); };
+  foot.appendChild(dn); panel.appendChild(foot);
+}
+(function () {
+  const prevRender = window.engineRender;
+  if (typeof prevRender !== 'function') return;
+  window.engineRender = function () {
+    const out = prevRender.apply(this, arguments);
+    try {
+      if (W1_MP.flag) {
+        w1MpDecorate();
+        const ks = w1MpKeyState();
+        if (ks === 'key' && (W1_MP.state === 'idle' || W1_MP.state === 'nokey') && !W1_MP.busy) w1MpLoad(); else w1MpDraw();
+      }
+    } catch (e) { /* the Engine screen itself is unchanged */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-model-picker:js:end -->
 <!-- w1-ads-guided:js:start -->
 <script>
 // Guided Ads, behind an OFF switch. With the switch off nothing here is added or changed. The switch is W1_AG.flag (code) or the value "on" under the key w1_ads_guided on this device.
