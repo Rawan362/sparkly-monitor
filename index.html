@@ -27016,6 +27016,16 @@ async function w1AdmOpenSeller() {
     W1_ADM.on = true; document.body.classList.add('w1-adm'); w1AdmBuildNav(); w1AdmDecorate();
     w1AdmLookup().catch(function () { /* the admin chat says what is missing */ }).then(function () { prevStart(); w1AdmMarkNav('chat'); });
   };
+  // The Engine usage read asks for the two cache token counts; the read door refuses them as secret-looking names (bad_column) and the whole screen, with the key field, then fails.
+  // In the admin view only, that one refused read is asked again without those two counts (the usage still loads; cache tokens count as zero). The seller screen is not touched.
+  const prevEngineRead = window.w3EngineRead;
+  if (typeof prevEngineRead === 'function') window.w3EngineRead = async function (read) {
+    const r = await prevEngineRead.apply(this, arguments);
+    if (!W1_ADM.on || !r || r.ok !== false || r.code !== 'bad_column' || !read || read.table !== 'ai_usage' || !Array.isArray(read.select)) return r;
+    const keep = read.select.filter(function (c) { return !/^cache_(read|write)_tokens$/.test(c); });
+    if (keep.length === read.select.length) return r;
+    return prevEngineRead.call(this, Object.assign({}, read, { select: keep }));
+  };
   const prevEngineClose = window.closeEnginePanel;
   window.closeEnginePanel = function () { if (W1_ADM.on) { w1AdmShowSettings(''); return; } return prevEngineClose.apply(this, arguments); };
   const prevTestClose = window.closeTestModePanel;

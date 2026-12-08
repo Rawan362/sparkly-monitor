@@ -64,7 +64,12 @@ async function openAdmin({ hasSeller = true, theme = 'light', size = { width: 42
     if (u.includes('/webhook/seller-own-row')) { calls.own.push(body.action); return send(body.action === 'me' ? (hasSeller ? { ok: true, hasSeller: true, chatId: SELLER } : { ok: true, hasSeller: false }) : { ok: true }); }
     if (u.includes('/webhook/seller-admin-reads')) return send({ ok: true, isAdmin: true });
     if (u.includes('/webhook/web-admin-chat')) { calls.admin.push(body.chatId); return send({ reply: 'Hello admin', chatHistory: [] }); }
-    if (u.includes('/webhook/seller-engine-reads')) return send({ ok: true, rows: [] });
+    if (u.includes('/webhook/seller-engine-reads')) {
+      // The real door refuses a secret-looking column name: the cache token counts are not on its allowed list.
+      if (body.table === 'ai_usage' && Array.isArray(body.select) && body.select.some((c) => /^cache_(read|write)_tokens$/.test(c))) { calls.refused = (calls.refused || 0) + 1; return send({ ok: false, error: 'bad_column', message: 'This column cannot be read here.' }); }
+      if (body.table === 'ai_usage') calls.usageSelect = body.select;
+      return send({ ok: true, rows: [] });
+    }
     if (u.includes('/functions/v1/anthropic-connect')) { calls.engine.push([body.action, body.seller_id]); return send({ connected: false, admin_connected: false, state: 'no_key' }); }
     return send([]);
   });
@@ -192,3 +197,18 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
+
+test('Settings > Engine: the usage read refused with bad_column does not hide the screen; the Connect control opens the key field for the admin login', { skip }, async () => {
+  const { page, calls } = await openAdmin();
+  await tab(page, 'settings'); await waitShown(page, '#w1adm-tab-content');
+  await page.click('#w1adm-engine');
+  assert.equal(await waitShown(page, '#engine-tab-content'), true);
+  await page.waitForSelector('#engine-content .eng-conn', { timeout: 5000 });
+  const text = await page.$eval('#engine-content', (e) => e.textContent);
+  assert.equal(/Could not load|could not be read|bad_column|bad column/i.test(text), false, 'no error on the Engine screen: ' + text.slice(0, 120));
+  assert.ok(calls.refused >= 1 && Array.isArray(calls.usageSelect) && !calls.usageSelect.some((c) => /^cache_/.test(c)), 'the refused read was asked again without the cache counts');
+  await page.click('#engine-content .eng-btn');
+  assert.equal(await waitShown(page, '#eng-key'), true, 'the key field is shown');
+  assert.equal(await page.$eval('#eng-key', (e) => e.type), 'password');
+  await page.close();
+});
