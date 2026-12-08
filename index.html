@@ -25446,7 +25446,7 @@ const W1_ADV_TEXT = {
     over_ceiling: 'That is above your daily limit.', no_ceiling: 'You have no daily limit set yet.', no_budget: 'This ad has no budget we can change.', unknown_currency: 'We do not know the currency of this ad, so nothing was changed.', bad_amount: 'Please type a number above zero.', unclear: 'I did not understand. Say it another way, for example "lower to 3".', expired: 'This review has run out. Press Review again.', changed_since_preview: 'The ad changed since the review. Press Review again.' }
 };
 const W1_ADV_SHOW_DOOR = ['over_ceiling', 'no_ceiling', 'no_budget', 'unknown_currency', 'bad_amount', 'unclear', 'unavailable', 'notFound', 'noAccount', 'notConnected', 'unknown', 'failed'];
-const W1_ADV = { ads: null, cur: null, sheet: null, text: null, proposal: null, ack: false, chat: [], pending: null, busy: false, pausedUntil: 0, seq: 0 };
+const W1_ADV = { account: '', ads: null, cur: null, sheet: null, text: null, proposal: null, ack: false, chat: [], pending: null, busy: false, pausedUntil: 0, seq: 0 };
 function w1AdvEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
 // The screen language for the advisor's wording: only the first two letters of the browser language, and only when valid. The advisor's wording is optional; the reasons and warnings are always shown.
 function w1AdvLang() { const m = /^([A-Za-z]{2})(?:-|_|$)/.exec(String((typeof navigator !== 'undefined' && navigator && navigator.language) || '')); return m ? m[1].toLowerCase() : ''; }
@@ -25454,13 +25454,15 @@ function w1AdvStr(v) { return typeof v === 'string' ? v : ''; }
 function w1AdvNum(v) { return typeof v === 'number' && isFinite(v) ? String(Math.round(v * 100) / 100) : ''; }
 function w1AdvMoney(v, cur) { const n = w1AdvNum(v); return n ? n + (cur ? ' ' + cur : '') : ''; }
 function w1AdvBtn(text, fn, cls, id) { const b = w1AdvEl('button', text, 'w1adv-btn' + (cls ? ' ' + cls : '')); b.type = 'button'; b.addEventListener('click', fn); if (id) b.id = id; return b; }
-function w1AdvNotice(text, kind) { const n = document.getElementById('w1adv-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' ? 'w1adv-error' : 'w1adv-info') : ''; }
+function w1AdvNotice(text, kind) { const n = document.getElementById('w1adv-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' && !window.w1IsProtectedText(text) ? 'w1adv-error' : 'w1adv-info') : ''; }
 async function w1AdvCall(action, extra) {
   if (Date.now() < W1_ADV.pausedUntil) return { ok: false, code: 'tooMany' };
   let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return { ok: false, code: 'relogin' };
   try {
-    const r = await fetch(W1_ADV_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    // An ad account picked in the advisor is sent as account_id on every read; without it the door uses the active account. The door never echoes it, so a late answer is dropped by the seq check below.
+    const acct = W1_ADV.account ? { account_id: W1_ADV.account } : {};
+    const r = await fetch(W1_ADV_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, acct, extra || {})) });
     if (r.status === 429) { W1_ADV.pausedUntil = Date.now() + 30000; return { ok: false, code: 'tooMany' }; }
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, code: 'off' };
     const j = await r.json();
@@ -25470,6 +25472,7 @@ async function w1AdvCall(action, extra) {
   } catch (e) { return { ok: false, code: 'network' }; }
 }
 function w1AdvError(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'off') return W1_ADV_TEXT.off; if (c === 'relogin' || c === 'login') return W1_ADV_TEXT.relogin; if (c === 'network') return W1_ADV_TEXT.network; if (c === 'tooMany') return W1_ADV_TEXT.tooMany;
   const door = r && typeof r.message === 'string' ? r.message.slice(0, 400) : '';
@@ -25502,9 +25505,25 @@ async function w1AdvAdvise() {
   w1AdvDraw();
 }
 // ---- drawing
+// The ad account the advice is for: a switcher when the seller ticked several accounts (name and the last digits of the id), a plain line when there is one.
+function w1AdvActive() { try { return W1_ACCOUNTS.active || ''; } catch (e) { return ''; } }
+function w1AdvAccountBar(body) {
+  let A = null; try { A = W1_ACCOUNTS; } catch (e) { A = null; }
+  if (!A || !A.loaded || !Array.isArray(A.chosen) || !A.chosen.length) return;
+  const cur = W1_ADV.account || A.active;
+  const box = w1AdvEl('div', '', 'w1adv-card'); box.id = 'w1adv-account';
+  box.appendChild(w1AdvEl('div', 'Ad account', 'w1adv-h'));
+  const list = A.list.filter(function (a) { return A.chosen.indexOf(a.id) >= 0; });
+  if (list.length < 2) { box.appendChild(w1AdvEl('div', window.w1AccountLabel(cur), 'w1adv-line')); body.appendChild(box); return; }
+  const sel = document.createElement('select'); sel.id = 'w1adv-account-select'; sel.setAttribute('aria-label', 'Ad account for this advice'); sel.style.cssText = 'width:100%;min-height:44px;font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid var(--w1-edge);background:var(--panel);color:var(--text);';
+  list.forEach(function (a) { const o = document.createElement('option'); o.value = a.id; o.textContent = w1AcLabel(a) + (a.id === A.active ? ' - active' : ''); if (a.id === cur) o.selected = true; sel.appendChild(o); });
+  sel.addEventListener('change', function () { W1_ADV.account = sel.value === A.active ? '' : sel.value; W1_ADV.seq++; W1_ADV.cur = null; W1_ADV.sheet = null; W1_ADV.proposal = null; W1_ADV.pending = null; W1_ADV.chat = []; W1_ADV.text = null; W1_ADV.ads = null; w1AdvLoadList(); });
+  box.appendChild(sel); body.appendChild(box);
+}
 function w1AdvDraw() {
   const body = document.getElementById('w1adv-body'); if (!body) return;
   while (body.firstChild) body.removeChild(body.firstChild);
+  w1AdvAccountBar(body);
   if (W1_ADV.pending) { w1AdvDrawConfirm(body); return; }
   if (!W1_ADV.cur) { w1AdvDrawList(body); return; }
   w1AdvDrawAd(body);
@@ -25556,7 +25575,14 @@ function w1AdvDrawAd(body) {
   body.appendChild(rc);
   // proposal
   const pc = w1AdvEl('div', '', 'w1adv-card'); pc.id = 'w1adv-proposal'; pc.appendChild(w1AdvEl('div', W1_ADV_TEXT.proposalTitle, 'w1adv-h'));
-  if (W1_ADV.proposal) { pc.appendChild(w1AdvEl('div', w1AdvDescribe(W1_ADV.proposal, sh), 'w1adv-line')); pc.appendChild(w1AdvBtn(W1_ADV_TEXT.review, w1AdvPrepare, 'w1adv-primary', 'w1adv-review')); }
+  const offActive = !!(W1_ADV.account && w1AdvActive() && W1_ADV.account !== w1AdvActive());
+  if (W1_ADV.proposal && offActive) {
+    // Changes are always made on the ACTIVE ad account, so a change suggested for another account cannot be reviewed here.
+    pc.appendChild(w1AdvEl('div', w1AdvDescribe(W1_ADV.proposal, sh), 'w1adv-line'));
+    pc.appendChild(w1AdvEl('div', 'Changes are made on your active ad account only. Make this account active to change its ads.', 'w1adv-sub'));
+    pc.appendChild(w1AdvBtn('Make this account active', w1AdvMakeActive, '', 'w1adv-make-active'));
+  }
+  else if (W1_ADV.proposal) { pc.appendChild(w1AdvEl('div', w1AdvDescribe(W1_ADV.proposal, sh), 'w1adv-line')); pc.appendChild(w1AdvBtn(W1_ADV_TEXT.review, w1AdvPrepare, 'w1adv-primary', 'w1adv-review')); }
   else pc.appendChild(w1AdvEl('div', W1_ADV_TEXT.nothing, 'w1adv-sub'));
   body.appendChild(pc);
   // chat
@@ -25618,13 +25644,22 @@ async function w1AdvCeiling() {
   } finally { W1_ADV.busy = false; }
 }
 // ---- the talk. Only adId and the seller's own words are sent.
+async function w1AdvMakeActive() {
+  if (W1_ADV.busy || !W1_ADV.account) return;
+  W1_ADV.busy = true;
+  try {
+    const r = await window.w1AccountSwitch(W1_ADV.account);
+    if (r.ok !== true) { w1AdvNotice(typeof r.message === 'string' && r.message ? r.message.slice(0, 300) : W1_ADV_TEXT.failed || 'Something went wrong. Nothing was changed.', 'error'); return; }
+    W1_ADV.account = ''; w1AdvNotice('', ''); w1AdvDraw();
+  } finally { W1_ADV.busy = false; }
+}
 async function w1AdvReply() {
   if (W1_ADV.busy || !W1_ADV.cur) return;
   const inp = document.getElementById('w1adv-reply'); const text = inp ? String(inp.value || '').trim().slice(0, 500) : ''; if (!text) return;
-  W1_ADV.busy = true; const id = W1_ADV.cur; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
+  W1_ADV.busy = true; const id = W1_ADV.cur; const acct = W1_ADV.account; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
   try {
     const r = await w1AdvCall('reply', { adId: id, text: text });
-    if (W1_ADV.cur !== id) return;
+    if (W1_ADV.cur !== id || W1_ADV.account !== acct) return;
     W1_ADV.chat.push({ who: 'you', text: text });
     if (r.ok !== true) { W1_ADV.chat.push({ who: 'advisor', text: w1AdvError(r) }); if (r.sheet && typeof r.sheet === 'object') W1_ADV.sheet = r.sheet; w1AdvNotice('', ''); w1AdvDraw(); return; }
     if (w1AdvStr(r.message)) W1_ADV.chat.push({ who: 'advisor', text: r.message.slice(0, 1000) });
@@ -25648,6 +25683,7 @@ async function w1AdvPrepare() {
   } finally { W1_ADV.busy = false; }
 }
 function w1AdvChangeError(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'not_available' || c === 'off') return W1_ADV_TEXT.off; if (c === 'relogin') return W1_ADV_TEXT.relogin; if (c === 'network') return W1_ADV_TEXT.network;
   const door = r && typeof r.message === 'string' ? r.message.slice(0, 400) : '';
@@ -25694,7 +25730,8 @@ window.openAdsAdvisor = function () {
   const am = document.getElementById('w1ad-tab-content'); if (am) am.style.display = 'none';
   const panel = document.getElementById('w1adv-tab-content'); if (!panel) return;
   panel.style.display = 'flex'; panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
-  W1_ADV.pausedUntil = 0; w1AdvLoadList();
+  W1_ADV.pausedUntil = 0; W1_ADV.account = '';
+  Promise.resolve(window.w1AccountsGet ? window.w1AccountsGet() : null).catch(function () { return null; }).then(function () { w1AdvLoadList(); });
 };
 window.closeAdsAdvisor = function () {
   W1_ADV.pending = null; W1_ADV.seq++;
@@ -25825,6 +25862,8 @@ const W1_AC_TEXT = {
   noAccounts: 'No ad accounts were found on this Facebook login.', accountSaved: 'Ad account saved.',
   disconnect: 'Disconnect', disconnectAsk: 'Disconnect Facebook Ads? Sparkly will stop reading your ads. You can connect again later.', disconnected: 'Facebook Ads is disconnected.',
   expires: 'Connection valid until ',
+  idWord: 'ID ', adAccount: 'Ad account', activeTitle: 'Active ad account (the one Sparkly changes ads on)', activeNone: 'Pick the active ad account.', chooseActive: 'Choose the active ad account',
+  activeChanged: 'Active ad account: ', chooseMany: 'Choose ad accounts', pickManyHelp: 'Tick every ad account you want to use. Nothing is deleted on Facebook.', saveMany: 'Save ad accounts', manySaved: 'Ad accounts saved.', noneChosen: 'No ad account is ticked yet.',
   signIn: 'Please sign in with your email on this device to connect Facebook Ads.',
   tooMany: 'Too many tries. Please try again in a moment.', network: 'Could not reach the server. Check your internet connection and try again.',
   codes: {
@@ -25834,6 +25873,7 @@ const W1_AC_TEXT = {
     noCode: 'Facebook did not send a login code. Start again.', metaRefused: 'Facebook did not accept the login. Start again.',
     noAnswer: 'No answer from Facebook. Nothing was saved. Try again.', notConnected: 'Facebook Ads is not connected.',
     tokenLost: 'The Facebook connection was lost. Please connect again.', badAccount: 'That ad account cannot be used. Choose another one.',
+    notChosen: 'That ad account is not in your list. Tick it first.',
     unknown: 'Something went wrong. Nothing was changed.'
   }
 };
@@ -25854,7 +25894,95 @@ async function w1AcCall(action, extra) {
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
+// ---- the seller's ad accounts (the Connect door answers: accounts = every account on the login, chosen = the ticked list, selected = the ACTIVE one) ----
+const W1_ACCOUNTS = { loaded: false, list: [], chosen: null, active: '' };
+function w1AcId(v) { return String(v === null || v === undefined ? '' : v).replace(/^act_/, '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40); }
+// The name, the full ad account id and the currency, so two accounts with the same name can be told apart.
+function w1AcCur(a) { return a && typeof a.currency === 'string' ? a.currency.replace(/[^0-9A-Za-z]/g, '').slice(0, 8).toUpperCase() : ''; }
+function w1AcLabel(a) { const nm = a && typeof a.name === 'string' ? a.name.slice(0, 80) : ''; const cur = w1AcCur(a); return (nm || W1_AC_TEXT.adAccount) + ' - ' + W1_AC_TEXT.idWord + w1AcId(a && a.id) + (cur ? ' - ' + cur : ''); }
+window.w1AccountLabel = function (id) { const k = w1AcId(id); if (!k) return ''; const a = W1_ACCOUNTS.list.filter(function (x) { return x.id === k; })[0]; return a ? w1AcLabel(a) : W1_AC_TEXT.adAccount + ' - ' + W1_AC_TEXT.idWord + k; };
+async function w1AcAccountsLoad() {
+  const r = await w1AcCall('accounts');
+  if (r.ok !== true) return r;
+  W1_ACCOUNTS.list = (Array.isArray(r.accounts) ? r.accounts : []).map(function (a) { return a && typeof a === 'object' ? { id: w1AcId(a.id), name: typeof a.name === 'string' ? a.name : '', currency: typeof a.currency === 'string' ? a.currency.slice(0, 8) : '' } : null; }).filter(function (a) { return a && a.id; }).slice(0, 200);
+  W1_ACCOUNTS.chosen = Array.isArray(r.chosen) ? r.chosen.map(w1AcId).filter(Boolean) : null;
+  W1_ACCOUNTS.active = r.selected ? w1AcId(r.selected) : '';
+  W1_ACCOUNTS.loaded = true;
+  return r;
+}
+window.w1AccountsGet = async function () { if (!W1_ACCOUNTS.loaded) { try { await w1AcAccountsLoad(); } catch (e) { /* the old single-account way */ } } return W1_ACCOUNTS; };
+window.w1AccountsReset = function () { W1_ACCOUNTS.loaded = false; W1_ACCOUNTS.list = []; W1_ACCOUNTS.chosen = null; W1_ACCOUNTS.active = ''; };
+// Switch the ACTIVE account (the account every change is made on). Returns the door answer.
+window.w1AccountSwitch = async function (id) {
+  const r = await w1AcCall('switch_account', { adAccountId: w1AcId(id) });
+  if (r.ok === true) { W1_ACCOUNTS.active = w1AcId(r.active || id); if (Array.isArray(r.chosen)) W1_ACCOUNTS.chosen = r.chosen.map(w1AcId).filter(Boolean); }
+  return r;
+};
+function w1AcDrawAccounts() {
+  const box = document.getElementById('w1-ac-accts'); if (!box) return;
+  while (box.firstChild) box.removeChild(box.firstChild);
+  const A = W1_ACCOUNTS; const one = document.getElementById('w1-ac-oneline');
+  if (!A.loaded || !Array.isArray(A.chosen)) { if (one) one.style.display = ''; return; }
+  if (one) one.style.display = 'none';
+  { const cb = document.querySelector('#w1-ac-card [data-w1-ac="' + W1_AC_TEXT.chooseAccount + '"]'); if (cb) { cb.textContent = W1_AC_TEXT.chooseMany; cb.setAttribute('data-w1-ac', W1_AC_TEXT.chooseMany); } }
+  const list = A.list.filter(function (a) { return A.chosen.indexOf(a.id) >= 0; });
+  const t = w1AcEl('div', W1_AC_TEXT.activeTitle, 'biz-sub'); t.style.fontWeight = '600'; box.appendChild(t);
+  if (!list.length) { box.appendChild(w1AcEl('div', W1_AC_TEXT.noneChosen, 'biz-sub')); return; }
+  if (list.length === 1 && A.active === list[0].id) { const l = w1AcEl('div', w1AcLabel(list[0]), 'biz-sub'); l.id = 'w1-ac-active-label'; box.appendChild(l); return; }
+  const sel = document.createElement('select'); sel.id = 'w1-ac-active'; sel.setAttribute('aria-label', W1_AC_TEXT.chooseActive); sel.style.cssText = 'width:100%;padding:8px;margin:4px 0;';
+  if (!A.active) { const o = document.createElement('option'); o.value = ''; o.textContent = W1_AC_TEXT.chooseActive; sel.appendChild(o); }
+  list.forEach(function (a) { const o = document.createElement('option'); o.value = a.id; o.textContent = w1AcLabel(a); if (a.id === A.active) o.selected = true; sel.appendChild(o); });
+  sel.addEventListener('change', function () { w1AcSwitch(sel.value); });
+  box.appendChild(sel);
+  if (!A.active) box.appendChild(w1AcEl('div', W1_AC_TEXT.activeNone, 'biz-sub'));
+}
+async function w1AcSwitch(id) {
+  if (W1_AC.busy || !id) return;
+  W1_AC.busy = true;
+  try {
+    const r = await window.w1AccountSwitch(id);
+    if (r.nologin) { w1AcMsg(W1_AC_TEXT.signIn, true); return; }
+    if (r.off) { W1_AC.off = true; w1AcHide(); return; }
+    if (r.ok !== true) { w1AcMsg(w1AcErrorText(r), true); w1AcDrawAccounts(); return; }
+    w1AcDrawAccounts(); w1AcMsg(W1_AC_TEXT.activeChanged + window.w1AccountLabel(W1_ACCOUNTS.active), false);
+  } finally { W1_AC.busy = false; }
+}
+function w1AcPickMany(r) {
+  const card = document.getElementById('w1-ac-card'); if (!card) return;
+  const old = document.getElementById('w1-ac-picker'); if (old) old.remove();
+  const box = w1AcEl('div'); box.id = 'w1-ac-picker'; box.style.marginTop = '8px';
+  box.appendChild(w1AcEl('div', W1_AC_TEXT.pickManyHelp, 'biz-sub'));
+  const A = W1_ACCOUNTS;
+  A.list.forEach(function (a) {
+    const lab = document.createElement('label'); lab.style.cssText = 'display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = a.id; cb.setAttribute('data-w1-ac-tick', a.id); cb.checked = Array.isArray(A.chosen) && A.chosen.indexOf(a.id) >= 0; cb.style.cssText = 'width:22px;height:22px;flex-shrink:0;';
+    lab.appendChild(cb); lab.appendChild(document.createTextNode(w1AcLabel(a))); box.appendChild(lab);
+  });
+  box.appendChild(w1AcBtn(W1_AC_TEXT.saveMany, w1AcSaveMany));
+  box.appendChild(w1AcBtn(W1_AC_TEXT.cancel, function () { box.remove(); }));
+  card.appendChild(box);
+}
+// One door call per tick or untick (the door has no bulk action); never changes the active account by itself.
+async function w1AcSaveMany() {
+  if (W1_AC.busy) return;
+  const ticks = [].slice.call(document.querySelectorAll('#w1-ac-picker input[data-w1-ac-tick]'));
+  const want = ticks.filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+  const had = Array.isArray(W1_ACCOUNTS.chosen) ? W1_ACCOUNTS.chosen.slice() : [];
+  const add = want.filter(function (id) { return had.indexOf(id) < 0; }); const drop = had.filter(function (id) { return want.indexOf(id) < 0; });
+  W1_AC.busy = true; let bad = null; let needsActive = false;
+  try {
+    for (let i = 0; i < add.length && !bad; i++) { const r = await w1AcCall('add_account', { adAccountId: add[i] }); if (r.ok !== true) bad = r; }
+    for (let i = 0; i < drop.length && !bad; i++) { const r = await w1AcCall('remove_account', { adAccountId: drop[i] }); if (r.ok !== true) bad = r; else if (r.needsActive === true) needsActive = true; }
+    if (bad && (bad.nologin || bad.off)) { if (bad.off) { W1_AC.off = true; w1AcHide(); } else w1AcMsg(W1_AC_TEXT.signIn, true); return; }
+    try { await w1AcAccountsLoad(); } catch (e) { /* the list stays as it was */ }
+    const pk = document.getElementById('w1-ac-picker'); if (pk) pk.remove();
+    w1AcDrawAccounts();
+    if (bad) w1AcMsg(w1AcErrorText(bad), true);
+    else w1AcMsg(needsActive || (W1_ACCOUNTS.chosen && W1_ACCOUNTS.chosen.length && !W1_ACCOUNTS.active) ? W1_AC_TEXT.manySaved + ' ' + W1_AC_TEXT.activeNone : W1_AC_TEXT.manySaved, false);
+  } finally { W1_AC.busy = false; }
+}
 function w1AcErrorText(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'tooMany') return W1_AC_TEXT.tooMany;
   if (c === 'network') return W1_AC_TEXT.network;
@@ -25868,7 +25996,7 @@ function w1AcBtn(text, fn) {
 }
 function w1AcMsg(text, isError) {
   const m = document.getElementById('w1-ac-msg'); if (!m) return;
-  m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)';
+  m.textContent = text || ''; m.style.color = isError && !window.w1IsProtectedText(text) ? 'var(--danger)' : 'var(--text-muted)';
 }
 function w1AcHide() { const c = document.getElementById('w1-ac-card'); if (c) { c.style.display = 'none'; c.removeAttribute('data-state'); } }
 
@@ -25884,7 +26012,8 @@ function w1AcRender(view) {
   card.appendChild(body); card.appendChild(msg);
   if (view.state === 'connected') {
     body.appendChild(w1AcEl('div', W1_AC_TEXT.connected + '. ' + (view.mode === 'manage' ? W1_AC_TEXT.manage : W1_AC_TEXT.readOnly), 'biz-sub'));
-    body.appendChild(w1AcEl('div', view.adAccountId ? W1_AC_TEXT.account + String(view.adAccountId) : W1_AC_TEXT.noAccount, 'biz-sub'));
+    { const one = w1AcEl('div', view.adAccountId ? W1_AC_TEXT.account + String(view.adAccountId) : W1_AC_TEXT.noAccount, 'biz-sub'); one.id = 'w1-ac-oneline'; body.appendChild(one); }
+    { const ac = w1AcEl('div'); ac.id = 'w1-ac-accts'; body.appendChild(ac); }
     if (view.expiresAt) { const d = new Date(view.expiresAt); if (!isNaN(d.getTime())) body.appendChild(w1AcEl('div', W1_AC_TEXT.expires + d.toLocaleDateString(), 'biz-sub')); }
     const row = w1AcEl('div');
     row.appendChild(w1AcBtn(W1_AC_TEXT.chooseAccount, w1AcChoose));
@@ -25904,6 +26033,7 @@ function w1AcRender(view) {
     });
     body.appendChild(w1AcBtn(W1_AC_TEXT.connect, w1AcConnect));
   }
+  if (view.state === 'connected') w1AcDrawAccounts();
 }
 
 // Read the state. Draws the card only when the door answered with a real state; every other outcome leaves the card hidden.
@@ -25920,6 +26050,7 @@ async function w1AcLoad() {
     if (r.ok !== true) { if (r.code === 'tooMany') W1_AC.pausedUntil = Date.now() + 30000; W1_AC.note = r.code === 'tooMany' ? 'tooMany' : 'failed'; w1AcHide(); return; }
     if (r.state === 'connected' || r.state === 'not_connected' || r.state === 'waiting_for_approval') w1AcRender(r); else { W1_AC.note = 'failed'; w1AcHide(); }
     try { if (r.state === 'connected') w1AsLoad(); else w1AsHide(); } catch (e) { /* the setup card stays as it is */ }
+    if (r.state === 'connected') { try { const a = await w1AcAccountsLoad(); if (a && a.ok === true) w1AcDrawAccounts(); } catch (e) { /* the single-account line stays */ } } else window.w1AccountsReset();
   } finally { W1_AC.busy = false; }
 }
 
@@ -25946,6 +26077,7 @@ async function w1AcChoose() {
     if (r.ok !== true) { w1AcMsg(w1AcErrorText(r), true); return; }
     const list = Array.isArray(r.accounts) ? r.accounts : [];
     if (!list.length) { w1AcMsg(W1_AC_TEXT.noAccounts, false); return; }
+    if (Array.isArray(r.chosen)) { try { await w1AcAccountsLoad(); } catch (e) { /* uses the answer below */ } w1AcPickMany(r); return; }
     const card = document.getElementById('w1-ac-card'); if (!card) return;
     const old = document.getElementById('w1-ac-picker'); if (old) old.remove();
     const box = w1AcEl('div'); box.id = 'w1-ac-picker'; box.style.marginTop = '8px';
@@ -26206,6 +26338,7 @@ async function w1AcgCall(action, extra) {
   } catch (e) { return { ok: false, code: 'network' }; }
 }
 function w1AcgErrorText(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'tooMany') return W1_ACG_TEXT.tooMany;
   if (c === 'network') return W1_ACG_TEXT.network;
@@ -26221,7 +26354,7 @@ function w1AcgBtn(text, fn) {
   const b = w1AcgEl('button', text, 'padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--text);font-size:13.5px;margin:4px 6px 0 0;cursor:pointer;');
   b.type = 'button'; b.setAttribute('data-w1-acg', text); b.addEventListener('click', fn); return b;
 }
-function w1AcgMsg(text, isError) { const m = document.getElementById('w1-acg-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--danger)' : 'var(--text-muted)'; }
+function w1AcgMsg(text, isError) { const m = document.getElementById('w1-acg-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError && !window.w1IsProtectedText(text) ? 'var(--danger)' : 'var(--text-muted)'; }
 function w1AcgCard() {
   let card = document.getElementById('w1-acg-card');
   if (card) return card;
@@ -26510,6 +26643,7 @@ async function w1AlCall(url, action, extra) {
 }
 function w1AlSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : ''; }
 function w1AlErrorText(r) {
+  const pn = window.w1ProtectedNote(r); if (pn) return pn;
   const c = r && r.code;
   if (c === 'tooMany') return W1_AL_TEXT.tooMany;
   if (c === 'network') return W1_AL_TEXT.network;
@@ -26521,7 +26655,7 @@ function w1AlBtn(text, fn) {
   b.type = 'button'; b.setAttribute('data-w1-al', text); b.addEventListener('click', fn); return b;
 }
 function w1AlLabel(w) { return W1_AL_TEXT.labels[w] || String(w); }
-function w1AlMsg(text, isError) { const m = document.getElementById('w1-al-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError ? 'var(--w1-danger-text)' : 'var(--w1-subtle)'; }
+function w1AlMsg(text, isError) { const m = document.getElementById('w1-al-msg'); if (!m) return; m.textContent = text || ''; m.style.color = isError && !window.w1IsProtectedText(text) ? 'var(--w1-danger-text)' : 'var(--w1-subtle)'; }
 function w1AlRuleText(a) { return w1AlLabel(a && a.metric) + ' ' + (a && a.condition === 'below' ? W1_AL_TEXT.below : W1_AL_TEXT.above) + ' ' + String(a && a.threshold); }
 function w1AlCard() {
   let c = document.getElementById('w1-al-card'); if (c) return c;
@@ -26666,6 +26800,13 @@ const W1_AD_TEXT = {
   failed: 'Your ads could not be loaded. Press Refresh. If it stays like this, tell us in the chat.',
   refresh: 'Refresh'
 };
+// A protected ad account (live ads) answers every change with code protected_ad_account and a plain message: shown as a normal notice, never as an error. Reads stay open.
+window.w1ProtectedNote = function (r) {
+  if (!r || r.code !== 'protected_ad_account') return '';
+  const t = (typeof r.message === 'string' && r.message.trim() ? r.message : 'This ad account has live ads, so changes are paused. Nothing was changed.').slice(0, 400);
+  (window.W1_PROTECTED_TEXT = window.W1_PROTECTED_TEXT || {})[t] = 1; return t;
+};
+window.w1IsProtectedText = function (t) { return !!(window.W1_PROTECTED_TEXT && window.W1_PROTECTED_TEXT[t]); };
 const W1_AD = { seq: 0, loaders: (window.W1_AD_LOADERS = window.W1_AD_LOADERS || []) };
 // Where the cards of the later groups are placed: at the end of the window (the older Business settings spot is only a fallback for a page without the window).
 function w1AdAnchor() { return document.getElementById('w1ad-end') || document.getElementById('biz-save-hint'); }

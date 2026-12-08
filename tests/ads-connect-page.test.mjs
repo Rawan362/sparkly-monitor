@@ -102,7 +102,8 @@ test('coming back from Facebook: code and state are sent once and removed from t
   assert.equal(page.url().includes('code='), false); assert.equal(page.url().includes('state='), false);
   assert.equal(acts(calls, 'callback').length, 1);
   assert.deepEqual([acts(calls, 'callback')[0].code, acts(calls, 'callback')[0].state], ['abc123', 'st.sig']);
-  assert.match(await cardText(page), /Shop One \(USD\)/); assert.match(await cardText(page), /Connected/); assert.match(await cardText(page), /Read-only/);
+  assert.match(await cardText(page), /Shop One - ID 111 - USD/); assert.match(await cardText(page), /Connected/); assert.match(await cardText(page), /Read-only/);
+  assert.match(await cardText(page), /Shop Two - ID 222 - EUR/);
   const tok = await page.evaluate(() => localStorage.getItem('sparkly_auth_token'));
   assert.equal((await page.content()).includes(tok), false);
   await page.click('.acct >> nth=1');

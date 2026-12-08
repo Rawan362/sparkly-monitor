@@ -63,7 +63,7 @@
   var T = {
     working: 'Working...', connect: 'Connect Facebook (read-only)', disconnect: 'Disconnect', connected: 'Connected', readOnly: 'Read-only', manage: 'Can manage ads',
     notConnected: 'Facebook Ads is not connected yet. You go to Facebook\'s own page to log in. Sparkly never sees your Facebook password.',
-    pick: 'Choose the ad account to use:', noAccounts: 'No ad accounts were found on this Facebook login.', selected: 'Selected', chosen: 'Ad account chosen.',
+    pick: 'Choose the ad account to use:', noAccounts: 'No ad accounts were found on this Facebook login.', selected: 'Selected', idWord: 'ID ', chosen: 'Ad account chosen.',
     disconnected: 'Disconnected. The saved connection was removed.', disconnectAsk: 'Disconnect Facebook Ads? The saved connection is removed.',
     waiting: 'Waiting for approval. Connecting Facebook Ads is not open for your account yet.',
     signedOut: 'Your sign-in has ended. Open the Sparkly app, sign in, then come back to this page.', openApp: 'Open the Sparkly app',
@@ -161,7 +161,7 @@
         accounts.forEach(function (a) {
           if (!a || typeof a !== 'object') return;
           var id = String(a.id || '').replace(/^act_/, ''); if (!id) return;
-          var label = safe(a.name) || T.connected; if (typeof a.currency === 'string' && a.currency) label += ' (' + safe(a.currency).slice(0, 8) + ')';
+          var label = (safe(a.name) || T.connected) + ' - ' + T.idWord + safe(id).slice(0, 40); if (typeof a.currency === 'string' && a.currency) label += ' - ' + safe(a.currency).slice(0, 8);
           var b = el('button', '', 'acct'); b.type = 'button'; b.setAttribute('aria-pressed', String(id === String(selected || '').replace(/^act_/, '')));
           b.appendChild(el('span', label)); if (b.getAttribute('aria-pressed') === 'true') b.appendChild(el('span', T.selected, 'tag'));
           b.addEventListener('click', function () { pick(id, status, accounts); });

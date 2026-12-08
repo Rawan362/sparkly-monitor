@@ -47,7 +47,7 @@ const CHECK = (over) => Object.assign({ ok: true, ready: false, steps: [
   { id: 'page', label: 'Facebook Page', state: 'fix', code: 'page_not_chosen', message: 'Choose the Page you advertise for.' },
   { id: 'whatsapp', label: 'WhatsApp number', state: 'locked', code: 'wa_not_chosen', message: 'Choose the Page first.' },
   { id: 'account', label: 'Ad account', state: 'todo', code: 'acct_not_chosen', message: 'Choose your ad account.' }], banner: { code: 'not_ready', message: 'Not ready yet: one step needs a fix.' } }, over || {});
-const PAGES = { ok: true, pages: [{ id: '1001', name: 'Shop Page', canAdvertise: true }, { id: '1002', name: 'Other Page', canAdvertise: false }, { id: 'bad-id', name: 'Hidden' }] };
+const PAGES = { ok: true, pages: [{ id: '1001', name: 'Shop Page', canAdvertise: true }, { id: '1002', name: 'Other Page', canAdvertise: false }, { id: '1003', name: 'Portfolio Page', canAdvertise: null }, { id: 'bad-id', name: 'Hidden' }] };
 
 async function openApp(connect, setup, size, theme) {
   const calls = []; const sc = [];
@@ -109,7 +109,7 @@ test('Page picker: the seller\'s own Pages are listed (odd ids are dropped, a mi
   await load(page); await waitSetup(page);
   await page.evaluate(() => document.querySelector('[data-w1-as="Choose Page"]').click());
   await page.waitForSelector('#w1-as-picker [data-page]');
-  assert.equal(await page.$$eval('#w1-as-picker [data-page]', (n) => n.map((e) => e.textContent)).then((a) => a.join('|')), 'Shop Page|Other Page (no Advertise role)');
+  assert.equal(await page.$$eval('#w1-as-picker [data-page]', (n) => n.map((e) => e.textContent)).then((a) => a.join('|')), 'Shop Page|Other Page (no Advertise role)|Portfolio Page');
   await page.evaluate(() => document.querySelector('#w1-as-picker [data-page]').click());
   await page.waitForFunction(() => document.querySelector('[data-step="page"]').getAttribute('data-state') === 'green');
   const checks = acts(sc, 'check'); assert.equal(checks.length, 2); assert.equal(checks[1].page_id, '1001');
