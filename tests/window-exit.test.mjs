@@ -22,7 +22,7 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 test('this file is ASCII; every W1 window in the page carries a close cross and a Done button (so a new window without them fails here)', () => {
   assert.ok(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('').every((c) => c.charCodeAt(0) < 128));
   const ids = [...html.matchAll(/id="(w1[a-z]*-tab-content)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids.sort(), ['w1ad-tab-content', 'w1adv-tab-content', 'w1agn-tab-content', 'w1agr-tab-content', 'w1sh-tab-content']);
+  assert.deepEqual(ids.sort(), ['w1ad-tab-content', 'w1adm-tab-content', 'w1adv-tab-content', 'w1agn-tab-content', 'w1agr-tab-content', 'w1sh-tab-content']);
   for (const id of ids) {
     const s = html.indexOf('id="' + id + '"');
     const e = html.indexOf('<!--', html.indexOf('<!-- w1-', s + 10) > 0 ? html.indexOf('-->', s) : s);
