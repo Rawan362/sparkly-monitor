@@ -24363,6 +24363,133 @@ async function w1ScLoad() {
 // The list is read when the Shipping window is opened (see the w1-shipping-window block), not when Business settings load.
 </script>
 <!-- w1-shipping-connect-screen:js:end -->
+<!-- w1-shipping-signup:js:start -->
+<script>
+// Shipping connect: "Use my existing account" or "Make a new one", asked once per new connection, one question with two tappable answers. Behind a switch that is OFF.
+// Door (same Shipping Connect door, backend PR 511, flag SHIPPING_SIGNUP, not live yet): accountChoice { connectionId, choice } and signupPreview { connectionId, details }.
+// Existing: the door's nextStep goes on with the usual steps. New: the fields the door names are typed here (secret-looking ones in a secure box, never in a chat bubble),
+// then ONE preview card says exactly what would be sent and that nothing was sent yet. The Confirm button stays off until the door's confirm step exists
+// (signupConfirm, company replies and the waiting-for-activation state are NOT built in the door yet and are not called here). Details are kept in memory for this screen only.
+const W1_SU = { flag: false, confirmWired: false, id: '', phase: 'choose', busy: false, fields: [], needsAddr: false, details: {}, preview: null, noSignup: false };
+const W1_SU_TEXT = {
+  choiceTitle: 'Do you already have an account with this shipping company?', existing: 'Use my existing account', newAcc: 'Make a new one',
+  noSignup: 'This company has no sign-up here. Use your existing account.', fieldsTitle: 'Your details for the new account',
+  fieldsHelp: 'They go to the shipping company only after you confirm on the next screen.', previewBtn: 'Preview', previewTitle: 'Check before anything is sent',
+  nothingSent: 'Nothing has been sent to the company yet.', confirm: 'Confirm', confirmNot: 'Sending the sign-up is not available yet.', back: 'Back', edit: 'Edit details',
+  hidden: 'Hidden', fill: 'Please fill in: ', addrLine: 'The company will be given this address: ', viaServer: ' (our server address)', viaRelay: ' (a relay address)',
+  working: 'One moment...', required: ' (required)',
+  codes: { details_missing: 'Some details are missing.', bad_input: 'Please check the details.', signup_address_missing: 'The shipping company needs an address first. Nothing was sent.',
+    carrier_not_chosen: 'Choose the shipping company first.', signup_off: 'Sign-up is not available yet.', signup_not_offered: 'This company has no sign-up here. Use your existing account.',
+    failed: 'That did not work. Nothing was changed.', network: 'The connection failed. Nothing was changed.', not_logged_in: 'Please sign out and sign in again, then try once more.' }
+};
+const W1_SU_SECRET = /pass|secret|pin\b|key|token/i;
+function w1SuReset() { W1_SU.id = ''; W1_SU.phase = 'choose'; W1_SU.busy = false; W1_SU.fields = []; W1_SU.needsAddr = false; W1_SU.details = {}; W1_SU.preview = null; W1_SU.noSignup = false; }
+async function w1SuCall(action, extra) {
+  const r = await w1ScCall(action, Object.assign({ connectionId: W1_SU.id }, extra || {}));
+  if (r && r.off) return { ok: false, off: true };
+  if (r && r.ok === true) return r;
+  return { ok: false, code: (r && (r.code || (r.nologin ? 'not_logged_in' : ''))) || 'failed', missing: r && Array.isArray(r.missing) ? r.missing : [] };
+}
+function w1SuText(r) { return W1_SU_TEXT.codes[r && r.code] || W1_SU_TEXT.codes.failed; }
+// The door cannot answer (switch off there): the usual steps go on as if this question did not exist.
+function w1SuLeave(nextStep, missing) {
+  W1_SU.id = '';
+  if (typeof nextStep === 'string' && W1_SC.cur) { try { w1ScApplyNext(nextStep, missing); } catch (e) { /* the screen shows the usual steps */ } }
+  w1ScShow();
+}
+function w1SuShow() {
+  const body = w1ScFrame(); if (!body) return;
+  const c = W1_SC.cur;
+  body.appendChild(w1ScEl('div', (w1ScStr(c && c.label) || '-'), 'font-weight:600;'));
+  if (W1_SU.phase === 'fields') return w1SuDrawFields(body);
+  if (W1_SU.phase === 'preview') return w1SuDrawPreview(body);
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.choiceTitle, 'font-size:15px;margin:10px 0 6px;'));
+  const row = w1ScEl('div'); row.id = 'w1su-choice';
+  const ex = w1ScBtn(W1_SU_TEXT.existing, function () { w1SuChoose('existing'); }); ex.id = 'w1su-existing'; ex.disabled = W1_SU.busy; row.appendChild(ex);
+  if (!W1_SU.noSignup) { const nw = w1ScBtn(W1_SU_TEXT.newAcc, function () { w1SuChoose('new'); }); nw.id = 'w1su-new'; nw.disabled = W1_SU.busy; row.appendChild(nw); }
+  body.appendChild(row);
+  if (W1_SU.noSignup) body.appendChild(w1ScEl('div', W1_SU_TEXT.noSignup, 'font-size:13px;margin-top:8px;color:var(--w1-subtle);'));
+}
+async function w1SuChoose(choice) {
+  if (W1_SU.busy) return; W1_SU.busy = true; w1ScMsg(W1_SU_TEXT.working, false);
+  const r = await w1SuCall('accountChoice', { choice: choice });
+  W1_SU.busy = false;
+  if (r.off) { w1SuLeave(); return; }
+  if (r.ok !== true) {
+    if (r.code === 'signup_not_offered') W1_SU.noSignup = true;
+    w1SuShow(); w1ScMsg(w1SuText(r), r.code !== 'signup_not_offered'); return;
+  }
+  if (choice === 'existing') { w1SuLeave(r.nextStep, r.missing); return; }
+  const s = r.signup && typeof r.signup === 'object' ? r.signup : {};
+  W1_SU.fields = (Array.isArray(s.fields) ? s.fields : []).filter(function (f) { return f && typeof f.name === 'string' && /^[A-Za-z0-9_.-]{1,60}$/.test(f.name); })
+    .map(function (f) { return { name: f.name, label: w1ScSafeText(f.label, 80) || f.name, required: f.required === true }; });
+  W1_SU.needsAddr = r.needsServerAddress === true; W1_SU.details = {}; W1_SU.phase = 'fields'; w1SuShow();
+}
+function w1SuDrawFields(body) {
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.fieldsTitle, 'font-weight:600;font-size:14px;margin-top:10px;'));
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.fieldsHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
+  W1_SU.fields.forEach(function (f, i) {
+    const secret = W1_SU_SECRET.test(f.name + ' ' + f.label);
+    const inp = w1ScInput(body, 'w1su-f-' + i, f.label + (f.required ? W1_SU_TEXT.required : ''), { type: secret ? 'password' : 'text' });
+    inp.setAttribute('data-name', f.name); if (secret) inp.setAttribute('autocomplete', 'new-password');
+    inp.value = W1_SU.details[f.name] || '';
+    inp.addEventListener('input', function () { W1_SU.details[f.name] = inp.value; });
+  });
+  const bar = w1ScEl('div', '', 'margin-top:10px;');
+  const go = w1ScBtn(W1_SU_TEXT.previewBtn, w1SuPreview); go.id = 'w1su-preview'; go.disabled = W1_SU.busy; bar.appendChild(go);
+  const back = w1ScBtn(W1_SU_TEXT.back, function () { W1_SU.phase = 'choose'; W1_SU.details = {}; w1SuShow(); }); back.id = 'w1su-back'; bar.appendChild(back);
+  body.appendChild(bar);
+}
+async function w1SuPreview() {
+  if (W1_SU.busy) return;
+  const lack = W1_SU.fields.filter(function (f) { return f.required && !String(W1_SU.details[f.name] || '').trim(); });
+  if (lack.length) { w1ScMsg(W1_SU_TEXT.fill + lack.map(function (f) { return f.label; }).join(', '), true); return; }
+  const details = {}; W1_SU.fields.forEach(function (f) { const v = String(W1_SU.details[f.name] || '').trim(); if (v) details[f.name] = v; });
+  W1_SU.busy = true; w1ScMsg(W1_SU_TEXT.working, false);
+  const r = await w1SuCall('signupPreview', { details: details });
+  W1_SU.busy = false;
+  if (r.off) { w1ScMsg(W1_SU_TEXT.codes.signup_off, true); return; }
+  if (r.ok !== true) {
+    const names = r.missing.map(function (n) { const f = W1_SU.fields.filter(function (x) { return x.name === n; })[0]; return f ? f.label : (typeof n === 'string' ? n : ''); }).filter(Boolean);
+    w1ScMsg(r.code === 'details_missing' && names.length ? W1_SU_TEXT.fill + names.join(', ') : w1SuText(r), true); return;
+  }
+  const p = r.preview && typeof r.preview === 'object' ? r.preview : {};
+  W1_SU.preview = { fields: (Array.isArray(p.fields) ? p.fields : []).filter(function (f) { return f && typeof f.name === 'string'; }).map(function (f) { return { name: f.name, label: w1ScSafeText(f.label, 80) || f.name, value: w1ScSafeText(f.value, 300) }; }),
+    addr: p.companyNeedsAddress && typeof p.companyNeedsAddress === 'object' ? { value: w1ScSafeText(p.companyNeedsAddress.value, 300), via: p.companyNeedsAddress.via === 'relay' ? 'relay' : 'server' } : null };
+  W1_SU.phase = 'preview'; w1SuShow();
+}
+function w1SuDrawPreview(body) {
+  const card = w1ScEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--w1-edge);border-radius:10px;background:var(--panel);'); card.id = 'w1su-card';
+  card.appendChild(w1ScEl('div', W1_SU_TEXT.previewTitle, 'font-weight:600;font-size:14px;margin-bottom:6px;'));
+  W1_SU.preview.fields.forEach(function (f) {
+    const secret = W1_SU_SECRET.test(f.name + ' ' + f.label);
+    const row = w1ScEl('div', '', 'font-size:14px;margin:4px 0;');
+    row.appendChild(w1ScEl('span', f.label + ': ', 'color:var(--w1-subtle);')); row.appendChild(document.createTextNode(secret ? W1_SU_TEXT.hidden : f.value)); card.appendChild(row);
+  });
+  if (W1_SU.preview.addr) card.appendChild(w1ScEl('div', W1_SU_TEXT.addrLine + W1_SU.preview.addr.value + (W1_SU.preview.addr.via === 'relay' ? W1_SU_TEXT.viaRelay : W1_SU_TEXT.viaServer), 'font-size:14px;margin:6px 0;'));
+  card.appendChild(w1ScEl('div', W1_SU_TEXT.nothingSent, 'font-size:13px;color:var(--w1-subtle);margin-top:6px;'));
+  const ok = w1ScBtn(W1_SU_TEXT.confirm, function () { /* the door's confirm step is not built yet: nothing is sent from here */ }); ok.id = 'w1su-confirm'; ok.disabled = !W1_SU.confirmWired; card.appendChild(ok);
+  if (!W1_SU.confirmWired) card.appendChild(w1ScEl('div', W1_SU_TEXT.confirmNot, 'font-size:12.5px;color:var(--w1-subtle);margin-top:4px;'));
+  const ed = w1ScBtn(W1_SU_TEXT.edit, function () { W1_SU.phase = 'fields'; w1SuShow(); }); ed.id = 'w1su-edit'; card.appendChild(ed);
+  body.appendChild(card);
+}
+(function () {
+  const prevAfterStart = window.w1ScAfterStart;
+  window.w1ScAfterStart = function (r) {
+    const out = prevAfterStart.apply(this, arguments);
+    try { if (W1_SU.flag && W1_SC.cur && W1_SC.cur.id && !(typeof r.nextStep === 'string' && r.nextStep !== 'send_document')) { w1SuReset(); W1_SU.id = String(W1_SC.cur.id); w1ScShow(); } } catch (e) { /* the usual steps stay */ }
+    return out;
+  };
+  const prevShow = window.w1ScShow;
+  window.w1ScShow = function () {
+    if (W1_SU.flag && W1_SU.id && W1_SC.cur && String(W1_SC.cur.id) === W1_SU.id) { w1SuShow(); return; }
+    return prevShow.apply(this, arguments);
+  };
+  const prevForget = window.w1ScForget;
+  window.w1ScForget = function () { w1SuReset(); return prevForget.apply(this, arguments); };
+})();
+</script>
+<!-- w1-shipping-signup:js:end -->
 <!-- w1-ads-chat-screen:js:start -->
 <script>
 // "Ad campaigns" chat: its OWN new chat in the Ads section (it does not touch, wrap or reuse the main AI chat). One plain question at a time until the door's checklist says the draft is complete (the door
