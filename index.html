@@ -25447,7 +25447,6 @@ const W1_ADV_TEXT = {
 };
 const W1_ADV_SHOW_DOOR = ['over_ceiling', 'no_ceiling', 'no_budget', 'unknown_currency', 'bad_amount', 'unclear', 'unavailable', 'notFound', 'noAccount', 'notConnected', 'unknown', 'failed'];
 const W1_ADV = { account: '', ads: null, cur: null, sheet: null, text: null, proposal: null, ack: false, chat: [], pending: null, busy: false, pausedUntil: 0, seq: 0 };
-const W1_ADV = { ads: null, cur: null, sheet: null, text: null, proposal: null, ack: false, chat: [], pending: null, busy: false, pausedUntil: 0, seq: 0 };
 function w1AdvEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
 // The screen language for the advisor's wording: only the first two letters of the browser language, and only when valid. The advisor's wording is optional; the reasons and warnings are always shown.
 function w1AdvLang() { const m = /^([A-Za-z]{2})(?:-|_|$)/.exec(String((typeof navigator !== 'undefined' && navigator && navigator.language) || '')); return m ? m[1].toLowerCase() : ''; }
@@ -25456,7 +25455,6 @@ function w1AdvNum(v) { return typeof v === 'number' && isFinite(v) ? String(Math
 function w1AdvMoney(v, cur) { const n = w1AdvNum(v); return n ? n + (cur ? ' ' + cur : '') : ''; }
 function w1AdvBtn(text, fn, cls, id) { const b = w1AdvEl('button', text, 'w1adv-btn' + (cls ? ' ' + cls : '')); b.type = 'button'; b.addEventListener('click', fn); if (id) b.id = id; return b; }
 function w1AdvNotice(text, kind) { const n = document.getElementById('w1adv-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' && !window.w1IsProtectedText(text) ? 'w1adv-error' : 'w1adv-info') : ''; }
-function w1AdvNotice(text, kind) { const n = document.getElementById('w1adv-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' ? 'w1adv-error' : 'w1adv-info') : ''; }
 async function w1AdvCall(action, extra) {
   if (Date.now() < W1_ADV.pausedUntil) return { ok: false, code: 'tooMany' };
   let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
@@ -25465,7 +25463,6 @@ async function w1AdvCall(action, extra) {
     // An ad account picked in the advisor is sent as account_id on every read; without it the door uses the active account. The door never echoes it, so a late answer is dropped by the seq check below.
     const acct = W1_ADV.account ? { account_id: W1_ADV.account } : {};
     const r = await fetch(W1_ADV_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, acct, extra || {})) });
-    const r = await fetch(W1_ADV_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
     if (r.status === 429) { W1_ADV.pausedUntil = Date.now() + 30000; return { ok: false, code: 'tooMany' }; }
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, code: 'off' };
     const j = await r.json();
@@ -25527,9 +25524,6 @@ function w1AdvDraw() {
   const body = document.getElementById('w1adv-body'); if (!body) return;
   while (body.firstChild) body.removeChild(body.firstChild);
   w1AdvAccountBar(body);
-function w1AdvDraw() {
-  const body = document.getElementById('w1adv-body'); if (!body) return;
-  while (body.firstChild) body.removeChild(body.firstChild);
   if (W1_ADV.pending) { w1AdvDrawConfirm(body); return; }
   if (!W1_ADV.cur) { w1AdvDrawList(body); return; }
   w1AdvDrawAd(body);
@@ -25589,7 +25583,6 @@ function w1AdvDrawAd(body) {
     pc.appendChild(w1AdvBtn('Make this account active', w1AdvMakeActive, '', 'w1adv-make-active'));
   }
   else if (W1_ADV.proposal) { pc.appendChild(w1AdvEl('div', w1AdvDescribe(W1_ADV.proposal, sh), 'w1adv-line')); pc.appendChild(w1AdvBtn(W1_ADV_TEXT.review, w1AdvPrepare, 'w1adv-primary', 'w1adv-review')); }
-  if (W1_ADV.proposal) { pc.appendChild(w1AdvEl('div', w1AdvDescribe(W1_ADV.proposal, sh), 'w1adv-line')); pc.appendChild(w1AdvBtn(W1_ADV_TEXT.review, w1AdvPrepare, 'w1adv-primary', 'w1adv-review')); }
   else pc.appendChild(w1AdvEl('div', W1_ADV_TEXT.nothing, 'w1adv-sub'));
   body.appendChild(pc);
   // chat
@@ -25667,13 +25660,6 @@ async function w1AdvReply() {
   try {
     const r = await w1AdvCall('reply', { adId: id, text: text });
     if (W1_ADV.cur !== id || W1_ADV.account !== acct) return;
-async function w1AdvReply() {
-  if (W1_ADV.busy || !W1_ADV.cur) return;
-  const inp = document.getElementById('w1adv-reply'); const text = inp ? String(inp.value || '').trim().slice(0, 500) : ''; if (!text) return;
-  W1_ADV.busy = true; const id = W1_ADV.cur; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
-  try {
-    const r = await w1AdvCall('reply', { adId: id, text: text });
-    if (W1_ADV.cur !== id) return;
     W1_ADV.chat.push({ who: 'you', text: text });
     if (r.ok !== true) { W1_ADV.chat.push({ who: 'advisor', text: w1AdvError(r) }); if (r.sheet && typeof r.sheet === 'object') W1_ADV.sheet = r.sheet; w1AdvNotice('', ''); w1AdvDraw(); return; }
     if (w1AdvStr(r.message)) W1_ADV.chat.push({ who: 'advisor', text: r.message.slice(0, 1000) });
@@ -25746,7 +25732,6 @@ window.openAdsAdvisor = function () {
   panel.style.display = 'flex'; panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
   W1_ADV.pausedUntil = 0; W1_ADV.account = '';
   Promise.resolve(window.w1AccountsGet ? window.w1AccountsGet() : null).catch(function () { return null; }).then(function () { w1AdvLoadList(); });
-  W1_ADV.pausedUntil = 0; w1AdvLoadList();
 };
 window.closeAdsAdvisor = function () {
   W1_ADV.pending = null; W1_ADV.seq++;
