@@ -4245,6 +4245,27 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-admin-view:css:start */
+  #w1adm-nav { display: none; position: fixed; left: 0; right: 0; bottom: 0; height: 56px; z-index: 300; background: var(--panel); border-top: 1px solid var(--border); }
+  body.w1-adm #w1adm-nav { display: flex; }
+  #w1adm-nav button { flex: 1; min-height: 44px; border: none; background: none; color: var(--text-muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+  #w1adm-nav button[aria-current="true"] { color: var(--accent); font-weight: 700; box-shadow: inset 0 3px 0 var(--accent); }
+  #w1adm-nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+  body.w1-adm #admin-chat-overlay { bottom: 56px; }
+  body.w1-adm #app { height: calc(100vh - 56px); }
+  body.w1-adm #sidebar-header, body.w1-adm #sidebar-bottom-nav, body.w1-adm #chats-tab-content { display: none !important; }
+  #w1adm-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  #w1adm-header-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #w1adm-header-row button, .w1adm-x { border: none; background: none; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; }
+  #w1adm-title { font-weight: 700; font-size: 17px; font-family: var(--font-display); flex: 1; text-align: center; }
+  #w1adm-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; }
+  #w1adm-wrap { max-width: 640px; margin: 0 auto; width: 100%; }
+  #w1adm-wrap * { max-width: 100%; overflow-wrap: anywhere; }
+  #w1adm-notice { margin: 0 0 12px; font-size: 14px; line-height: 1.45; color: var(--text); }
+  #w1adm-notice:empty { display: none; }
+  .w1adm-row { display: block; width: 100%; text-align: left; min-height: 44px; margin: 0 0 10px; padding: 12px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--w1-edge); border-radius: 10px; font-size: 15px; cursor: pointer; }
+  .w1adm-row small { display: block; margin-top: 2px; font-size: 13px; color: var(--w1-subtle); }
+  /* w1-admin-view:css:end */
   /* w1-window-exit:css:start */
   .w1x-footer { flex-shrink: 0; display: flex; justify-content: center; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg); }
   .w1x-done { min-height: 44px; min-width: 160px; padding: 10px 28px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; }
@@ -4854,6 +4875,22 @@
       <div class="w1x-footer"><button type="button" class="w1x-done" data-w1-done onclick="closeAdsWindow()">Done</button></div>
     </div>
     <!-- w1-ads-window:html:end -->
+    <!-- w1-admin-view:html:start -->
+    <div id="w1adm-tab-content" style="display:none;">
+      <div id="w1adm-header-row">
+        <span style="width:44px;"></span>
+        <span id="w1adm-title">Admin settings</span>
+        <button type="button" data-w1-close onclick="w1AdmGo('chat')" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div id="w1adm-content">
+        <div id="w1adm-wrap">
+          <div id="w1adm-notice" role="status"></div>
+          <div id="w1adm-rows"></div>
+        </div>
+      </div>
+      <div class="w1x-footer"><button type="button" class="w1x-done" data-w1-done onclick="w1AdmGo('chat')">Done</button></div>
+    </div>
+    <!-- w1-admin-view:html:end -->
     <!-- w1-ads-advisor:html:start -->
     <div id="w1adv-tab-content" style="display:none;">
       <div id="w1adv-header-row">
@@ -26869,5 +26906,122 @@ window.closeAdsWindow = function () {
 })();
 </script>
 <!-- w1-ads-window:js:end -->
+<!-- w1-admin-view:js:start -->
+<script>
+// The admin login: the admin chat plus a bottom menu (Admin chat, Test Mode, Settings). Test Mode and the Engine screen are the seller screens, reused as they are; this block only
+// wraps the admin start and the close of those two screens. The key typed in the Engine screen is kept for THIS login's own seller row (the row the Seller Own Row door answers for it).
+const W1_ADM = { on: false, chatId: '', looked: false, tab: 'chat', busy: false };
+const W1_ADM_TEXT = {
+  chat: 'Admin chat', test: 'Test Mode', settings: 'Settings', navLabel: 'Admin menu', title: 'Admin settings',
+  engine: 'Engine', engineHelp: 'Connect your Anthropic key. You type it into the app field, never in a chat. It is kept for this login\'s own seller row so the admin chat can run.',
+  seller: 'Open my seller view', sellerHelp: 'The same login as a normal seller. To come back to the admin view, log out and log in again.',
+  logout: 'Log out', noRow: 'This login has no seller row yet, so there is nowhere to keep a key and Test Mode has nothing to test. Press "Open my seller view" once to create it, then log in again.',
+  lookupFailed: 'The seller row of this login could not be checked. Try again in a moment.', closeWord: 'Close', doneWord: 'Done', switching: 'Opening your seller view...'
+};
+function w1AdmEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1AdmById(id) { return document.getElementById(id); }
+function w1AdmNotice(t) { const n = w1AdmById('w1adm-notice'); if (n) n.textContent = t || ''; }
+// Which seller row belongs to this login. Read only (the door's "me" never creates a row). The id is never shown.
+async function w1AdmLookup() {
+  if (W1_ADM.looked) return;
+  let tok = null; try { tok = await loadValidAuthToken(); } catch (e) { tok = null; }
+  if (!tok) return;
+  const me = await w1OwnRowCall('me', tok);
+  if (me && me.ok === true) { W1_ADM.looked = true; if (me.hasSeller === true && me.chatId) { W1_ADM.chatId = String(me.chatId); SELLER_CHAT_ID = W1_ADM.chatId; } }
+  else W1_ADM.lookupFailed = true;
+}
+function w1AdmBuildNav() {
+  if (w1AdmById('w1adm-nav')) return;
+  const nav = document.createElement('div'); nav.id = 'w1adm-nav'; nav.setAttribute('role', 'navigation'); nav.setAttribute('aria-label', W1_ADM_TEXT.navLabel);
+  [['chat', W1_ADM_TEXT.chat], ['test', W1_ADM_TEXT.test], ['settings', W1_ADM_TEXT.settings]].forEach(function (t) {
+    const b = w1AdmEl('button', t[1]); b.type = 'button'; b.setAttribute('data-w1adm-tab', t[0]); b.onclick = function () { w1AdmGo(t[0]); }; nav.appendChild(b);
+  });
+  document.body.appendChild(nav);
+}
+// An X and a Done on the two reused seller screens, only in the admin view.
+function w1AdmDecorate() {
+  [['test-mode-tab-content', 'closeTestModePanel'], ['engine-tab-content', 'closeEnginePanel']].forEach(function (p) {
+    const panel = w1AdmById(p[0]); if (!panel || panel.getAttribute('data-w1adm')) return;
+    panel.setAttribute('data-w1adm', '1');
+    const head = panel.firstElementChild;
+    if (head) {
+      const spacer = head.lastElementChild;
+      const x = w1AdmEl('button', '', 'w1adm-x'); x.type = 'button'; x.setAttribute('data-w1-close', ''); x.setAttribute('aria-label', W1_ADM_TEXT.closeWord); x.title = W1_ADM_TEXT.closeWord;
+      x.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+      x.onclick = function () { window[p[1]](); };
+      if (spacer && spacer.tagName === 'SPAN') head.replaceChild(x, spacer); else head.appendChild(x);
+    }
+    const foot = w1AdmEl('div', '', 'w1x-footer'); const d = w1AdmEl('button', W1_ADM_TEXT.doneWord, 'w1x-done'); d.type = 'button'; d.setAttribute('data-w1-done', ''); d.onclick = function () { window[p[1]](); };
+    foot.appendChild(d); panel.appendChild(foot);
+  });
+}
+function w1AdmDrawRows() {
+  const box = w1AdmById('w1adm-rows'); if (!box) return; while (box.firstChild) box.removeChild(box.firstChild);
+  const add = function (id, title, help, fn) { const b = w1AdmEl('button', title, 'w1adm-row'); b.type = 'button'; b.id = id; if (help) b.appendChild(w1AdmEl('small', help)); b.onclick = fn; box.appendChild(b); };
+  add('w1adm-engine', W1_ADM_TEXT.engine, W1_ADM_TEXT.engineHelp, function () { w1AdmGo('engine'); });
+  add('w1adm-seller', W1_ADM_TEXT.seller, W1_ADM_TEXT.sellerHelp, function () { w1AdmOpenSeller(); });
+  add('w1adm-logout', W1_ADM_TEXT.logout, '', function () { adminLogout(); });
+}
+async function w1AdmGo(tab) {
+  if (!W1_ADM.on) return;
+  await w1AdmLookup();
+  const ov = w1AdmById('admin-chat-overlay'), app = w1AdmById('app');
+  if ((tab === 'test' || tab === 'engine') && !W1_ADM.chatId) { tab = 'settings'; w1AdmShowSettings(W1_ADM.lookupFailed ? W1_ADM_TEXT.lookupFailed : W1_ADM_TEXT.noRow); return; }
+  ['test-mode-tab-content', 'engine-tab-content', 'w1adm-tab-content', 'settings-tab-content'].forEach(function (id) { const e = w1AdmById(id); if (e) e.style.display = 'none'; });
+  W1_ADM.tab = tab;
+  w1AdmMarkNav(tab === 'engine' ? 'settings' : tab);
+  if (tab === 'chat') {
+    try { tmHistory = []; const m = w1AdmById('tm-messages'); if (m) m.textContent = ''; } catch (e) { /* no test chat yet */ }
+    app.style.display = 'none'; app.classList.remove('wide-panel-mode'); ov.style.display = 'flex'; return;
+  }
+  ov.style.display = 'none'; app.style.display = 'flex'; app.classList.add('wide-panel-mode');
+  if (tab === 'settings') { w1AdmShowSettings(''); return; }
+  if (tab === 'test') { openTestModeCommon('adm', ''); return; }
+  if (tab === 'engine') { await openEnginePanel(); }
+}
+function w1AdmShowSettings(note) {
+  const ov = w1AdmById('admin-chat-overlay'), app = w1AdmById('app');
+  ['test-mode-tab-content', 'engine-tab-content'].forEach(function (id) { const e = w1AdmById(id); if (e) e.style.display = 'none'; });
+  ov.style.display = 'none'; app.style.display = 'flex'; app.classList.add('wide-panel-mode');
+  W1_ADM.tab = 'settings'; w1AdmMarkNav('settings');
+  w1AdmDrawRows(); w1AdmNotice(note);
+  const p = w1AdmById('w1adm-tab-content'); if (p) p.style.display = 'flex';
+}
+function w1AdmMarkNav(tab) {
+  const nav = w1AdmById('w1adm-nav'); if (!nav) return;
+  nav.querySelectorAll('button').forEach(function (b) { if (b.getAttribute('data-w1adm-tab') === tab) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+}
+// The same login as a normal seller (the usual sign-in steps: the seller row is found, or made after asking for the business name).
+async function w1AdmOpenSeller() {
+  if (W1_ADM.busy) return; W1_ADM.busy = true; w1AdmNotice(W1_ADM_TEXT.switching);
+  try {
+    const tok = await loadValidAuthToken(); if (!tok) { w1AdmNotice(W1_ADM_TEXT.lookupFailed); return; }
+    let email = ''; try { const c = JSON.parse(atob(String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); email = c && c.email ? String(c.email) : ''; } catch (e) { email = ''; }
+    const authData = { access_token: tok, refresh_token: localStorage.getItem('sparkly_refresh_token') || '', user: { id: authTokenUserId(tok) } };
+    try { localStorage.removeItem('sparkly_is_admin'); } catch (e) { /* kept */ }
+    W1_ADM.on = false; document.body.classList.remove('w1-adm');
+    const nav = w1AdmById('w1adm-nav'); if (nav) nav.remove();
+    const ov = w1AdmById('admin-chat-overlay'); if (ov) ov.style.display = 'none';
+    ['w1adm-tab-content', 'test-mode-tab-content', 'engine-tab-content'].forEach(function (id) { const e = w1AdmById(id); if (e) e.style.display = 'none'; });
+    const app = w1AdmById('app'); if (app) { app.classList.remove('wide-panel-mode'); }
+    const chatId = W1_ADM.chatId || await w1ResolveSeller(authData, email);
+    if (!chatId) return;
+    w1FinishLogin(authData, String(chatId));
+  } finally { W1_ADM.busy = false; }
+}
+// The admin start: look up this login's own seller row first (so the admin chat finds the key), then the usual admin chat, then the menu.
+(function () {
+  const prevStart = window.startAdminApp;
+  window.startAdminApp = function () {
+    W1_ADM.on = true; document.body.classList.add('w1-adm'); w1AdmBuildNav(); w1AdmDecorate();
+    w1AdmLookup().catch(function () { /* the admin chat says what is missing */ }).then(function () { prevStart(); w1AdmMarkNav('chat'); });
+  };
+  const prevEngineClose = window.closeEnginePanel;
+  window.closeEnginePanel = function () { if (W1_ADM.on) { w1AdmShowSettings(''); return; } return prevEngineClose.apply(this, arguments); };
+  const prevTestClose = window.closeTestModePanel;
+  window.closeTestModePanel = function () { if (W1_ADM.on) { w1AdmGo('chat'); return; } return prevTestClose.apply(this, arguments); };
+})();
+</script>
+<!-- w1-admin-view:js:end -->
 </body>
 </html>
