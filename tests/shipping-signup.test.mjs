@@ -23,10 +23,9 @@ test('the new block and this file are ASCII, the switch is OFF, text goes in wit
   assert.ok(a > 0 && b > a);
   const block = html.slice(a, b);
   assert.equal(/[^\x00-\x7f]/.test(block), false);
-  assert.ok(/const W1_SU = \{ flag: false, confirmWired: false,/.test(block), 'switch OFF');
+  assert.ok(/const W1_SU = \{ flag: false,/.test(block), 'switch OFF');
   assert.equal(/innerHTML|localStorage|sessionStorage|console\./.test(block), false);
-  assert.equal(/signupConfirm|activation/i.test(block.replace(/\/\/.*$/gm, '').replace(/waiting-for-activation/g, '')), false, 'no call for confirm or activation');
-  assert.ok(Number((fs.readFileSync(path.join(root, 'sw.js'), 'utf8').match(/sparkly-shell-v(\d+)'/) || [])[1]) >= 339);
+  assert.ok(Number((fs.readFileSync(path.join(root, 'sw.js'), 'utf8').match(/sparkly-shell-v(\d+)'/) || [])[1]) >= 341);
 });
 
 function makeServer() {
@@ -55,7 +54,9 @@ const base_answers = (over) => (b) => {
     start: { ok: true, connection: { id: 'cc', label: b.label, route: b.route, state: 'draft' } },
     useCarrier: { ok: true, shared: true, carrier: { id: 'c-fast', name: 'Fast Ship', status: 'pending' }, version: 1, state: 'needs_info', hostReview: HR, missing: ['apiKey'] },
     accountChoice: b.choice === 'existing' ? { ok: true, choice: 'existing', nextStep: 'confirm_hosts' } : SIGNUP,
-    signupPreview: { ok: true, preview: { kind: 'form', fields: (Object.keys(b.details || {})).map((k) => ({ name: k, label: k, value: b.details[k] })), companyNeedsAddress: { value: 'Relay street 1', via: 'relay' }, nothingSentYet: true } }
+    signupPreview: { ok: true, preview: { kind: 'form', fields: (Object.keys(b.details || {})).map((k) => ({ name: k, label: k, value: /pass/i.test(k) ? '********' : b.details[k] })), line: 'To activate your account, Fast Ship\'s admin receives your username, password and our server address.', companyNeedsAddress: { value: 'Relay street 1', via: 'relay' }, nothingSentYet: true } },
+    signupConfirm: { ok: true, sent: true, alreadySent: false, deliveryStatus: 'accepted' },
+    signupDelivery: { ok: true, deliveryStatus: 'delivered' }
   }[b.action]) || { ok: false, error: 'bad_action', message: 'x' } };
 };
 async function openApp(answer, calls, flag) {
@@ -128,13 +129,12 @@ test('"Make a new one": the door\'s fields, secret-looking ones in a secure box,
   await tap(page, '#w1su-preview'); await waitSel(page, '#w1su-card');
   assert.deepEqual(acts(calls, 'signupPreview'), [{ token: 'login-jwt', action: 'signupPreview', connectionId: 'cc', details: { company: 'My Shop', phone: '0770000000', password: 'pw-123456' } }]);
   const t = await page.$eval('#w1su-card', (e) => e.textContent);
-  assert.match(t, /Check before anything is sent/); assert.match(t, /My Shop/); assert.match(t, /Nothing has been sent to the company yet\./);
-  assert.match(t, /Relay street 1 \(a relay address\)/); assert.doesNotMatch(t, /pw-123456/, 'a secret value is never shown back');
+  assert.equal(await page.$eval('#w1su-line', (e) => e.textContent), 'To activate your account, Fast Ship\'s admin receives your username, password and our server address.', 'ONE plain line');
+  assert.match(t, /My Shop/); assert.doesNotMatch(t, /pw-123456/, 'a secret value is never shown back'); assert.doesNotMatch(t, /\$|cost|price/i, 'no cost is shown (the door sends none)');
+  assert.equal(await page.$eval('#w1su-card', (e) => !!e.closest('[role="alert"]') || e.getAttribute('role') === 'alert'), false, 'not a warning banner');
   assert.equal(await page.$$eval('#w1su-card button', (b) => b.filter((x) => x.textContent === 'Confirm').length), 1, 'ONE Confirm');
-  assert.equal(await page.$eval('#w1su-confirm', (b) => b.disabled), true);
-  await page.evaluate(() => document.getElementById('w1su-confirm').click());
-  await page.waitForTimeout(200);
-  assert.deepEqual([...new Set(calls.map((c) => c.action))].filter((a) => !['list', 'carriers', 'start', 'useCarrier', 'accountChoice', 'signupPreview'].includes(a)), [], 'no other action was sent');
+  assert.equal(await page.$eval('#w1su-confirm', (b) => b.disabled), false);
+  assert.equal(acts(calls, 'signupConfirm').length, 0, 'nothing is sent before the tap');
   await tap(page, '#w1su-edit'); await waitSel(page, '#w1su-f-0');
   assert.equal(await page.$eval('#w1su-f-0', (i) => i.value), 'My Shop', 'Edit keeps what was typed');
   await page.close();
@@ -181,3 +181,83 @@ for (const theme of ['light', 'dark']) for (const w of [360, 1280]) {
     await page.close();
   });
 }
+
+// ---- Admin view only: the "Shipping settings" window ----
+const ADM = (over) => base_answers(Object.assign({
+  adminContactList: { json: { ok: true, contacts: [{ kind: 'carrier_admin', carrierKey: 'api.carrier.test', number: '964***1234', at: '2030-01-02T00:00:00Z' }] } },
+  adminContactPropose: (b) => ({ json: { ok: true, needsConfirm: true, confirmToken: 'ct-1', change: { kind: b.kind, carrierKey: b.carrierKey || '', current: '964***1234', next: '964***9999' } } }),
+  adminContactConfirm: { json: { ok: true, saved: true } }
+}, over || {}));
+const wrapAnswers = (f) => (b) => { const a = f(b); return a && a.json ? a : { json: a.json || a }; };
+async function openAdmin(over, calls, flag, adm) {
+  const page = await openApp(typeof over === 'function' ? over : wrapAnswers((b) => { const o = (over || {})[b.action]; return o ? (typeof o === 'function' ? o(b) : o) : base_answers()(b); }), calls, flag);
+  await page.evaluate((a) => { W1_ADM.on = !!a; document.getElementById('w1adm-tab-content'); }, !!adm);
+  return page;
+}
+
+test('Shipping settings: not offered to a seller or with the switch OFF; w1SaOpen refuses and sends nothing', { skip }, async () => {
+  for (const [flag, adm] of [[false, true], [true, false], [false, false]]) {
+    const calls = []; const page = await openAdmin(ADM(), calls, flag, adm);
+    assert.equal(await page.evaluate(() => window.w1SaOpen()), false);
+    assert.equal(await page.$('#w1sa'), null);
+    assert.equal(calls.filter((c) => /^adminContact/.test(c.action)).length, 0);
+    await page.close();
+  }
+});
+
+test('Shipping settings: list, change, "Are you sure?", confirm sends the token; close X and Done both close; no raw number echoed besides the masked one', { skip }, async () => {
+  const calls = []; const page = await openAdmin({
+    adminContactList: { json: { ok: true, contacts: [{ kind: 'carrier_admin', carrierKey: 'api.carrier.test', number: '964***1234', at: '2030-01-02T00:00:00Z' }] } },
+    adminContactPropose: (b) => ({ json: { ok: true, needsConfirm: true, confirmToken: 'ct-1', change: { kind: b.kind, carrierKey: b.carrierKey || '', current: '964***1234', next: '964***9999' } } }),
+    adminContactConfirm: { json: { ok: true, saved: true } }
+  }, calls, true, true);
+  assert.equal(await page.evaluate(() => window.w1SaOpen()), true);
+  await waitSel(page, '#w1sa-change-0');
+  assert.match(await page.$eval('#w1sa-wrap', (e) => e.textContent), /api\.carrier\.test admin WhatsApp number[\s\S]*964\*\*\*1234/);
+  await tap(page, '#w1sa-change-0'); await waitSel(page, '#w1sa-value');
+  await page.evaluate(() => { const e = document.getElementById('w1sa-value'); e.value = '9647700009999'; });
+  await tap(page, '#w1sa-review'); await waitSel(page, '#w1sa-yes');
+  assert.equal(acts(calls, 'adminContactConfirm').length, 0, 'nothing saved before the answer');
+  assert.match(await page.$eval('#w1sa-wrap', (e) => e.textContent), /Are you sure\?[\s\S]*964\*\*\*9999/);
+  assert.deepEqual(acts(calls, 'adminContactPropose').map((c) => [c.kind, c.carrierKey, c.value]), [['carrier_admin', 'api.carrier.test', '9647700009999']]);
+  await page.evaluate(() => { const b = document.getElementById('w1sa-yes'); b.click(); b.click(); });
+  await page.waitForFunction(() => /Saved\./.test(document.getElementById('w1sa-msg').textContent));
+  assert.deepEqual(acts(calls, 'adminContactConfirm').map((c) => c.confirmToken), ['ct-1'], 'one confirm only');
+  assert.doesNotMatch(await page.evaluate(() => document.getElementById('w1sa').textContent), /9647700009999/);
+  await tap(page, '#w1sa-x'); assert.equal(await page.$('#w1sa'), null);
+  await page.evaluate(() => window.w1SaOpen()); await waitSel(page, '#w1sa-done'); await tap(page, '#w1sa-done'); assert.equal(await page.$('#w1sa'), null);
+  await page.close();
+});
+
+test('Shipping settings: refusals and a door that is off show plain words and change nothing; bad input is stopped before sending', { skip }, async () => {
+  const calls = []; const page = await openAdmin({
+    adminContactList: { json: { ok: true, contacts: [] } },
+    adminContactPropose: { json: { ok: false, code: 'admin_contacts_bad', message: 'x' } }
+  }, calls, true, true);
+  await page.evaluate(() => window.w1SaOpen()); await waitSel(page, '#w1sa-platform');
+  await tap(page, '#w1sa-platform'); await waitSel(page, '#w1sa-value');
+  await page.evaluate(() => { document.getElementById('w1sa-value').value = 'abc'; }); await tap(page, '#w1sa-review');
+  assert.match(await page.$eval('#w1sa-msg', (e) => e.textContent), /Digits only/); assert.equal(acts(calls, 'adminContactPropose').length, 0);
+  await page.evaluate(() => { document.getElementById('w1sa-value').value = '123456789012'; }); await tap(page, '#w1sa-review');
+  await page.waitForFunction(() => /not valid/.test(document.getElementById('w1sa-msg').textContent));
+  assert.equal(acts(calls, 'adminContactConfirm').length, 0);
+  await page.close();
+  const c2 = []; const p2 = await openAdmin({ adminContactList: { status: 503, json: { ok: false } } }, c2, true, true);
+  await p2.evaluate(() => window.w1SaOpen()); await p2.waitForFunction(() => /Not available yet\. Nothing was changed\./.test(document.getElementById('w1sa-msg').textContent));
+  await p2.close();
+});
+
+test('Shipping settings: fits at 360 and 1280, light and dark, no sideways scroll, 44 px controls', { skip }, async () => {
+  for (const w of [360, 1280]) for (const theme of ['light', 'dark']) {
+    const calls = []; const page = await openAdmin(ADM(), calls, true, true);
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t); return window.w1SaOpen(); }, theme); await waitSel(page, '#w1sa-change-0');
+    const r = await page.evaluate(() => ({ sx: document.documentElement.scrollWidth > innerWidth, small: [...document.querySelectorAll('#w1sa button')].filter((b) => b.getBoundingClientRect().height < 43.5 || b.getBoundingClientRect().width < 43.5).map((b) => b.id || b.textContent) }));
+    assert.equal(r.sx, false); assert.deepEqual(r.small, []);
+    await page.close();
+  }
+});
+
+test('Shipping settings: the row shows in the admin Settings only with the switch on', { skip }, async () => {
+  assert.ok(/id = 'w1adm-shipping'/.test(html) && /W1_SU\.flag/.test(html.slice(html.indexOf('w1AdmDrawRows = function') - 200, html.indexOf('w1AdmDrawRows = function') + 600)));
+});
