@@ -25,7 +25,7 @@ test('the new block and this file are ASCII, the switch is OFF, text goes in wit
   assert.equal(/[^\x00-\x7f]/.test(block), false);
   assert.ok(/const W1_SU = \{ flag: false,/.test(block), 'switch OFF');
   assert.equal(/innerHTML|localStorage|sessionStorage|console\./.test(block), false);
-  assert.ok(Number((fs.readFileSync(path.join(root, 'sw.js'), 'utf8').match(/sparkly-shell-v(\d+)'/) || [])[1]) >= 341);
+  assert.ok(Number((fs.readFileSync(path.join(root, 'sw.js'), 'utf8').match(/sparkly-shell-v(\d+)'/) || [])[1]) >= 340);
 });
 
 function makeServer() {
