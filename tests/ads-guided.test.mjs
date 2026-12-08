@@ -190,6 +190,7 @@ test('the ads chat simple look: with the switch on every answer is a full width 
   const d = doors({}); const page = await openApp(d, { flag: true, size: { width: 360, height: 800 } });
   await page.evaluate(() => { W1_CC.shown = true; W1_CC.mode = 'new'; W1_CC.q = { text: 'Which goal?', key: 'goal', kind: 'choice', optionKind: '', choices: [{ label: 'Messages', value: 'm' }, { label: 'Website', value: 'w' }, { label: 'Calls', value: 'c' }] }; w1CcOpenPanel(); });
   await page.waitForSelector('#w1-cc-area button');
+  await page.waitForFunction(() => document.body.classList.contains('w1-ag'));
   const g = await page.$$eval('#w1-cc-area button', (bs) => bs.map((b) => { const r = b.getBoundingClientRect(); const a = b.parentElement.getBoundingClientRect(); return [r.height, r.width / a.width]; }));
   assert.ok(g.length >= 3); for (const x of g) { assert.ok(x[0] >= 43.5, 'height ' + x[0]); assert.ok(x[1] >= 0.95, 'width share ' + x[1]); }
   await page.evaluate(() => { W1_CC.q = null; W1_CC.plan = { kind: 'launch_campaign', summary: {}, expires: null }; w1CcDraw(); });
