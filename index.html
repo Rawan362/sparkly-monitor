@@ -4245,6 +4245,12 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-window-exit:css:start */
+  .w1x-footer { flex-shrink: 0; display: flex; justify-content: center; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg); }
+  .w1x-done { min-height: 44px; min-width: 160px; padding: 10px 28px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; }
+  .w1x-done:focus-visible, [data-w1-close]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 520px) { .w1x-done { width: 100%; } }
+  /* w1-window-exit:css:end */
   /* w1-ads-window:css:start */
   #w1ad-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; color-scheme: light; }
   html[data-theme="dark"] #w1ad-tab-content { color-scheme: dark; }
@@ -4273,6 +4279,39 @@
     #w1ad-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-ads-window:css:end */
+
+  /* w1-ads-advisor:css:start */
+  #w1adv-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; color-scheme: light; }
+  html[data-theme="dark"] #w1adv-tab-content { color-scheme: dark; }
+  #w1adv-header-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #w1adv-header-row button { border: none; background: none; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 4px; }
+  #w1adv-title { font-weight: 700; font-size: 17px; font-family: var(--font-display); flex: 1; text-align: center; }
+  #w1adv-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; }
+  #w1adv-wrap { max-width: 720px; margin: 0 auto; width: 100%; }
+  #w1adv-wrap * { max-width: 100%; overflow-wrap: anywhere; box-sizing: border-box; }
+  #w1adv-notice { font-size: 14px; line-height: 1.45; margin-bottom: 10px; }
+  #w1adv-notice:empty { display: none; }
+  #w1adv-notice.w1adv-error { color: var(--w1-danger-text); }
+  #w1adv-notice.w1adv-info { color: var(--w1-subtle); }
+  .w1adv-card { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); padding: 14px 16px; margin-top: 12px; }
+  .w1adv-h { font-weight: 700; font-size: 15.5px; margin-bottom: 6px; }
+  .w1adv-sub { font-size: 13.5px; color: var(--w1-subtle); line-height: 1.45; }
+  .w1adv-line { font-size: 14.5px; line-height: 1.5; }
+  .w1adv-warn { font-size: 14px; color: var(--w1-danger-text); line-height: 1.45; margin-top: 4px; }
+  .w1adv-ad { display: block; width: 100%; text-align: left; min-height: 56px; border: 1px solid var(--w1-edge); border-radius: 12px; background: var(--panel); color: var(--text); padding: 12px 14px; margin-top: 10px; cursor: pointer; font-size: 15px; }
+  .w1adv-btn { min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--w1-edge); background: transparent; color: var(--text); font-size: 15px; cursor: pointer; margin: 10px 8px 0 0; }
+  .w1adv-btn.w1adv-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .w1adv-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  #w1adv-wrap input[type="text"], #w1adv-wrap textarea { width: 100%; min-height: 44px; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); }
+  #w1adv-wrap ::placeholder { color: var(--w1-subtle); opacity: 1; }
+  .w1adv-btn:focus-visible, .w1adv-ad:focus-visible, #w1adv-wrap input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .w1adv-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 4px 0; border-top: 1px solid var(--border); }
+  .w1adv-row:first-of-type { border-top: none; }
+  .w1adv-bubble { font-size: 14.5px; line-height: 1.45; padding: 8px 10px; border-radius: 10px; margin-top: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); }
+  .w1adv-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; margin-top: 10px; min-height: 44px; }
+  .w1adv-check input { width: 22px; height: 22px; flex-shrink: 0; margin-top: 2px; }
+  @media (max-width: 520px) { #w1adv-content { padding: 12px; } .w1adv-btn { width: 100%; margin-right: 0; } }
+  /* w1-ads-advisor:css:end */
   /* w1-secret-eye:css:start */
   .w1eye-wrap { position: relative; display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
   .w1eye-wrap > input { width: 100%; box-sizing: border-box; padding-inline-end: 52px !important; }
@@ -4780,7 +4819,7 @@
     <!-- w1-shipping-window:html:start -->
     <div id="w1sh-tab-content" style="display:none;">
       <div id="w1sh-header-row">
-        <button type="button" onclick="closeShippingWindow()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <button type="button" data-w1-close onclick="closeShippingWindow()" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
         <span id="w1sh-title">Shipping</span>
         <span style="width:44px;"></span>
       </div>
@@ -4791,12 +4830,13 @@
           <div id="w1sh-mount"></div>
         </div>
       </div>
+      <div class="w1x-footer"><button type="button" class="w1x-done" data-w1-done onclick="closeShippingWindow()">Done</button></div>
     </div>
     <!-- w1-shipping-window:html:end -->
     <!-- w1-ads-window:html:start -->
     <div id="w1ad-tab-content" style="display:none;">
       <div id="w1ad-header-row">
-        <button type="button" onclick="closeAdsWindow()" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+        <button type="button" data-w1-close onclick="closeAdsWindow()" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
         <span id="w1ad-title">Ads manager</span>
         <span style="width:44px;"></span>
       </div>
@@ -4811,8 +4851,20 @@
           </div>
         </div>
       </div>
+      <div class="w1x-footer"><button type="button" class="w1x-done" data-w1-done onclick="closeAdsWindow()">Done</button></div>
     </div>
     <!-- w1-ads-window:html:end -->
+    <!-- w1-ads-advisor:html:start -->
+    <div id="w1adv-tab-content" style="display:none;">
+      <div id="w1adv-header-row">
+        <button type="button" data-w1-close onclick="closeAdsAdvisor()" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+        <span id="w1adv-title">Ads advisor</span>
+        <span style="width:44px;"></span>
+      </div>
+      <div id="w1adv-content"><div id="w1adv-wrap"><div id="w1adv-notice" role="status"></div><div id="w1adv-body"></div></div></div>
+      <div class="w1x-footer"><button type="button" class="w1x-done" data-w1-done onclick="closeAdsAdvisor()">Done</button></div>
+    </div>
+    <!-- w1-ads-advisor:html:end -->
     <!-- w1-alert-check:html:start -->
     <div id="ac-tab-content" style="display:none;">
       <div id="ac-header-row">
@@ -24362,9 +24414,14 @@ function w1CcPanel() {
   if (!document.getElementById('w1-cc-style')) { const st = document.createElement('style'); st.id = 'w1-cc-style'; st.textContent = '#w1-cc-card{color-scheme:light}html[data-theme="dark"] #w1-cc-card{color-scheme:dark}#w1-cc-card ::placeholder{color:var(--w1-subtle, color-mix(in srgb, var(--text-muted) 60%, var(--text)));opacity:1}#w1-cc-card :focus-visible{outline:2px solid var(--accent);outline-offset:2px}'; document.head.appendChild(st); }
   const head = w1CcEl('div', '', 'display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);');
   head.appendChild(w1CcEl('div', W1_CC_TEXT.title, 'font-weight:700;'));
-  const cl = w1CcBtn(W1_CC_TEXT.close, function () { w1CcClose(); }, 'padding:6px 12px;border-radius:10px;border:1px solid var(--w1-edge, var(--text-muted));background:transparent;color:var(--text);cursor:pointer;'); cl.id = 'w1-cc-close'; head.appendChild(cl);
+  const cl = w1CcEl('button', '', 'min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid var(--w1-edge, var(--text-muted));background:transparent;color:var(--text);cursor:pointer;'); cl.type = 'button'; cl.id = 'w1-cc-close'; cl.title = W1_CC_TEXT.close; cl.setAttribute('aria-label', W1_CC_TEXT.close); cl.setAttribute('data-w1-close', '');
+  { const NS = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('viewBox', '0 0 24 24'); sv.setAttribute('width', '18'); sv.setAttribute('height', '18'); sv.setAttribute('fill', 'none'); sv.setAttribute('stroke', 'currentColor'); sv.setAttribute('stroke-width', '2'); sv.setAttribute('stroke-linecap', 'round'); sv.setAttribute('aria-hidden', 'true');
+    [[6, 6, 18, 18], [18, 6, 6, 18]].forEach(function (c) { const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', c[0]); l.setAttribute('y1', c[1]); l.setAttribute('x2', c[2]); l.setAttribute('y2', c[3]); sv.appendChild(l); }); cl.appendChild(sv); }
+  cl.addEventListener('click', function () { w1CcClose(); }); head.appendChild(cl);
   card.appendChild(head);
   const body = w1CcEl('div', '', 'padding:10px 14px;overflow:auto;flex:1;'); body.id = 'w1-cc-body'; card.appendChild(body);
+  const foot = w1CcEl('div', '', 'display:flex;justify-content:center;padding:10px 14px;border-top:1px solid var(--border);flex-shrink:0;');
+  const dn = w1CcEl('button', 'Done'); dn.type = 'button'; dn.id = 'w1-cc-done'; dn.className = 'w1x-done'; dn.setAttribute('data-w1-done', ''); dn.addEventListener('click', function () { w1CcClose(); }); foot.appendChild(dn); card.appendChild(foot);
   p.appendChild(card); document.body.appendChild(p); return p;
 }
 function w1CcClose() { const p = document.getElementById('w1-cc-panel'); if (p) p.style.display = 'none'; W1_CC.open = false; }
@@ -25356,6 +25413,315 @@ window.closeShippingWindow = function () {
 })();
 </script>
 <!-- w1-shipping-window:js:end -->
+<!-- w1-ads-advisor:js:start -->
+<script>
+// The Ads advisor screen (build chat W1). Door: POST /webhook/seller-ads-advisor with { token, action, ... }; the login decides the seller. It only READS and ADVISES.
+// Actions: ads {} (the list), advise { adId } (the fact sheet, the recommendation and the exact change to propose), reply { adId, text } (what the seller wants, in words).
+// The advisor door never changes anything. A proposed change goes to the Ads CHANGES door (POST /webhook/seller-ads, the same door as the Ads screen): "prepare" shows exactly what
+// will happen, and only the seller's tap on Confirm sends "confirm", once. "Kill it" means PAUSE; deleting needs an extra "I understand" tick. The server keeps no chat: only adId and the
+// seller's text are sent, the talk stays on this screen. Money is shown in the ad's own currency (from the fact sheet). Text is plain English, set with textContent.
+const W1_ADV_URL = 'https://sparklly.site/webhook/seller-ads-advisor';
+const W1_ADV_TEXT = {
+  title: 'Ads advisor', loading: 'Loading...', refresh: 'Refresh', pickTitle: 'Pick an ad', pickHelp: 'Tap one ad. The advisor looks at it and tells you what it would do. Nothing changes until you press Confirm.',
+  none: 'No ads were found in your ad account.', switchAd: 'Switch ad', last7: 'Last 7 days', spend: 'Spent', talks: 'Conversations', perTalk: 'Cost per conversation',
+  today: 'Today', week: 'Last 7 days', month: 'Last 30 days', clicks: 'Clicks', views: 'Views', factsTitle: 'The facts', budgetTitle: 'Budget', ceilingTitle: 'Your daily limit', profitTitle: 'Profit', historyTitle: 'Recent changes',
+  trendUp: 'The cost per conversation is going up.', trendOk: 'The cost per conversation is steady or going down.',
+  budgetOf: 'This budget belongs to: ', budgetNone: 'This ad has no budget of its own that we can change.', daily: 'Daily budget', status: 'Status', limit: 'Limit', room: 'Room left', 
+  profitUnknown: 'We cannot tell the profit yet.', profitPartial: 'The profit is only partly known (some costs are missing).', profitKnown: 'Profit on delivered orders: ', orders: 'Delivered orders: ',
+  recTitle: 'Recommendation', recNote: 'This is advice, not a change. Nothing happens until you confirm.', reasons: 'Why', warnings: 'Be careful', suggested: 'Suggested daily budget: ',
+  proposalTitle: 'Proposed change', review: 'Review this change', nothing: 'The advisor suggests no change now.',
+  chatTitle: 'Tell the advisor what you want', chatHelp: 'For example: "lower to 3", "pause it" or "no". You always see the change and confirm it yourself.', chatBox: 'Your words', send: 'Send', you: 'You', advisor: 'Advisor',
+  confirmTitle: 'Please check this change', confirmBtn: 'Confirm', cancel: 'Cancel', cancelled: 'Nothing was changed.', understand: 'I understand this cannot be undone', needTick: 'Tick the box first.',
+  expired: 'This review has run out. Press Review again.', done: 'Done. The advisor looked again with fresh numbers.', notSeen: 'Sent, but we could not see the change in Meta yet. Check your ads before you try again.',
+  before: 'Now', after: 'After', maxDaily: 'Most you can spend per day: ', totalAfter: 'All your ads per day after: ', cap: 'Your daily limit: ', irreversible: 'This cannot be undone.',
+  newLimit: 'New daily limit', newLimitHelp: 'Type a number to change your daily limit. You will see the change and confirm it yourself.', newLimitBtn: 'Review new limit',
+  types: { set_budget: 'Change the daily budget', pause: 'Pause this ad', resume: 'Turn this ad back on', remove: 'Delete this ad', set_cap: 'Change your daily limit' },
+  actions: { raise: 'Raise the budget', lower: 'Lower the budget', pause: 'Pause the ad', resume: 'Turn the ad back on', keep: 'Keep it as it is', review: 'Look at it yourself' },
+  statuses: { ACTIVE: 'Running', PAUSED: 'Paused', active: 'Running', paused: 'Paused' },
+  off: 'The Ads advisor is not switched on for your account yet. Nothing is lost. Please try again later, or ask us to switch it on.',
+  relogin: 'Your sign-in has ended. Sign out and sign in again, then open this screen.', network: 'The connection was lost. Nothing was changed. Press Refresh.', tooMany: 'Too many requests. Wait about 30 seconds, then try again.',
+  failed: 'That did not work. Nothing was changed. Press Refresh, and if it stays like this tell us in the chat.',
+  codes: { notConnected: 'Your Meta ads account is not connected yet. Connect it in Settings first.', noAccount: 'Your Meta ads account is not connected yet. Connect it in Settings first.', notFound: 'That ad is not in your ad account any more. Pick another one.',
+    unavailable: 'Meta did not answer just now. Nothing was changed. Try again in a moment.', unknown: 'The advisor could not read this ad. Nothing was changed.', wrongSeller: 'This ad does not belong to your account.', login: 'Your sign-in has ended. Sign out and sign in again.',
+    over_ceiling: 'That is above your daily limit.', no_ceiling: 'You have no daily limit set yet.', no_budget: 'This ad has no budget we can change.', unknown_currency: 'We do not know the currency of this ad, so nothing was changed.', bad_amount: 'Please type a number above zero.', unclear: 'I did not understand. Say it another way, for example "lower to 3".', expired: 'This review has run out. Press Review again.', changed_since_preview: 'The ad changed since the review. Press Review again.' }
+};
+const W1_ADV_SHOW_DOOR = ['over_ceiling', 'no_ceiling', 'no_budget', 'unknown_currency', 'bad_amount', 'unclear', 'unavailable', 'notFound', 'noAccount', 'notConnected', 'unknown', 'failed'];
+const W1_ADV = { ads: null, cur: null, sheet: null, text: null, proposal: null, ack: false, chat: [], pending: null, busy: false, pausedUntil: 0, seq: 0 };
+function w1AdvEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
+// The screen language for the advisor's wording: only the first two letters of the browser language, and only when valid. The advisor's wording is optional; the reasons and warnings are always shown.
+function w1AdvLang() { const m = /^([A-Za-z]{2})(?:-|_|$)/.exec(String((typeof navigator !== 'undefined' && navigator && navigator.language) || '')); return m ? m[1].toLowerCase() : ''; }
+function w1AdvStr(v) { return typeof v === 'string' ? v : ''; }
+function w1AdvNum(v) { return typeof v === 'number' && isFinite(v) ? String(Math.round(v * 100) / 100) : ''; }
+function w1AdvMoney(v, cur) { const n = w1AdvNum(v); return n ? n + (cur ? ' ' + cur : '') : ''; }
+function w1AdvBtn(text, fn, cls, id) { const b = w1AdvEl('button', text, 'w1adv-btn' + (cls ? ' ' + cls : '')); b.type = 'button'; b.addEventListener('click', fn); if (id) b.id = id; return b; }
+function w1AdvNotice(text, kind) { const n = document.getElementById('w1adv-notice'); if (!n) return; n.textContent = text || ''; n.className = text ? (kind === 'error' ? 'w1adv-error' : 'w1adv-info') : ''; }
+async function w1AdvCall(action, extra) {
+  if (Date.now() < W1_ADV.pausedUntil) return { ok: false, code: 'tooMany' };
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, code: 'relogin' };
+  try {
+    const r = await fetch(W1_ADV_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 429) { W1_ADV.pausedUntil = Date.now() + 30000; return { ok: false, code: 'tooMany' }; }
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, code: 'off' };
+    const j = await r.json();
+    if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
+    if (j.ok === false && (j.code === 'not_available' || j.code === 'not_ready')) return { ok: false, code: 'off' };
+    return j;
+  } catch (e) { return { ok: false, code: 'network' }; }
+}
+function w1AdvError(r) {
+  const c = r && r.code;
+  if (c === 'off') return W1_ADV_TEXT.off; if (c === 'relogin' || c === 'login') return W1_ADV_TEXT.relogin; if (c === 'network') return W1_ADV_TEXT.network; if (c === 'tooMany') return W1_ADV_TEXT.tooMany;
+  const door = r && typeof r.message === 'string' ? r.message.slice(0, 400) : '';
+  if (door && W1_ADV_SHOW_DOOR.indexOf(c) >= 0) return door;
+  return W1_ADV_TEXT.codes[c] || door || W1_ADV_TEXT.failed;
+}
+// ---- the list of ads
+async function w1AdvLoadList() {
+  const seq = ++W1_ADV.seq; W1_ADV.cur = null; W1_ADV.sheet = null; W1_ADV.proposal = null; W1_ADV.pending = null; W1_ADV.chat = []; W1_ADV.text = null;
+  w1AdvNotice(W1_ADV_TEXT.loading, 'info');
+  const r = await w1AdvCall('ads', {});
+  if (seq !== W1_ADV.seq) return;
+  if (r.ok !== true || !Array.isArray(r.items)) { W1_ADV.ads = null; w1AdvNotice(w1AdvError(r), 'error'); w1AdvDraw(); return; }
+  w1AdvNotice('', '');
+  W1_ADV.ads = r.items.filter(function (x) { return x && typeof x === 'object' && typeof x.id === 'string' && x.id; }).slice(0, 200);
+  w1AdvDraw();
+}
+async function w1AdvPick(id) {
+  W1_ADV.cur = id; W1_ADV.sheet = null; W1_ADV.proposal = null; W1_ADV.ack = false; W1_ADV.pending = null; W1_ADV.chat = []; W1_ADV.text = null;
+  w1AdvDraw(); await w1AdvAdvise();
+}
+async function w1AdvAdvise() {
+  const id = W1_ADV.cur; if (!id) return;
+  const seq = ++W1_ADV.seq; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
+  const lg = w1AdvLang(); const r = await w1AdvCall('advise', lg ? { adId: id, lang: lg } : { adId: id });
+  if (seq !== W1_ADV.seq || W1_ADV.cur !== id) return;
+  if (r.ok !== true || !r.sheet || typeof r.sheet !== 'object') { w1AdvNotice(w1AdvError(r), 'error'); w1AdvDraw(); return; }
+  w1AdvNotice('', '');
+  W1_ADV.sheet = r.sheet; W1_ADV.proposal = r.proposal && typeof r.proposal === 'object' ? r.proposal : null; W1_ADV.ack = false; W1_ADV.text = w1AdvStr(r.text) || null;
+  w1AdvDraw();
+}
+// ---- drawing
+function w1AdvDraw() {
+  const body = document.getElementById('w1adv-body'); if (!body) return;
+  while (body.firstChild) body.removeChild(body.firstChild);
+  if (W1_ADV.pending) { w1AdvDrawConfirm(body); return; }
+  if (!W1_ADV.cur) { w1AdvDrawList(body); return; }
+  w1AdvDrawAd(body);
+}
+function w1AdvDrawList(body) {
+  const top = w1AdvEl('div', '', 'w1adv-card'); top.appendChild(w1AdvEl('div', W1_ADV_TEXT.pickTitle, 'w1adv-h')); top.appendChild(w1AdvEl('div', W1_ADV_TEXT.pickHelp, 'w1adv-sub'));
+  top.appendChild(w1AdvBtn(W1_ADV_TEXT.refresh, function () { w1AdvLoadList(); }, '', 'w1adv-refresh')); body.appendChild(top);
+  if (W1_ADV.ads && !W1_ADV.ads.length) body.appendChild(w1AdvEl('div', W1_ADV_TEXT.none, 'w1adv-card w1adv-line'));
+  (W1_ADV.ads || []).forEach(function (a) {
+    const b = w1AdvEl('button', '', 'w1adv-ad'); b.type = 'button'; b.setAttribute('data-w1adv-ad', a.id);
+    b.appendChild(w1AdvEl('div', w1AdvStr(a.name) || a.id, 'w1adv-h'));
+    const st = W1_ADV_TEXT.statuses[a.status] || ''; const bits = [];
+    if (st) bits.push(st);
+    if (w1AdvNum(a.spend7)) bits.push(W1_ADV_TEXT.spend + ': ' + w1AdvNum(a.spend7));
+    if (typeof a.conversations7 === 'number') bits.push(W1_ADV_TEXT.talks + ': ' + w1AdvNum(a.conversations7));
+    if (w1AdvNum(a.costPerConversation7)) bits.push(W1_ADV_TEXT.perTalk + ': ' + w1AdvNum(a.costPerConversation7));
+    b.appendChild(w1AdvEl('div', bits.join('  |  ') + (bits.length ? '  (' + W1_ADV_TEXT.last7.toLowerCase() + ')' : ''), 'w1adv-sub'));
+    b.addEventListener('click', function () { w1AdvPick(a.id); }); body.appendChild(b);
+  });
+}
+function w1AdvRow(parent, l, v) { if (v === '' || v === null || v === undefined) return; const r = w1AdvEl('div', '', 'w1adv-row'); r.appendChild(w1AdvEl('span', l)); r.appendChild(w1AdvEl('strong', v)); parent.appendChild(r); }
+function w1AdvDescribe(ch, sh) {
+  if (!ch || typeof ch !== 'object') return '';
+  const cur = sh ? w1AdvStr(sh.currency) : '';
+  const t = W1_ADV_TEXT.types[ch.type] || '';
+  if (ch.type === 'set_budget') { const h = sh && sh.budget && sh.budget.holder; return t + (h && h.name ? ' of "' + h.name + '"' : '') + ' to ' + w1AdvMoney(ch.newBudget, cur); }
+  if (ch.type === 'set_cap') return t + ' to ' + w1AdvMoney(ch.newCap, cur);
+  return t + (sh && sh.name ? ': ' + sh.name : '');
+}
+function w1AdvDrawAd(body) {
+  const sh = W1_ADV.sheet; const ad = (W1_ADV.ads || []).filter(function (a) { return a.id === W1_ADV.cur; })[0];
+  const head = w1AdvEl('div', '', 'w1adv-card');
+  head.appendChild(w1AdvEl('div', (sh && w1AdvStr(sh.name)) || (ad && w1AdvStr(ad.name)) || '', 'w1adv-h'));
+  if (sh && W1_ADV_TEXT.statuses[sh.status]) head.appendChild(w1AdvEl('div', W1_ADV_TEXT.statuses[sh.status], 'w1adv-sub'));
+  head.appendChild(w1AdvBtn(W1_ADV_TEXT.switchAd, function () { W1_ADV.seq++; w1AdvLoadList(); }, '', 'w1adv-switch')); body.appendChild(head);
+  if (!sh) return;
+  const cur = w1AdvStr(sh.currency);
+  // recommendation first
+  const rec = sh.recommendation && typeof sh.recommendation === 'object' ? sh.recommendation : null;
+  const rc = w1AdvEl('div', '', 'w1adv-card'); rc.id = 'w1adv-rec';
+  rc.appendChild(w1AdvEl('div', W1_ADV_TEXT.recTitle + (rec && W1_ADV_TEXT.actions[rec.action] ? ': ' + W1_ADV_TEXT.actions[rec.action] : ''), 'w1adv-h'));
+  rc.appendChild(w1AdvEl('div', W1_ADV_TEXT.recNote, 'w1adv-sub'));
+  if (W1_ADV.text) rc.appendChild(w1AdvEl('div', W1_ADV.text, 'w1adv-bubble'));
+  if (rec) {
+    (Array.isArray(rec.reasons) ? rec.reasons : []).forEach(function (x) { if (typeof x === 'string' && x) rc.appendChild(w1AdvEl('div', x, 'w1adv-line')); });
+    if (typeof rec.suggestedBudget === 'number') rc.appendChild(w1AdvEl('div', W1_ADV_TEXT.suggested + w1AdvMoney(rec.suggestedBudget, cur), 'w1adv-line'));
+    (Array.isArray(rec.warnings) ? rec.warnings : []).concat(Array.isArray(sh.warnings) ? sh.warnings : []).forEach(function (x) { if (typeof x === 'string' && x) rc.appendChild(w1AdvEl('div', x, 'w1adv-warn')); });
+  }
+  body.appendChild(rc);
+  // proposal
+  const pc = w1AdvEl('div', '', 'w1adv-card'); pc.id = 'w1adv-proposal'; pc.appendChild(w1AdvEl('div', W1_ADV_TEXT.proposalTitle, 'w1adv-h'));
+  if (W1_ADV.proposal) { pc.appendChild(w1AdvEl('div', w1AdvDescribe(W1_ADV.proposal, sh), 'w1adv-line')); pc.appendChild(w1AdvBtn(W1_ADV_TEXT.review, w1AdvPrepare, 'w1adv-primary', 'w1adv-review')); }
+  else pc.appendChild(w1AdvEl('div', W1_ADV_TEXT.nothing, 'w1adv-sub'));
+  body.appendChild(pc);
+  // chat
+  const cc = w1AdvEl('div', '', 'w1adv-card'); cc.appendChild(w1AdvEl('div', W1_ADV_TEXT.chatTitle, 'w1adv-h')); cc.appendChild(w1AdvEl('div', W1_ADV_TEXT.chatHelp, 'w1adv-sub'));
+  W1_ADV.chat.forEach(function (m) { cc.appendChild(w1AdvEl('div', (m.who === 'you' ? W1_ADV_TEXT.you : W1_ADV_TEXT.advisor) + ': ' + m.text, 'w1adv-bubble')); });
+  const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'w1adv-reply'; inp.maxLength = 500; inp.autocomplete = 'off'; inp.placeholder = W1_ADV_TEXT.chatBox; inp.setAttribute('aria-label', W1_ADV_TEXT.chatBox); inp.style.marginTop = '10px';
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') w1AdvReply(); });
+  cc.appendChild(inp); cc.appendChild(w1AdvBtn(W1_ADV_TEXT.send, w1AdvReply, '', 'w1adv-send')); body.appendChild(cc);
+  // facts
+  const fc = w1AdvEl('div', '', 'w1adv-card'); fc.appendChild(w1AdvEl('div', W1_ADV_TEXT.factsTitle, 'w1adv-h'));
+  [['today', W1_ADV_TEXT.today], ['last7', W1_ADV_TEXT.week], ['last30', W1_ADV_TEXT.month]].forEach(function (k) {
+    const w = sh.windows && sh.windows[k[0]]; if (!w || typeof w !== 'object') return;
+    fc.appendChild(w1AdvEl('div', k[1], 'w1adv-line')); fc.lastChild.style.fontWeight = '600';
+    w1AdvRow(fc, W1_ADV_TEXT.spend, w1AdvMoney(w.spend, cur)); w1AdvRow(fc, W1_ADV_TEXT.talks, w1AdvNum(w.conversations)); w1AdvRow(fc, W1_ADV_TEXT.perTalk, w1AdvMoney(w.costPerConversation, cur)); w1AdvRow(fc, W1_ADV_TEXT.clicks, w1AdvNum(w.clicks)); w1AdvRow(fc, W1_ADV_TEXT.views, w1AdvNum(w.impressions));
+  });
+  if (sh.costTrend && typeof sh.costTrend === 'object') fc.appendChild(w1AdvEl('div', sh.costTrend.rising ? W1_ADV_TEXT.trendUp : W1_ADV_TEXT.trendOk, 'w1adv-sub'));
+  body.appendChild(fc);
+  const bc = w1AdvEl('div', '', 'w1adv-card'); bc.appendChild(w1AdvEl('div', W1_ADV_TEXT.budgetTitle, 'w1adv-h'));
+  const bh = sh.budget && sh.budget.holder;
+  if (bh && typeof bh === 'object') { bc.appendChild(w1AdvEl('div', W1_ADV_TEXT.budgetOf + w1AdvStr(bh.name), 'w1adv-line')); w1AdvRow(bc, W1_ADV_TEXT.daily, w1AdvMoney(bh.dailyBudget, cur)); w1AdvRow(bc, W1_ADV_TEXT.status, W1_ADV_TEXT.statuses[bh.status] || ''); }
+  else bc.appendChild(w1AdvEl('div', W1_ADV_TEXT.budgetNone, 'w1adv-sub'));
+  if (sh.budget && typeof sh.budget.note === 'string' && sh.budget.note) bc.appendChild(w1AdvEl('div', sh.budget.note, 'w1adv-sub'));
+  body.appendChild(bc);
+  if (sh.ceiling && typeof sh.ceiling === 'object') { const cc2 = w1AdvEl('div', '', 'w1adv-card'); cc2.id = 'w1adv-ceiling'; cc2.appendChild(w1AdvEl('div', W1_ADV_TEXT.ceilingTitle, 'w1adv-h')); w1AdvRow(cc2, W1_ADV_TEXT.limit, w1AdvMoney(sh.ceiling.amount, w1AdvStr(sh.ceiling.currency) || cur)); w1AdvRow(cc2, W1_ADV_TEXT.room, w1AdvMoney(sh.ceiling.headroom, w1AdvStr(sh.ceiling.currency) || cur)); w1AdvDrawCeilingBox(cc2, cur); body.appendChild(cc2); }
+  if (sh.profit && typeof sh.profit === 'object') {
+    const pr = w1AdvEl('div', '', 'w1adv-card'); pr.appendChild(w1AdvEl('div', W1_ADV_TEXT.profitTitle, 'w1adv-h'));
+    if (sh.profit.status === 'known') pr.appendChild(w1AdvEl('div', W1_ADV_TEXT.profitKnown + w1AdvMoney(sh.profit.calculatedProfit, cur), 'w1adv-line'));
+    else pr.appendChild(w1AdvEl('div', sh.profit.status === 'partial' ? W1_ADV_TEXT.profitPartial : W1_ADV_TEXT.profitUnknown, 'w1adv-sub'));
+    if (typeof sh.profit.deliveredOrders === 'number') pr.appendChild(w1AdvEl('div', W1_ADV_TEXT.orders + w1AdvNum(sh.profit.deliveredOrders), 'w1adv-sub'));
+    body.appendChild(pr);
+  }
+  if (Array.isArray(sh.history) && sh.history.length) {
+    const hc = w1AdvEl('div', '', 'w1adv-card'); hc.appendChild(w1AdvEl('div', W1_ADV_TEXT.historyTitle, 'w1adv-h'));
+    sh.history.slice(0, 10).forEach(function (h) { if (!h || typeof h !== 'object') return; const d = w1AdvStr(h.at).slice(0, 10); const t = W1_ADV_TEXT.types[h.type] || w1AdvStr(h.type); const b = w1AdvNum(h.before), a = w1AdvNum(h.after); w1AdvRow(hc, d, t + (b || a ? ' (' + b + ' > ' + a + ')' : '')); });
+    body.appendChild(hc);
+  }
+}
+// The new daily limit: a number box next to the talk. Only a number she typed here is sent as ceilingAmount; nothing else (not "yes", not the advisor) can set it.
+function w1AdvDrawCeilingBox(card, cur) {
+  card.appendChild(w1AdvEl('div', W1_ADV_TEXT.newLimitHelp, 'w1adv-sub'));
+  const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.id = 'w1adv-ceiling-input'; inp.autocomplete = 'off'; inp.setAttribute('aria-label', W1_ADV_TEXT.newLimit + (cur ? ' (' + cur + ')' : '')); inp.placeholder = W1_ADV_TEXT.newLimit + (cur ? ' (' + cur + ')' : ''); inp.style.marginTop = '8px';
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') w1AdvCeiling(); });
+  card.appendChild(inp); card.appendChild(w1AdvBtn(W1_ADV_TEXT.newLimitBtn, w1AdvCeiling, '', 'w1adv-ceiling-go'));
+}
+async function w1AdvCeiling() {
+  if (W1_ADV.busy || !W1_ADV.cur) return;
+  const inp = document.getElementById('w1adv-ceiling-input'); const raw = inp ? String(inp.value || '').trim() : '';
+  const n = /^[0-9]+([.,][0-9]+)?$/.test(raw) ? Number(raw.replace(',', '.')) : NaN;
+  if (!isFinite(n) || n <= 0) { w1AdvNotice(W1_ADV_TEXT.codes.bad_amount, 'error'); return; }
+  W1_ADV.busy = true; const id = W1_ADV.cur; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
+  try {
+    const r = await w1AdvCall('reply', { adId: id, ceilingAmount: n });
+    if (W1_ADV.cur !== id) return;
+    if (r.ok !== true) { w1AdvNotice(w1AdvError(r), 'error'); return; }
+    if (r.sheet && typeof r.sheet === 'object') W1_ADV.sheet = r.sheet;
+    if (w1AdvStr(r.message)) W1_ADV.chat.push({ who: 'advisor', text: r.message.slice(0, 1000) });
+    W1_ADV.proposal = r.proposal && typeof r.proposal === 'object' ? r.proposal : null; W1_ADV.ack = false;
+    w1AdvNotice('', ''); w1AdvDraw();
+  } finally { W1_ADV.busy = false; }
+}
+// ---- the talk. Only adId and the seller's own words are sent.
+async function w1AdvReply() {
+  if (W1_ADV.busy || !W1_ADV.cur) return;
+  const inp = document.getElementById('w1adv-reply'); const text = inp ? String(inp.value || '').trim().slice(0, 500) : ''; if (!text) return;
+  W1_ADV.busy = true; const id = W1_ADV.cur; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
+  try {
+    const r = await w1AdvCall('reply', { adId: id, text: text });
+    if (W1_ADV.cur !== id) return;
+    W1_ADV.chat.push({ who: 'you', text: text });
+    if (r.ok !== true) { W1_ADV.chat.push({ who: 'advisor', text: w1AdvError(r) }); if (r.sheet && typeof r.sheet === 'object') W1_ADV.sheet = r.sheet; w1AdvNotice('', ''); w1AdvDraw(); return; }
+    if (w1AdvStr(r.message)) W1_ADV.chat.push({ who: 'advisor', text: r.message.slice(0, 1000) });
+    if (r.sheet && typeof r.sheet === 'object') W1_ADV.sheet = r.sheet;
+    W1_ADV.proposal = r.proposal && typeof r.proposal === 'object' ? r.proposal : null; W1_ADV.ack = r.needsAcknowledgement === true && !!W1_ADV.proposal;
+    w1AdvNotice('', ''); w1AdvDraw();
+  } finally { W1_ADV.busy = false; }
+}
+// ---- the change: prepare (nothing changes), the box, then one confirm. The advisor door is never used to execute.
+async function w1AdvPrepare() {
+  if (W1_ADV.busy || !W1_ADV.proposal) return;
+  W1_ADV.busy = true; w1AdvNotice(W1_ADV_TEXT.loading, 'info');
+  try {
+    const change = W1_ADV.proposal;
+    const r = await callSellerAds('prepare', { change: change });
+    if (!r || r.ok !== true || !r.confirmToken) { w1AdvNotice(w1AdvChangeError(r), 'error'); return; }
+    const sm = r.summary && typeof r.summary === 'object' ? r.summary : null;
+    const irreversible = change.type === 'remove' || (sm && sm.irreversible === true) || W1_ADV.ack === true;
+    W1_ADV.pending = { token: String(r.confirmToken), expiresAt: Date.parse(r.expiresAt) || 0, change: change, summary: sm, line: typeof (r.preview && r.preview.summary) === 'string' ? r.preview.summary : (typeof r.summary === 'string' ? r.summary : ''), irreversible: irreversible, ticked: false };
+    w1AdvNotice('', ''); w1AdvDraw();
+  } finally { W1_ADV.busy = false; }
+}
+function w1AdvChangeError(r) {
+  const c = r && r.code;
+  if (c === 'not_available' || c === 'off') return W1_ADV_TEXT.off; if (c === 'relogin') return W1_ADV_TEXT.relogin; if (c === 'network') return W1_ADV_TEXT.network;
+  const door = r && typeof r.message === 'string' ? r.message.slice(0, 400) : '';
+  return W1_ADV_TEXT.codes[c] || door || W1_ADV_TEXT.failed;
+}
+function w1AdvDrawConfirm(body) {
+  const p = W1_ADV.pending; const sh = W1_ADV.sheet; const sm = p.summary; const cur = (sm && w1AdvStr(sm.currency)) || (sh && w1AdvStr(sh.currency)) || '';
+  const c = w1AdvEl('div', '', 'w1adv-card'); c.id = 'w1adv-confirm'; c.setAttribute('role', 'alertdialog'); c.appendChild(w1AdvEl('div', W1_ADV_TEXT.confirmTitle, 'w1adv-h'));
+  c.appendChild(w1AdvEl('div', p.line || w1AdvDescribe(p.change, sh), 'w1adv-line'));
+  if (sm) {
+    if (w1AdvStr(sm.targetName)) w1AdvRow(c, W1_ADV_TEXT.types[sm.type] || '', sm.targetName);
+    if (w1AdvNum(sm.before) || w1AdvNum(sm.after)) { w1AdvRow(c, W1_ADV_TEXT.before, w1AdvMoney(sm.before, cur)); w1AdvRow(c, W1_ADV_TEXT.after, w1AdvMoney(sm.after, cur)); }
+    if (w1AdvNum(sm.maxDailyAmount)) c.appendChild(w1AdvEl('div', W1_ADV_TEXT.maxDaily + w1AdvMoney(sm.maxDailyAmount, cur), 'w1adv-sub'));
+    if (w1AdvNum(sm.totalDailyAfter)) c.appendChild(w1AdvEl('div', W1_ADV_TEXT.totalAfter + w1AdvMoney(sm.totalDailyAfter, cur), 'w1adv-sub'));
+    if (w1AdvNum(sm.dailyCap)) c.appendChild(w1AdvEl('div', W1_ADV_TEXT.cap + w1AdvMoney(sm.dailyCap, cur), 'w1adv-sub'));
+    (Array.isArray(sm.warnings) ? sm.warnings : []).forEach(function (x) { if (typeof x === 'string' && x) c.appendChild(w1AdvEl('div', x, 'w1adv-warn')); });
+  }
+  let tick = null;
+  if (p.irreversible) {
+    c.appendChild(w1AdvEl('div', W1_ADV_TEXT.irreversible, 'w1adv-warn'));
+    const lab = w1AdvEl('label', '', 'w1adv-check'); tick = document.createElement('input'); tick.type = 'checkbox'; tick.id = 'w1adv-tick'; lab.appendChild(tick); lab.appendChild(w1AdvEl('span', W1_ADV_TEXT.understand)); c.appendChild(lab);
+  }
+  const go = w1AdvBtn(W1_ADV_TEXT.confirmBtn, function () { w1AdvConfirm(tick); }, 'w1adv-primary', 'w1adv-confirm-go');
+  if (tick) { go.disabled = true; tick.addEventListener('change', function () { go.disabled = !tick.checked; }); }
+  c.appendChild(go); c.appendChild(w1AdvBtn(W1_ADV_TEXT.cancel, function () { W1_ADV.pending = null; w1AdvDraw(); w1AdvNotice(W1_ADV_TEXT.cancelled, 'info'); }, '', 'w1adv-cancel'));
+  body.appendChild(c);
+}
+async function w1AdvConfirm(tick) {
+  const p = W1_ADV.pending; if (!p || W1_ADV.busy) return;
+  if (p.expiresAt && Date.now() >= p.expiresAt) { W1_ADV.pending = null; w1AdvDraw(); w1AdvNotice(W1_ADV_TEXT.expired, 'error'); return; }
+  const ack = !!(tick && tick.checked);
+  if (p.irreversible && !ack) { w1AdvNotice(W1_ADV_TEXT.needTick, 'error'); return; }
+  W1_ADV.busy = true; W1_ADV.pending = null; w1AdvDraw(); w1AdvNotice(W1_ADV_TEXT.loading, 'info');
+  let r = null;
+  try {
+    const extra = { confirmToken: p.token }; if (p.irreversible) extra.acknowledgeIrreversible = ack === true;
+    r = await callSellerAds('confirm', extra);
+  } finally { W1_ADV.busy = false; }
+  if (r && r.ok === true) { W1_ADV.proposal = null; w1AdvNotice(r.verified === false ? W1_ADV_TEXT.notSeen : W1_ADV_TEXT.done, r.verified === false ? 'error' : 'info'); await w1AdvAdvise(); w1AdvNotice(r.verified === false ? W1_ADV_TEXT.notSeen : W1_ADV_TEXT.done, r.verified === false ? 'error' : 'info'); return; }
+  w1AdvNotice(w1AdvChangeError(r), 'error');
+}
+window.openAdsAdvisor = function () {
+  const st = document.getElementById('settings-tab-content'); if (st) st.style.display = 'none';
+  const am = document.getElementById('w1ad-tab-content'); if (am) am.style.display = 'none';
+  const panel = document.getElementById('w1adv-tab-content'); if (!panel) return;
+  panel.style.display = 'flex'; panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
+  W1_ADV.pausedUntil = 0; w1AdvLoadList();
+};
+window.closeAdsAdvisor = function () {
+  W1_ADV.pending = null; W1_ADV.seq++;
+  const panel = document.getElementById('w1adv-tab-content'); if (panel) panel.style.display = 'none';
+  // The advisor is opened from the Ads manager window, so Back returns there (Settings only if that window is not on this page).
+  const am = document.getElementById('w1ad-tab-content');
+  if (am) { am.style.display = 'flex'; return; }
+  const st = document.getElementById('settings-tab-content'); if (st) st.style.display = 'block';
+};
+// The entry card of the advisor, inside the Ads manager window (added when that window is opened; never twice).
+(window.W1_AD_LOADERS = window.W1_AD_LOADERS || []).push(async function () {
+  if (document.getElementById('w1adv-entry')) return;
+  const anchor = w1AdAnchor(); if (!anchor || !anchor.parentNode) return;
+  const card = document.createElement('div'); card.id = 'w1adv-entry'; card.style.cssText = 'border:1px solid var(--border);border-radius:12px;';
+  const t = document.createElement('div'); t.className = 'biz-title'; t.textContent = 'Ads advisor'; card.appendChild(t);
+  const s = document.createElement('div'); s.className = 'biz-sub'; s.textContent = 'Ask for advice on your ads, one ad at a time. Nothing is changed until you confirm.'; card.appendChild(s);
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1adv-open'; b.textContent = 'Open ads advisor'; b.style.cssText = 'padding:10px 16px;border-radius:10px;border:1px solid var(--w1-edge);background:transparent;color:var(--text);cursor:pointer;margin-top:10px;';
+  b.addEventListener('click', function () { window.openAdsAdvisor(); }); card.appendChild(b);
+  anchor.parentNode.insertBefore(card, anchor);
+});
+(function () {
+  const prev = window.hideAllSidebarPanels;
+  if (typeof prev !== 'function') return;
+  window.hideAllSidebarPanels = function () { const p = document.getElementById('w1adv-tab-content'); if (p) p.style.display = 'none'; return prev.apply(this, arguments); };
+})();
+</script>
+<!-- w1-ads-advisor:js:end -->
 <!-- w1-secret-eye:js:start -->
 <script>
 // An eye button on EVERY secret box (every password, key and token field, found automatically, now and when a screen draws a new one; a field can also opt in with data-w1-secret).
@@ -26336,6 +26702,20 @@ window.openAdsWindow = async function () {
   panel.classList.remove('screen-transition'); void panel.offsetWidth; panel.classList.add('screen-transition');
   await w1AdLoad(false);
 };
+// The Facebook return page sends the seller back here with the address ending in #ads-manager: open Settings and then this window, once the app has started.
+window.w1AdDeepLink = function () {
+  let want = false; try { want = window.location.hash === '#ads-manager'; } catch (e) { want = false; }
+  if (!want) return false;
+  try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* address kept */ }
+  try { if (typeof window.openSettings === 'function') window.openSettings(); } catch (e) { /* stays where it is */ }
+  window.openAdsWindow();
+  return true;
+};
+(function () {
+  const prev = window.startApp;
+  if (typeof prev !== 'function') return;
+  window.startApp = function () { const out = prev.apply(this, arguments); try { setTimeout(function () { window.w1AdDeepLink(); }, 0); } catch (e) { /* no link */ } return out; };
+})();
 window.closeAdsWindow = function () {
   const panel = document.getElementById('w1ad-tab-content'); if (panel) panel.style.display = 'none';
   const st = document.getElementById('settings-tab-content'); if (st) st.style.display = 'block';
