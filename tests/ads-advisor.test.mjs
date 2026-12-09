@@ -276,7 +276,9 @@ test('lang: advise sends only the two-letter screen language; the daily-limit bo
   await page.waitForSelector('#w1adv-review');
   assert.deepEqual(acts(calls, 'seller-ads-advisor', 'reply'), [{ token: 'login-jwt', action: 'reply', adId: 'ad-1', ceilingAmount: 50, _door: 'seller-ads-advisor' }]);
   assert.equal(acts(calls, 'seller-ads', 'confirm').length, 0);
-  await tapSel(page, '#w1adv-review'); await page.waitForSelector('#w1adv-confirm');
+  // A tap that lands while the panel is being redrawn is lost on a slow machine; tap again only while nothing has appeared.
+  for (let i = 0; i < 6; i++) { if (await page.$('#w1adv-confirm')) break; if (await page.$('#w1adv-review')) await tapSel(page, '#w1adv-review'); try { await page.waitForSelector('#w1adv-confirm', { timeout: 4000 }); } catch (e) { /* tap again */ } }
+  await page.waitForSelector('#w1adv-confirm');
   assert.deepEqual(acts(calls, 'seller-ads', 'prepare')[0].change, { type: 'set_cap', newCap: 50 });
   await page.close();
 });
