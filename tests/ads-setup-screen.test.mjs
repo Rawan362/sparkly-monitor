@@ -187,3 +187,29 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
+
+test('Choose Page is never silent: an empty list, a refusal, a closed door and a lost connection each show a plain message, and a later tap works', { skip }, async () => {
+  const cases = [
+    ['empty', () => ({ json: { ok: true, pages: [] } }), /^No Pages found\. Reconnect Ads and tick your Page\.$/],
+    ['no usable ids', () => ({ json: { ok: true, pages: [{ id: 'x', name: 'Bad' }] } }), /^No Pages found\. Reconnect Ads and tick your Page\.$/],
+    ['refused', () => ({ json: { ok: false, code: 'weird_code' } }), /^Could not load your Pages\. Try again\.$/],
+    ['door closed (503)', () => ({ status: 503, json: { ok: false } }), /^Could not load your Pages\. Try again\.$/],
+    ['connection lost', () => ({ abort: true }), /^Could not reach the server\./]
+  ];
+  for (const [name, pagesAnswer, re] of cases) {
+    let good = false;
+    const { page, sc } = await openApp(() => ({ json: CONN }), (b) => (b.action === 'pages' ? (good ? { json: PAGES } : pagesAnswer()) : { json: CHECK() }));
+    await load(page); await waitSetup(page);
+    await page.evaluate(() => document.querySelector('[data-w1-as="Choose Page"]').click());
+    await page.waitForFunction((src) => new RegExp(src).test(document.getElementById('w1-as-msg').textContent), re.source);
+    assert.match(await page.$eval('#w1-as-msg', (e) => e.textContent), re, name);
+    assert.notEqual(await page.$('[data-w1-as="Choose Page"]'), null, name + ': the button stays');
+    assert.equal(await page.$('#w1-as-picker'), null, name);
+    good = true;
+    await page.evaluate(() => document.querySelector('[data-w1-as="Choose Page"]').click());
+    await page.waitForSelector('#w1-as-picker [data-page]');
+    assert.equal(await page.$eval('#w1-as-msg', (e) => e.textContent), '', name + ': the message clears');
+    assert.equal(acts(sc, 'pages').length, 2, name);
+    await page.close();
+  }
+});
