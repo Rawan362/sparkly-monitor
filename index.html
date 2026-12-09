@@ -4240,6 +4240,32 @@
   html[data-theme="dark"] #w1sh-tab-content { color-scheme: dark; }
   #w1sh-biz-link-row { padding: 10px 20px 14px; }
   #w1sh-biz-link { min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--w1-edge); background: transparent; color: var(--text); font-size: 14.5px; cursor: pointer; }
+  /* w1-shipping-signup:css:start */
+  #w1sa { display: none; position: fixed; inset: 0; z-index: 400; flex-direction: column; background: var(--bg); color: var(--text); color-scheme: light; }
+  html[data-theme="dark"] #w1sa { color-scheme: dark; }
+  #w1sa.open { display: flex; }
+  #w1sa-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #w1sa-title { font-weight: 700; font-size: 17px; font-family: var(--font-display); flex: 1; text-align: center; }
+  #w1sa-x { border: none; background: none; color: var(--text); cursor: pointer; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; }
+  #w1sa-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; }
+  #w1sa-wrap { max-width: 560px; margin: 0 auto; width: 100%; }
+  #w1sa-wrap * { max-width: 100%; overflow-wrap: anywhere; }
+  #w1sa-wrap .card { padding: 12px 14px; margin: 0 0 10px; background: var(--panel); border: 1px solid var(--w1-edge); border-radius: 10px; }
+  #w1sa-wrap .name { font-size: 14px; color: var(--w1-subtle); }
+  #w1sa-wrap .val { font-size: 16px; font-weight: 600; margin: 2px 0 4px; }
+  #w1sa-wrap .note { font-size: 13px; color: var(--w1-subtle); }
+  #w1sa-wrap label { display: block; margin: 10px 0 4px; font-size: 14px; font-weight: 600; }
+  #w1sa-wrap input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; font-size: 16px; border-radius: 10px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); }
+  #w1sa-wrap button { min-height: 44px; padding: 10px 16px; margin: 8px 8px 0 0; font-size: 15px; border-radius: 10px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); cursor: pointer; }
+  #w1sa-wrap button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  #w1sa-wrap button:disabled { opacity: .55; cursor: default; }
+  #w1sa-msg { margin: 10px 0; font-size: 14px; line-height: 1.45; }
+  #w1sa-msg.bad { color: var(--w1-danger-text); }
+  #w1sa-foot { flex-shrink: 0; display: flex; justify-content: center; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg); }
+  #w1sa-done { min-height: 44px; min-width: 160px; padding: 10px 28px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; }
+  #w1sa button:focus-visible, #w1sa input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 520px) { #w1sa-done { width: 100%; } #w1sa-wrap button { width: 100%; margin-right: 0; } }
+  /* w1-shipping-signup:css:end */
   @media (max-width: 520px) {
     #w1sh-content { padding: 12px; }
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
@@ -24441,6 +24467,275 @@ async function w1ScLoad() {
 // The list is read when the Shipping window is opened (see the w1-shipping-window block), not when Business settings load.
 </script>
 <!-- w1-shipping-connect-screen:js:end -->
+<!-- w1-shipping-signup:js:start -->
+<script>
+// Shipping connect: "Use my existing account" or "Make a new one", asked once per new connection, one question with two tappable answers. Behind a switch that is OFF.
+// Door (same Shipping Connect door, backend PR 511, flag SHIPPING_SIGNUP, not live yet): accountChoice { connectionId, choice } and signupPreview { connectionId, details }.
+// Existing: the door's nextStep goes on with the usual steps. New: the fields the door names are typed here (secret-looking ones in a secure box, never in a chat bubble),
+// then ONE preview card says exactly what would be sent and that nothing was sent yet. The Confirm button stays off until the door's confirm step exists
+// (signupConfirm, company replies and the waiting-for-activation state are NOT built in the door yet and are not called here). Details are kept in memory for this screen only.
+const W1_SU = { flag: false, id: '', phase: 'choose', busy: false, fields: [], needsAddr: false, details: {}, preview: null, noSignup: false, sent: false, delivery: '', polls: 0 };
+const W1_SU_TEXT = {
+  choiceTitle: 'Do you already have an account with this shipping company?', existing: 'Use my existing account', newAcc: 'Make a new one',
+  noSignup: 'This company has no sign-up here. Use your existing account.', fieldsTitle: 'Your details for the new account',
+  fieldsHelp: 'They go to the shipping company only after you confirm on the next screen.', previewBtn: 'Preview', previewTitle: 'Check before anything is sent',
+  nothingSent: 'Nothing has been sent to the company yet.', confirm: 'Confirm', confirmNot: 'Sending the sign-up is not available yet.', back: 'Back', edit: 'Edit details',
+  hidden: 'Hidden', fill: 'Please fill in: ', addrLine: 'The company will be given this address: ', viaServer: ' (our server address)', viaRelay: ' (a relay address)',
+  working: 'One moment...', required: ' (required)', sending: 'Sending...', sentOk: 'Sent to the shipping company\'s admin.', notSent: 'Not sent. Please try again.', already: 'Already sent. Nothing was sent again.',
+  codes: { details_missing: 'Some details are missing.', bad_input: 'Please check the details.', signup_address_missing: 'The shipping company needs an address first. Nothing was sent.',
+    carrier_not_chosen: 'Choose the shipping company first.', signup_off: 'Sign-up is not available yet.', signup_not_offered: 'This company has no sign-up here. Use your existing account.',
+    activation_not_ready: 'Activation is not ready yet. Please contact support.', activation_not_sent: 'Not sent. Please try again.', signup_send_off: 'Sending is not available yet.', limit: 'Too many tries. Try again later.',
+    failed: 'That did not work. Nothing was changed.', network: 'The connection failed. Nothing was changed.', not_logged_in: 'Please sign out and sign in again, then try once more.' }
+};
+const W1_SU_SECRET = /pass|secret|pin\b|key|token/i;
+function w1SuReset() { W1_SU.sent = false; W1_SU.delivery = ''; W1_SU.polls = 0; W1_SU.id = ''; W1_SU.phase = 'choose'; W1_SU.busy = false; W1_SU.fields = []; W1_SU.needsAddr = false; W1_SU.details = {}; W1_SU.preview = null; W1_SU.noSignup = false; }
+async function w1SuCall(action, extra) {
+  const r = await w1ScCall(action, Object.assign({ connectionId: W1_SU.id }, extra || {}));
+  if (r && r.off) return { ok: false, off: true };
+  if (r && r.ok === true) return r;
+  return { ok: false, code: (r && (r.code || (r.nologin ? 'not_logged_in' : ''))) || 'failed', reason: r && typeof r.reason === 'string' ? r.reason : '', missing: r && Array.isArray(r.missing) ? r.missing : [] };
+}
+function w1SuText(r) { if (r && r.reason === 'E-ACTIVATION-LIMIT') return W1_SU_TEXT.codes.limit; return W1_SU_TEXT.codes[r && r.code] || W1_SU_TEXT.codes.failed; }
+// The door cannot answer (switch off there): the usual steps go on as if this question did not exist.
+function w1SuLeave(nextStep, missing) {
+  W1_SU.id = '';
+  if (typeof nextStep === 'string' && W1_SC.cur) { try { w1ScApplyNext(nextStep, missing); } catch (e) { /* the screen shows the usual steps */ } }
+  w1ScShow();
+}
+function w1SuShow() {
+  const body = w1ScFrame(); if (!body) return;
+  const c = W1_SC.cur;
+  body.appendChild(w1ScEl('div', (w1ScStr(c && c.label) || '-'), 'font-weight:600;'));
+  if (W1_SU.phase === 'fields') return w1SuDrawFields(body);
+  if (W1_SU.phase === 'preview') return w1SuDrawPreview(body);
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.choiceTitle, 'font-size:15px;margin:10px 0 6px;'));
+  const row = w1ScEl('div'); row.id = 'w1su-choice';
+  const ex = w1ScBtn(W1_SU_TEXT.existing, function () { w1SuChoose('existing'); }); ex.id = 'w1su-existing'; ex.disabled = W1_SU.busy; row.appendChild(ex);
+  if (!W1_SU.noSignup) { const nw = w1ScBtn(W1_SU_TEXT.newAcc, function () { w1SuChoose('new'); }); nw.id = 'w1su-new'; nw.disabled = W1_SU.busy; row.appendChild(nw); }
+  body.appendChild(row);
+  if (W1_SU.noSignup) body.appendChild(w1ScEl('div', W1_SU_TEXT.noSignup, 'font-size:13px;margin-top:8px;color:var(--w1-subtle);'));
+}
+async function w1SuChoose(choice) {
+  if (W1_SU.busy) return; W1_SU.busy = true; w1ScMsg(W1_SU_TEXT.working, false);
+  const r = await w1SuCall('accountChoice', { choice: choice });
+  W1_SU.busy = false;
+  if (r.off) { w1SuLeave(); return; }
+  if (r.ok !== true) {
+    if (r.code === 'signup_not_offered') W1_SU.noSignup = true;
+    w1SuShow(); w1ScMsg(w1SuText(r), r.code !== 'signup_not_offered'); return;
+  }
+  if (choice === 'existing') { w1SuLeave(r.nextStep, r.missing); return; }
+  const s = r.signup && typeof r.signup === 'object' ? r.signup : {};
+  W1_SU.fields = (Array.isArray(s.fields) ? s.fields : []).filter(function (f) { return f && typeof f.name === 'string' && /^[A-Za-z0-9_.-]{1,60}$/.test(f.name); })
+    .map(function (f) { return { name: f.name, label: w1ScSafeText(f.label, 80) || f.name, required: f.required === true }; });
+  W1_SU.needsAddr = r.needsServerAddress === true; W1_SU.details = {}; W1_SU.phase = 'fields'; w1SuShow();
+}
+function w1SuDrawFields(body) {
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.fieldsTitle, 'font-weight:600;font-size:14px;margin-top:10px;'));
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.fieldsHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
+  W1_SU.fields.forEach(function (f, i) {
+    const secret = W1_SU_SECRET.test(f.name + ' ' + f.label);
+    const inp = w1ScInput(body, 'w1su-f-' + i, f.label + (f.required ? W1_SU_TEXT.required : ''), { type: secret ? 'password' : 'text' });
+    inp.setAttribute('data-name', f.name); if (secret) inp.setAttribute('autocomplete', 'new-password');
+    inp.value = W1_SU.details[f.name] || '';
+    inp.addEventListener('input', function () { W1_SU.details[f.name] = inp.value; });
+  });
+  const bar = w1ScEl('div', '', 'margin-top:10px;');
+  const go = w1ScBtn(W1_SU_TEXT.previewBtn, w1SuPreview); go.id = 'w1su-preview'; go.disabled = W1_SU.busy; bar.appendChild(go);
+  const back = w1ScBtn(W1_SU_TEXT.back, function () { W1_SU.phase = 'choose'; W1_SU.details = {}; w1SuShow(); }); back.id = 'w1su-back'; bar.appendChild(back);
+  body.appendChild(bar);
+}
+async function w1SuPreview() {
+  if (W1_SU.busy) return;
+  const lack = W1_SU.fields.filter(function (f) { return f.required && !String(W1_SU.details[f.name] || '').trim(); });
+  if (lack.length) { w1ScMsg(W1_SU_TEXT.fill + lack.map(function (f) { return f.label; }).join(', '), true); return; }
+  const details = {}; W1_SU.fields.forEach(function (f) { const v = String(W1_SU.details[f.name] || '').trim(); if (v) details[f.name] = v; });
+  W1_SU.busy = true; w1ScMsg(W1_SU_TEXT.working, false);
+  const r = await w1SuCall('signupPreview', { details: details });
+  W1_SU.busy = false;
+  if (r.off) { w1ScMsg(W1_SU_TEXT.codes.signup_off, true); return; }
+  if (r.ok !== true) {
+    const names = r.missing.map(function (n) { const f = W1_SU.fields.filter(function (x) { return x.name === n; })[0]; return f ? f.label : (typeof n === 'string' ? n : ''); }).filter(Boolean);
+    w1ScMsg(r.code === 'details_missing' && names.length ? W1_SU_TEXT.fill + names.join(', ') : w1SuText(r), true); return;
+  }
+  const p = r.preview && typeof r.preview === 'object' ? r.preview : {};
+  W1_SU.preview = { line: w1ScSafeText(p.line, 400), carrier: w1ScStr(W1_SC.cur && W1_SC.cur.label), fields: (Array.isArray(p.fields) ? p.fields : []).filter(function (f) { return f && typeof f.name === 'string'; }).map(function (f) { return { name: f.name, label: w1ScSafeText(f.label, 80) || f.name, value: w1ScSafeText(f.value, 300) }; }),
+    addr: p.companyNeedsAddress && typeof p.companyNeedsAddress === 'object' ? { value: w1ScSafeText(p.companyNeedsAddress.value, 300), via: p.companyNeedsAddress.via === 'relay' ? 'relay' : 'server' } : null };
+  W1_SU.phase = 'preview'; w1SuShow();
+}
+function w1SuDrawPreview(body) {
+  const card = w1ScEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--w1-edge);border-radius:10px;background:var(--panel);'); card.id = 'w1su-card';
+  // ONE plain line (the door's own words, or the same words built here), not a warning banner.
+  const line = W1_SU.preview.line || ('To activate your account, ' + (W1_SU.preview.carrier || 'the shipping company') + '\'s admin receives your username, password and our server address.');
+  const l = w1ScEl('div', line, 'font-size:15px;line-height:1.45;'); l.id = 'w1su-line'; card.appendChild(l);
+  W1_SU.preview.fields.forEach(function (f) {
+    const secret = W1_SU_SECRET.test(f.name + ' ' + f.label);
+    const row = w1ScEl('div', '', 'font-size:14px;margin:4px 0;');
+    row.appendChild(w1ScEl('span', f.label + ': ', 'color:var(--w1-subtle);')); row.appendChild(document.createTextNode(secret ? W1_SU_TEXT.hidden : f.value)); card.appendChild(row);
+  });
+  const st = w1ScEl('div', W1_SU.sent ? (W1_SU.delivery === 'failed' ? W1_SU_TEXT.notSent : (W1_SU.delivery === 'accepted' || !W1_SU.delivery ? W1_SU_TEXT.sending : W1_SU_TEXT.sentOk)) : '', 'font-size:14px;margin-top:8px;'); st.id = 'w1su-status'; st.setAttribute('role', 'status'); card.appendChild(st);
+  const ok = w1ScBtn(W1_SU_TEXT.confirm, w1SuConfirm); ok.id = 'w1su-confirm'; ok.disabled = W1_SU.busy || (W1_SU.sent && W1_SU.delivery !== 'failed'); card.appendChild(ok);
+  const ed = w1ScBtn(W1_SU_TEXT.edit, function () { W1_SU.phase = 'fields'; w1SuShow(); }); ed.id = 'w1su-edit'; ed.disabled = W1_SU.sent && W1_SU.delivery !== 'failed'; card.appendChild(ed);
+  body.appendChild(card);
+}
+// ONE Confirm: the same details are sent again (nothing is kept by the door between preview and confirm). A second tap sends nothing (the door says alreadySent). Delivery is then asked a few times.
+function w1SuLang() { return /^ar/i.test(String((typeof navigator !== 'undefined' && navigator && navigator.language) || '')) ? 'ar' : 'en'; }
+async function w1SuConfirm() {
+  if (W1_SU.busy || (W1_SU.sent && W1_SU.delivery !== 'failed')) return;
+  const details = {}; W1_SU.fields.forEach(function (f) { const v = String(W1_SU.details[f.name] || '').trim(); if (v) details[f.name] = v; });
+  W1_SU.busy = true; w1ScMsg(W1_SU_TEXT.working, false);
+  const r = await w1SuCall('signupConfirm', { details: details, language: w1SuLang() });
+  W1_SU.busy = false;
+  if (r.off) { w1ScMsg(W1_SU_TEXT.codes.signup_send_off, true); w1SuShow(); return; }
+  if (r.ok !== true) { w1SuShow(); w1ScMsg(w1SuText(r), true); return; }
+  w1ScMsg(r.alreadySent === true ? W1_SU_TEXT.already : '', false);
+  W1_SU.sent = true; W1_SU.delivery = typeof r.deliveryStatus === 'string' ? r.deliveryStatus : 'accepted'; W1_SU.polls = 0; w1SuShow(); w1SuPoll();
+}
+async function w1SuPoll() {
+  const id = W1_SU.id;
+  while (W1_SU.id === id && id && W1_SU.sent && W1_SU.polls < 10 && ['accepted', 'none', 'unknown', ''].indexOf(W1_SU.delivery) >= 0) {
+    await new Promise(function (res) { setTimeout(res, W1_SU.pollMs || 3000); });
+    if (W1_SU.id !== id) return;
+    W1_SU.polls++;
+    const r = await w1SuCall('signupDelivery', {});
+    if (W1_SU.id !== id) return;
+    if (r.ok === true && typeof r.deliveryStatus === 'string') { W1_SU.delivery = r.deliveryStatus; w1SuShow(); if (r.deliveryStatus === 'failed') w1ScMsg(W1_SU_TEXT.notSent, true); }
+  }
+}
+(function () {
+  const prevAfterStart = window.w1ScAfterStart;
+  window.w1ScAfterStart = function (r) {
+    const out = prevAfterStart.apply(this, arguments);
+    try { if (W1_SU.flag && W1_SC.cur && W1_SC.cur.id && !(typeof r.nextStep === 'string' && r.nextStep !== 'send_document')) { w1SuReset(); W1_SU.id = String(W1_SC.cur.id); w1ScShow(); } } catch (e) { /* the usual steps stay */ }
+    return out;
+  };
+  const prevShow = window.w1ScShow;
+  window.w1ScShow = function () {
+    if (W1_SU.flag && W1_SU.id && W1_SC.cur && String(W1_SC.cur.id) === W1_SU.id) { w1SuShow(); return; }
+    return prevShow.apply(this, arguments);
+  };
+  const prevForget = window.w1ScForget;
+  window.w1ScForget = function () { w1SuReset(); return prevForget.apply(this, arguments); };
+})();
+// ---- Admin view only: the "Shipping settings" window. The admin edits each carrier admin's WhatsApp number and our platform activation number.
+// Door: the same Shipping Connect door, admin login only (adminContactList, adminContactPropose, adminContactConfirm; numbers come back masked, last 4 digits only). The door
+// decides who is an admin; a seller never gets the row (it is only added to the admin Settings window) and the window refuses to open outside the admin view.
+// A change is asked (propose), shown as current and new, and saved only after "Are you sure?" and the admin's own tap (confirm, a token that lives 5 minutes).
+const W1_SA = { busy: false, contacts: null, view: 'list', pending: null, form: null, msg: '', bad: false };
+const W1_SA_TEXT = {
+  title: 'Shipping settings', row: 'Shipping settings', rowHelp: 'The WhatsApp numbers used to activate shipping accounts.', closeWord: 'Close', doneWord: 'Done', working: 'One moment...',
+  carrier: ' admin WhatsApp number', platform: 'Our platform activation number', none: 'Not set', change: 'Change', addCarrier: 'Add a carrier admin number', setPlatform: 'Set the platform activation number',
+  host: 'Shipping company website (for example api.carrier.com)', number: 'WhatsApp number with the country code, digits only, no plus', pnid: 'WhatsApp phone number id (digits only)', review: 'Review the change',
+  sure: 'Are you sure?', from: 'Now: ', to: 'New: ', yes: 'Yes, save', no: 'No, cancel', saved: 'Saved.', back: 'Back', noContacts: 'No numbers are set yet.',
+  bad: 'Please check the website and the number. Digits only.', changedBy: 'Changed ', empty: 'Nothing is set',
+  codes: { admin_only: 'Only an admin can change these.', admin_contacts_bad: 'That number or website is not valid.', admin_token_bad: 'This confirmation expired. Start again.', signup_send_off: 'Not available yet. Nothing was changed.',
+    signup_off: 'Not available yet. Nothing was changed.', not_logged_in: 'Please sign out and sign in again, then try once more.', failed: 'That did not work. Nothing was changed.', network: 'The connection failed. Nothing was changed.' }
+};
+function w1SaById(id) { return document.getElementById(id); }
+function w1SaSay(t, bad) { W1_SA.msg = t || ''; W1_SA.bad = !!bad; const m = w1SaById('w1sa-msg'); if (m) { m.textContent = W1_SA.msg; m.className = bad ? 'bad' : ''; } }
+async function w1SaCall(action, extra) {
+  const r = await w1ScCall(action, extra || {});
+  if (r && r.off) return { ok: false, code: 'signup_send_off' };
+  if (r && r.ok === true) return r;
+  return { ok: false, code: (r && (r.code || (r.nologin ? 'not_logged_in' : ''))) || 'failed' };
+}
+function w1SaText(r) { return W1_SA_TEXT.codes[r && r.code] || W1_SA_TEXT.codes.failed; }
+async function w1SaStep(action, extra, onOk) {
+  if (W1_SA.busy) return; W1_SA.busy = true; w1SaSay(W1_SA_TEXT.working, false);
+  const r = await w1SaCall(action, extra); W1_SA.busy = false;
+  if (r.ok !== true) { w1SaSay(w1SaText(r), true); return; }
+  w1SaSay('', false); onOk(r);
+}
+function w1SaBtn(parent, text, fn, primary, id) { const b = w1ScEl('button', text); b.type = 'button'; if (primary) b.className = 'primary'; if (id) b.id = id; b.onclick = fn; parent.appendChild(b); return b; }
+function w1SaDraw() {
+  const wrap = w1SaById('w1sa-wrap'); if (!wrap) return; while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+  if (W1_SA.view === 'list') {
+    const list = W1_SA.contacts || [];
+    if (!list.length) wrap.appendChild(w1ScEl('p', W1_SA_TEXT.noContacts, 'note'));
+    list.forEach(function (c, i) {
+      const card = w1ScEl('div', '', 'card');
+      card.appendChild(w1ScEl('div', c.kind === 'platform_sender' ? W1_SA_TEXT.platform : (c.carrierKey + W1_SA_TEXT.carrier), 'name'));
+      card.appendChild(w1ScEl('div', c.number || W1_SA_TEXT.none, 'val'));
+      if (c.at) card.appendChild(w1ScEl('div', W1_SA_TEXT.changedBy + c.at.slice(0, 10), 'note'));
+      w1SaBtn(card, W1_SA_TEXT.change, function () { W1_SA.form = { kind: c.kind, carrierKey: c.carrierKey || '' }; W1_SA.view = 'form'; w1SaDraw(); }, false, 'w1sa-change-' + i);
+      wrap.appendChild(card);
+    });
+    w1SaBtn(wrap, W1_SA_TEXT.addCarrier, function () { W1_SA.form = { kind: 'carrier_admin', carrierKey: '', isNew: true }; W1_SA.view = 'form'; w1SaDraw(); }, false, 'w1sa-add');
+    if (!list.some(function (c) { return c.kind === 'platform_sender'; })) w1SaBtn(wrap, W1_SA_TEXT.setPlatform, function () { W1_SA.form = { kind: 'platform_sender', carrierKey: '' }; W1_SA.view = 'form'; w1SaDraw(); }, false, 'w1sa-platform');
+  } else if (W1_SA.view === 'form') {
+    const f = W1_SA.form;
+    if (f.kind === 'carrier_admin') {
+      wrap.appendChild(w1ScEl('label', W1_SA_TEXT.host)).setAttribute('for', 'w1sa-host');
+      const h = document.createElement('input'); h.id = 'w1sa-host'; h.autocomplete = 'off'; h.value = f.carrierKey; h.disabled = !f.isNew; wrap.appendChild(h);
+    }
+    wrap.appendChild(w1ScEl('label', f.kind === 'platform_sender' ? W1_SA_TEXT.pnid : W1_SA_TEXT.number)).setAttribute('for', 'w1sa-value');
+    const v = document.createElement('input'); v.id = 'w1sa-value'; v.autocomplete = 'off'; v.setAttribute('inputmode', 'numeric'); v.maxLength = 20; wrap.appendChild(v);
+    w1SaBtn(wrap, W1_SA_TEXT.review, w1SaPropose, true, 'w1sa-review');
+    w1SaBtn(wrap, W1_SA_TEXT.back, function () { W1_SA.view = 'list'; w1SaDraw(); }, false, 'w1sa-back');
+  } else if (W1_SA.view === 'sure') {
+    const c = W1_SA.pending.change;
+    wrap.appendChild(w1ScEl('h3', W1_SA_TEXT.sure));
+    wrap.appendChild(w1ScEl('div', c.kind === 'platform_sender' ? W1_SA_TEXT.platform : (c.carrierKey + W1_SA_TEXT.carrier), 'name'));
+    wrap.appendChild(w1ScEl('div', W1_SA_TEXT.from + (c.current || W1_SA_TEXT.none), 'val')); wrap.appendChild(w1ScEl('div', W1_SA_TEXT.to + c.next, 'val'));
+    w1SaBtn(wrap, W1_SA_TEXT.yes, w1SaSave, true, 'w1sa-yes');
+    w1SaBtn(wrap, W1_SA_TEXT.no, function () { W1_SA.pending = null; W1_SA.view = 'list'; w1SaDraw(); }, false, 'w1sa-no');
+  }
+  if (W1_SA.msg) w1SaSay(W1_SA.msg, W1_SA.bad);
+}
+function w1SaPropose() {
+  const f = W1_SA.form; const v = String((w1SaById('w1sa-value') || {}).value || '').trim(); const host = f.kind === 'carrier_admin' ? String((w1SaById('w1sa-host') || {}).value || '').trim().toLowerCase() : '';
+  if (!/^[0-9]{6,20}$/.test(v) || (f.kind === 'carrier_admin' && !/^[a-z0-9][a-z0-9.-]{2,99}$/.test(host))) { w1SaSay(W1_SA_TEXT.bad, true); return; }
+  const body = { kind: f.kind, value: v }; if (f.kind === 'carrier_admin') body.carrierKey = host;
+  w1SaStep('adminContactPropose', body, function (r) {
+    const c = r.change && typeof r.change === 'object' ? r.change : {};
+    if (r.needsConfirm !== true || typeof r.confirmToken !== 'string' || !r.confirmToken) { w1SaSay(W1_SA_TEXT.codes.failed, true); return; }
+    W1_SA.pending = { token: r.confirmToken, change: { kind: c.kind === 'platform_sender' ? 'platform_sender' : 'carrier_admin', carrierKey: w1ScSafeText(c.carrierKey, 100), current: w1ScSafeText(c.current, 40), next: w1ScSafeText(c.next, 40) } };
+    W1_SA.view = 'sure'; w1SaDraw();
+  });
+}
+function w1SaSave() {
+  const p = W1_SA.pending; if (!p) return;
+  w1SaStep('adminContactConfirm', { confirmToken: p.token }, function () { W1_SA.pending = null; W1_SA.view = 'list'; w1SaLoad(W1_SA_TEXT.saved); });
+}
+function w1SaLoad(note) {
+  w1SaStep('adminContactList', {}, function (r) {
+    W1_SA.contacts = (Array.isArray(r.contacts) ? r.contacts : []).filter(function (c) { return c && (c.kind === 'carrier_admin' || c.kind === 'platform_sender'); })
+      .map(function (c) { return { kind: c.kind, carrierKey: w1ScSafeText(c.carrierKey, 100), number: w1ScSafeText(c.number, 40), at: w1ScSafeText(c.at, 40) }; });
+    W1_SA.view = 'list'; w1SaDraw(); if (note) w1SaSay(note, false);
+  });
+}
+function w1SaBuild() {
+  if (w1SaById('w1sa')) return;
+  const o = document.createElement('div'); o.id = 'w1sa'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', W1_SA_TEXT.title);
+  const head = w1ScEl('div'); head.id = 'w1sa-head'; const sp = w1ScEl('span'); sp.style.cssText = 'width:44px;'; head.appendChild(sp);
+  const t = w1ScEl('span', W1_SA_TEXT.title); t.id = 'w1sa-title'; head.appendChild(t);
+  const x = document.createElement('button'); x.id = 'w1sa-x'; x.type = 'button'; x.setAttribute('data-w1-close', ''); x.setAttribute('aria-label', W1_SA_TEXT.closeWord); x.title = W1_SA_TEXT.closeWord;
+  { const NS = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('viewBox', '0 0 24 24'); sv.setAttribute('width', '18'); sv.setAttribute('height', '18'); sv.setAttribute('fill', 'none'); sv.setAttribute('stroke', 'currentColor'); sv.setAttribute('stroke-width', '2'); sv.setAttribute('stroke-linecap', 'round'); sv.setAttribute('aria-hidden', 'true');
+    [[6, 6, 18, 18], [18, 6, 6, 18]].forEach(function (c) { const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', c[0]); l.setAttribute('y1', c[1]); l.setAttribute('x2', c[2]); l.setAttribute('y2', c[3]); sv.appendChild(l); }); x.appendChild(sv); }
+  x.onclick = function () { w1SaClose(); }; head.appendChild(x); o.appendChild(head);
+  const body = w1ScEl('div'); body.id = 'w1sa-body'; const wrap = w1ScEl('div'); wrap.id = 'w1sa-wrap'; body.appendChild(wrap);
+  const msg = w1ScEl('div'); msg.id = 'w1sa-msg'; msg.setAttribute('role', 'status'); body.appendChild(msg); o.appendChild(body);
+  const foot = w1ScEl('div'); foot.id = 'w1sa-foot'; const d = w1ScEl('button', W1_SA_TEXT.doneWord); d.id = 'w1sa-done'; d.type = 'button'; d.setAttribute('data-w1-done', ''); d.onclick = function () { w1SaClose(); };
+  foot.appendChild(d); o.appendChild(foot); document.body.appendChild(o);
+}
+function w1SaClose() { const o = w1SaById('w1sa'); if (o) o.remove(); W1_SA.busy = false; W1_SA.contacts = null; W1_SA.view = 'list'; W1_SA.pending = null; W1_SA.form = null; W1_SA.msg = ''; }
+// Only in the admin view and only with the switch on.
+window.w1SaOpen = function () {
+  if (!W1_SU.flag || typeof W1_ADM === 'undefined' || !W1_ADM.on) return false;
+  w1SaClose(); w1SaBuild(); w1SaById('w1sa').classList.add('open'); w1SaDraw(); w1SaLoad(''); return true;
+};
+window.addEventListener('load', function () {
+  const prev = window.w1AdmDrawRows; if (typeof prev !== 'function') return;
+  window.w1AdmDrawRows = function () {
+    prev.apply(this, arguments);
+    if (!W1_SU.flag || !W1_ADM.on) return;
+    const box = document.getElementById('w1adm-rows'); if (!box || document.getElementById('w1adm-shipping')) return;
+    const b = w1ScEl('button', W1_SA_TEXT.row, 'w1adm-row'); b.type = 'button'; b.id = 'w1adm-shipping'; b.appendChild(w1ScEl('small', W1_SA_TEXT.rowHelp)); b.onclick = function () { window.w1SaOpen(); };
+    const seller = document.getElementById('w1adm-seller'); box.insertBefore(b, seller || null);
+  };
+});
+</script>
+<!-- w1-shipping-signup:js:end -->
 <!-- w1-ads-chat-screen:js:start -->
 <script>
 // "Ad campaigns" chat: its OWN new chat in the Ads section (it does not touch, wrap or reuse the main AI chat). One plain question at a time until the door's checklist says the draft is complete (the door
@@ -27378,7 +27673,8 @@ function w1AdmDecorate() {
     if (head) {
       const spacer = head.lastElementChild;
       const x = w1AdmEl('button', '', 'w1adm-x'); x.type = 'button'; x.setAttribute('data-w1-close', ''); x.setAttribute('aria-label', W1_ADM_TEXT.closeWord); x.title = W1_ADM_TEXT.closeWord;
-      x.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+      { const NS = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('viewBox', '0 0 24 24'); sv.setAttribute('width', '18'); sv.setAttribute('height', '18'); sv.setAttribute('fill', 'none'); sv.setAttribute('stroke', 'currentColor'); sv.setAttribute('stroke-width', '2'); sv.setAttribute('stroke-linecap', 'round'); sv.setAttribute('aria-hidden', 'true');
+        [[6, 6, 18, 18], [18, 6, 6, 18]].forEach(function (c) { const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', c[0]); l.setAttribute('y1', c[1]); l.setAttribute('x2', c[2]); l.setAttribute('y2', c[3]); sv.appendChild(l); }); x.appendChild(sv); }
       x.onclick = function () { window[p[1]](); };
       if (spacer && spacer.tagName === 'SPAN') head.replaceChild(x, spacer); else head.appendChild(x);
     }
