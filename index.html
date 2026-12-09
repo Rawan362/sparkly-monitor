@@ -4240,11 +4240,83 @@
   html[data-theme="dark"] #w1sh-tab-content { color-scheme: dark; }
   #w1sh-biz-link-row { padding: 10px 20px 14px; }
   #w1sh-biz-link { min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--w1-edge); background: transparent; color: var(--text); font-size: 14.5px; cursor: pointer; }
+  /* w1-shipping-signup:css:start */
+  #w1sa { display: none; position: fixed; inset: 0; z-index: 400; flex-direction: column; background: var(--bg); color: var(--text); color-scheme: light; }
+  html[data-theme="dark"] #w1sa { color-scheme: dark; }
+  #w1sa.open { display: flex; }
+  #w1sa-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #w1sa-title { font-weight: 700; font-size: 17px; font-family: var(--font-display); flex: 1; text-align: center; }
+  #w1sa-x { border: none; background: none; color: var(--text); cursor: pointer; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; }
+  #w1sa-body { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; }
+  #w1sa-wrap { max-width: 560px; margin: 0 auto; width: 100%; }
+  #w1sa-wrap * { max-width: 100%; overflow-wrap: anywhere; }
+  #w1sa-wrap .card { padding: 12px 14px; margin: 0 0 10px; background: var(--panel); border: 1px solid var(--w1-edge); border-radius: 10px; }
+  #w1sa-wrap .name { font-size: 14px; color: var(--w1-subtle); }
+  #w1sa-wrap .val { font-size: 16px; font-weight: 600; margin: 2px 0 4px; }
+  #w1sa-wrap .note { font-size: 13px; color: var(--w1-subtle); }
+  #w1sa-wrap label { display: block; margin: 10px 0 4px; font-size: 14px; font-weight: 600; }
+  #w1sa-wrap input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; font-size: 16px; border-radius: 10px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); }
+  #w1sa-wrap button { min-height: 44px; padding: 10px 16px; margin: 8px 8px 0 0; font-size: 15px; border-radius: 10px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); cursor: pointer; }
+  #w1sa-wrap button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  #w1sa-wrap button:disabled { opacity: .55; cursor: default; }
+  #w1sa-msg { margin: 10px 0; font-size: 14px; line-height: 1.45; }
+  #w1sa-msg.bad { color: var(--w1-danger-text); }
+  #w1sa-foot { flex-shrink: 0; display: flex; justify-content: center; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--bg); }
+  #w1sa-done { min-height: 44px; min-width: 160px; padding: 10px 28px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; }
+  #w1sa button:focus-visible, #w1sa input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 520px) { #w1sa-done { width: 100%; } #w1sa-wrap button { width: 100%; margin-right: 0; } }
+  /* w1-shipping-signup:css:end */
   @media (max-width: 520px) {
     #w1sh-content { padding: 12px; }
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-model-picker:css:start */
+  #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+  #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
+  #w1mp .w1mp-note { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; color: var(--w1-subtle); }
+  #w1mp .w1mp-state { margin: 0 0 10px; font-size: 14px; line-height: 1.45; color: var(--text); }
+  #w1mp .w1mp-state.bad { color: var(--w1-danger-text); }
+  #w1mp .w1mp-opt, #w1mp2 .w1mp-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; min-height: 44px; margin: 0 0 8px; padding: 10px 12px; background: var(--bg); color: var(--text); border: 1px solid var(--w1-edge); border-radius: 10px; font-size: 15px; cursor: pointer; }
+  #w1mp .w1mp-opt[aria-checked="true"], #w1mp2 .w1mp-opt[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  #w1mp .w1mp-dot, #w1mp2 .w1mp-dot { flex: 0 0 16px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--w1-edge); }
+  #w1mp .w1mp-opt[aria-checked="true"] .w1mp-dot, #w1mp2 .w1mp-opt[aria-checked="true"] .w1mp-dot { border-color: var(--accent); background: var(--accent); }
+  #w1mp .w1mp-opt small, #w1mp2 .w1mp-opt small { display: block; font-size: 12.5px; color: var(--w1-subtle); }
+  #w1mp .w1mp-btn, #w1mp2 .w1mp-btn { min-height: 44px; padding: 10px 18px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; margin: 4px 8px 0 0; }
+  #w1mp .w1mp-btn.sec, #w1mp2 .w1mp-btn.sec { background: none; color: var(--text); border-color: var(--w1-edge); }
+  #w1mp .w1mp-btn:disabled, #w1mp2 .w1mp-btn:disabled { opacity: .55; cursor: default; }
+  #w1mp2 { margin: 0 0 16px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+  #w1mp2 .w1mp-note { margin: 0 0 10px; font-size: 13.5px; color: var(--w1-subtle); }
+  #w1mp2 label { display: block; margin: 8px 0 4px; font-size: 14px; font-weight: 600; color: var(--text); }
+  #w1mp2 select { width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--w1-edge); background: var(--bg); color: var(--text); font-size: 15px; }
+  #w1mp *, #w1mp2 * { max-width: 100%; overflow-wrap: anywhere; }
+  .w1mp-x { border: none; background: none; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; }
+  #w1mp button:focus-visible, #w1mp2 select:focus-visible, .w1mp-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* w1-model-picker:css:end */
+  /* w1-ads-guided:css:start */
+  #w1agr-tab-content, #w1agn-tab-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  #w1agr-header-row, #w1agn-header-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #w1agr-header-row button, #w1agn-header-row button { border: none; background: none; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; }
+  #w1agr-title, #w1agn-title { font-weight: 700; font-size: 17px; font-family: var(--font-display); flex: 1; text-align: center; }
+  #w1agr-content, #w1agn-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; }
+  #w1agr-wrap, #w1agn-wrap { max-width: 640px; margin: 0 auto; width: 100%; }
+  #w1agr-wrap *, #w1agn-wrap * { max-width: 100%; overflow-wrap: anywhere; }
+  .w1ag-note { margin: 0 0 12px; font-size: 14px; line-height: 1.45; color: var(--text); }
+  .w1ag-note:empty { display: none; }
+  .w1ag-banner { font-weight: 700; font-size: 15px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--w1-edge); border-radius: 10px; color: var(--text); }
+  .w1ag-card { margin: 0 0 10px; padding: 12px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--w1-edge); border-radius: 10px; font-size: 14px; }
+  .w1ag-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 700; }
+  .w1ag-state { font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .w1ag-sub { margin-top: 3px; font-size: 13px; line-height: 1.4; color: var(--w1-subtle); }
+  .w1ag-based { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+  .w1ag-btn { min-height: 44px; padding: 9px 14px; margin: 8px 8px 0 0; border-radius: 10px; border: 1px solid var(--w1-edge); background: transparent; color: var(--text); font-size: 14px; cursor: pointer; }
+  .w1ag-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .w1ag-pick { display: block; width: 100%; text-align: left; }
+  .w1ag-input { width: 100%; min-height: 44px; padding: 8px; margin-top: 6px; border: 1px solid var(--w1-edge); border-radius: 8px; background: transparent; color: var(--text); box-sizing: border-box; font-size: 16px; }
+  body.w1-ag #w1-as-card { display: none !important; }
+  /* The simple look of the ads chat (flag on): every answer is a full width tap target, one question at a time. */
+  body.w1-ag #w1-cc-area button { display: block; width: 100%; min-height: 44px; text-align: left; margin: 6px 0 0 0 !important; font-size: 15px !important; }
+  /* w1-ads-guided:css:end */
   /* w1-admin-view:css:start */
   #w1adm-nav { display: none; position: fixed; left: 0; right: 0; bottom: 0; height: 56px; z-index: 300; background: var(--panel); border-top: 1px solid var(--border); }
   body.w1-adm #w1adm-nav { display: flex; }
@@ -4901,6 +4973,38 @@
       <div class="w1x-footer"><button type="button" class="w1x-done" data-w1-done onclick="closeAdsWindow()">Done</button></div>
     </div>
     <!-- w1-ads-window:html:end -->
+    <!-- w1-ads-guided:html:start -->
+    <div id="w1agr-tab-content" style="display:none;">
+      <div id="w1agr-header-row">
+        <span style="width:44px;"></span>
+        <span id="w1agr-title">Get ready</span>
+        <button type="button" data-w1-close onclick="closeGuidedReady()" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div id="w1agr-content">
+        <div id="w1agr-wrap">
+          <div id="w1agr-banner" class="w1ag-banner" role="status"></div>
+          <div id="w1agr-note" class="w1ag-note" role="status"></div>
+          <div id="w1agr-rows"></div>
+          <button type="button" class="w1ag-btn" id="w1agr-again" onclick="w1AgReadyLoad()">Check again</button>
+        </div>
+      </div>
+      <div class="w1x-footer"><button type="button" class="w1x-done" data-w1-done onclick="closeGuidedReady()">Done</button></div>
+    </div>
+    <div id="w1agn-tab-content" style="display:none;">
+      <div id="w1agn-header-row">
+        <span style="width:44px;"></span>
+        <span id="w1agn-title">Ad advice</span>
+        <button type="button" data-w1-close onclick="closeGuidedAdvice()" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div id="w1agn-content">
+        <div id="w1agn-wrap">
+          <div id="w1agn-note" class="w1ag-note" role="status"></div>
+          <div id="w1agn-cards"></div>
+        </div>
+      </div>
+      <div class="w1x-footer"><button type="button" class="w1x-done" data-w1-done onclick="closeGuidedAdvice()">Done</button></div>
+    </div>
+    <!-- w1-ads-guided:html:end -->
     <!-- w1-admin-view:html:start -->
     <div id="w1adm-tab-content" style="display:none;">
       <div id="w1adm-header-row">
@@ -24576,6 +24680,275 @@ async function w1ScLoad() {
 // The list is read when the Shipping window is opened (see the w1-shipping-window block), not when Business settings load.
 </script>
 <!-- w1-shipping-connect-screen:js:end -->
+<!-- w1-shipping-signup:js:start -->
+<script>
+// Shipping connect: "Use my existing account" or "Make a new one", asked once per new connection, one question with two tappable answers. Behind a switch that is OFF.
+// Door (same Shipping Connect door, backend PR 511, flag SHIPPING_SIGNUP, not live yet): accountChoice { connectionId, choice } and signupPreview { connectionId, details }.
+// Existing: the door's nextStep goes on with the usual steps. New: the fields the door names are typed here (secret-looking ones in a secure box, never in a chat bubble),
+// then ONE preview card says exactly what would be sent and that nothing was sent yet. The Confirm button stays off until the door's confirm step exists
+// (signupConfirm, company replies and the waiting-for-activation state are NOT built in the door yet and are not called here). Details are kept in memory for this screen only.
+const W1_SU = { flag: false, id: '', phase: 'choose', busy: false, fields: [], needsAddr: false, details: {}, preview: null, noSignup: false, sent: false, delivery: '', polls: 0 };
+const W1_SU_TEXT = {
+  choiceTitle: 'Do you already have an account with this shipping company?', existing: 'Use my existing account', newAcc: 'Make a new one',
+  noSignup: 'This company has no sign-up here. Use your existing account.', fieldsTitle: 'Your details for the new account',
+  fieldsHelp: 'They go to the shipping company only after you confirm on the next screen.', previewBtn: 'Preview', previewTitle: 'Check before anything is sent',
+  nothingSent: 'Nothing has been sent to the company yet.', confirm: 'Confirm', confirmNot: 'Sending the sign-up is not available yet.', back: 'Back', edit: 'Edit details',
+  hidden: 'Hidden', fill: 'Please fill in: ', addrLine: 'The company will be given this address: ', viaServer: ' (our server address)', viaRelay: ' (a relay address)',
+  working: 'One moment...', required: ' (required)', sending: 'Sending...', sentOk: 'Sent to the shipping company\'s admin.', notSent: 'Not sent. Please try again.', already: 'Already sent. Nothing was sent again.',
+  codes: { details_missing: 'Some details are missing.', bad_input: 'Please check the details.', signup_address_missing: 'The shipping company needs an address first. Nothing was sent.',
+    carrier_not_chosen: 'Choose the shipping company first.', signup_off: 'Sign-up is not available yet.', signup_not_offered: 'This company has no sign-up here. Use your existing account.',
+    activation_not_ready: 'Activation is not ready yet. Please contact support.', activation_not_sent: 'Not sent. Please try again.', signup_send_off: 'Sending is not available yet.', limit: 'Too many tries. Try again later.',
+    failed: 'That did not work. Nothing was changed.', network: 'The connection failed. Nothing was changed.', not_logged_in: 'Please sign out and sign in again, then try once more.' }
+};
+const W1_SU_SECRET = /pass|secret|pin\b|key|token/i;
+function w1SuReset() { W1_SU.sent = false; W1_SU.delivery = ''; W1_SU.polls = 0; W1_SU.id = ''; W1_SU.phase = 'choose'; W1_SU.busy = false; W1_SU.fields = []; W1_SU.needsAddr = false; W1_SU.details = {}; W1_SU.preview = null; W1_SU.noSignup = false; }
+async function w1SuCall(action, extra) {
+  const r = await w1ScCall(action, Object.assign({ connectionId: W1_SU.id }, extra || {}));
+  if (r && r.off) return { ok: false, off: true };
+  if (r && r.ok === true) return r;
+  return { ok: false, code: (r && (r.code || (r.nologin ? 'not_logged_in' : ''))) || 'failed', reason: r && typeof r.reason === 'string' ? r.reason : '', missing: r && Array.isArray(r.missing) ? r.missing : [] };
+}
+function w1SuText(r) { if (r && r.reason === 'E-ACTIVATION-LIMIT') return W1_SU_TEXT.codes.limit; return W1_SU_TEXT.codes[r && r.code] || W1_SU_TEXT.codes.failed; }
+// The door cannot answer (switch off there): the usual steps go on as if this question did not exist.
+function w1SuLeave(nextStep, missing) {
+  W1_SU.id = '';
+  if (typeof nextStep === 'string' && W1_SC.cur) { try { w1ScApplyNext(nextStep, missing); } catch (e) { /* the screen shows the usual steps */ } }
+  w1ScShow();
+}
+function w1SuShow() {
+  const body = w1ScFrame(); if (!body) return;
+  const c = W1_SC.cur;
+  body.appendChild(w1ScEl('div', (w1ScStr(c && c.label) || '-'), 'font-weight:600;'));
+  if (W1_SU.phase === 'fields') return w1SuDrawFields(body);
+  if (W1_SU.phase === 'preview') return w1SuDrawPreview(body);
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.choiceTitle, 'font-size:15px;margin:10px 0 6px;'));
+  const row = w1ScEl('div'); row.id = 'w1su-choice';
+  const ex = w1ScBtn(W1_SU_TEXT.existing, function () { w1SuChoose('existing'); }); ex.id = 'w1su-existing'; ex.disabled = W1_SU.busy; row.appendChild(ex);
+  if (!W1_SU.noSignup) { const nw = w1ScBtn(W1_SU_TEXT.newAcc, function () { w1SuChoose('new'); }); nw.id = 'w1su-new'; nw.disabled = W1_SU.busy; row.appendChild(nw); }
+  body.appendChild(row);
+  if (W1_SU.noSignup) body.appendChild(w1ScEl('div', W1_SU_TEXT.noSignup, 'font-size:13px;margin-top:8px;color:var(--w1-subtle);'));
+}
+async function w1SuChoose(choice) {
+  if (W1_SU.busy) return; W1_SU.busy = true; w1ScMsg(W1_SU_TEXT.working, false);
+  const r = await w1SuCall('accountChoice', { choice: choice });
+  W1_SU.busy = false;
+  if (r.off) { w1SuLeave(); return; }
+  if (r.ok !== true) {
+    if (r.code === 'signup_not_offered') W1_SU.noSignup = true;
+    w1SuShow(); w1ScMsg(w1SuText(r), r.code !== 'signup_not_offered'); return;
+  }
+  if (choice === 'existing') { w1SuLeave(r.nextStep, r.missing); return; }
+  const s = r.signup && typeof r.signup === 'object' ? r.signup : {};
+  W1_SU.fields = (Array.isArray(s.fields) ? s.fields : []).filter(function (f) { return f && typeof f.name === 'string' && /^[A-Za-z0-9_.-]{1,60}$/.test(f.name); })
+    .map(function (f) { return { name: f.name, label: w1ScSafeText(f.label, 80) || f.name, required: f.required === true }; });
+  W1_SU.needsAddr = r.needsServerAddress === true; W1_SU.details = {}; W1_SU.phase = 'fields'; w1SuShow();
+}
+function w1SuDrawFields(body) {
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.fieldsTitle, 'font-weight:600;font-size:14px;margin-top:10px;'));
+  body.appendChild(w1ScEl('div', W1_SU_TEXT.fieldsHelp, 'font-size:12.5px;color:var(--w1-subtle);'));
+  W1_SU.fields.forEach(function (f, i) {
+    const secret = W1_SU_SECRET.test(f.name + ' ' + f.label);
+    const inp = w1ScInput(body, 'w1su-f-' + i, f.label + (f.required ? W1_SU_TEXT.required : ''), { type: secret ? 'password' : 'text' });
+    inp.setAttribute('data-name', f.name); if (secret) inp.setAttribute('autocomplete', 'new-password');
+    inp.value = W1_SU.details[f.name] || '';
+    inp.addEventListener('input', function () { W1_SU.details[f.name] = inp.value; });
+  });
+  const bar = w1ScEl('div', '', 'margin-top:10px;');
+  const go = w1ScBtn(W1_SU_TEXT.previewBtn, w1SuPreview); go.id = 'w1su-preview'; go.disabled = W1_SU.busy; bar.appendChild(go);
+  const back = w1ScBtn(W1_SU_TEXT.back, function () { W1_SU.phase = 'choose'; W1_SU.details = {}; w1SuShow(); }); back.id = 'w1su-back'; bar.appendChild(back);
+  body.appendChild(bar);
+}
+async function w1SuPreview() {
+  if (W1_SU.busy) return;
+  const lack = W1_SU.fields.filter(function (f) { return f.required && !String(W1_SU.details[f.name] || '').trim(); });
+  if (lack.length) { w1ScMsg(W1_SU_TEXT.fill + lack.map(function (f) { return f.label; }).join(', '), true); return; }
+  const details = {}; W1_SU.fields.forEach(function (f) { const v = String(W1_SU.details[f.name] || '').trim(); if (v) details[f.name] = v; });
+  W1_SU.busy = true; w1ScMsg(W1_SU_TEXT.working, false);
+  const r = await w1SuCall('signupPreview', { details: details });
+  W1_SU.busy = false;
+  if (r.off) { w1ScMsg(W1_SU_TEXT.codes.signup_off, true); return; }
+  if (r.ok !== true) {
+    const names = r.missing.map(function (n) { const f = W1_SU.fields.filter(function (x) { return x.name === n; })[0]; return f ? f.label : (typeof n === 'string' ? n : ''); }).filter(Boolean);
+    w1ScMsg(r.code === 'details_missing' && names.length ? W1_SU_TEXT.fill + names.join(', ') : w1SuText(r), true); return;
+  }
+  const p = r.preview && typeof r.preview === 'object' ? r.preview : {};
+  W1_SU.preview = { line: w1ScSafeText(p.line, 400), carrier: w1ScStr(W1_SC.cur && W1_SC.cur.label), fields: (Array.isArray(p.fields) ? p.fields : []).filter(function (f) { return f && typeof f.name === 'string'; }).map(function (f) { return { name: f.name, label: w1ScSafeText(f.label, 80) || f.name, value: w1ScSafeText(f.value, 300) }; }),
+    addr: p.companyNeedsAddress && typeof p.companyNeedsAddress === 'object' ? { value: w1ScSafeText(p.companyNeedsAddress.value, 300), via: p.companyNeedsAddress.via === 'relay' ? 'relay' : 'server' } : null };
+  W1_SU.phase = 'preview'; w1SuShow();
+}
+function w1SuDrawPreview(body) {
+  const card = w1ScEl('div', '', 'margin-top:10px;padding:12px;border:1px solid var(--w1-edge);border-radius:10px;background:var(--panel);'); card.id = 'w1su-card';
+  // ONE plain line (the door's own words, or the same words built here), not a warning banner.
+  const line = W1_SU.preview.line || ('To activate your account, ' + (W1_SU.preview.carrier || 'the shipping company') + '\'s admin receives your username, password and our server address.');
+  const l = w1ScEl('div', line, 'font-size:15px;line-height:1.45;'); l.id = 'w1su-line'; card.appendChild(l);
+  W1_SU.preview.fields.forEach(function (f) {
+    const secret = W1_SU_SECRET.test(f.name + ' ' + f.label);
+    const row = w1ScEl('div', '', 'font-size:14px;margin:4px 0;');
+    row.appendChild(w1ScEl('span', f.label + ': ', 'color:var(--w1-subtle);')); row.appendChild(document.createTextNode(secret ? W1_SU_TEXT.hidden : f.value)); card.appendChild(row);
+  });
+  const st = w1ScEl('div', W1_SU.sent ? (W1_SU.delivery === 'failed' ? W1_SU_TEXT.notSent : (W1_SU.delivery === 'accepted' || !W1_SU.delivery ? W1_SU_TEXT.sending : W1_SU_TEXT.sentOk)) : '', 'font-size:14px;margin-top:8px;'); st.id = 'w1su-status'; st.setAttribute('role', 'status'); card.appendChild(st);
+  const ok = w1ScBtn(W1_SU_TEXT.confirm, w1SuConfirm); ok.id = 'w1su-confirm'; ok.disabled = W1_SU.busy || (W1_SU.sent && W1_SU.delivery !== 'failed'); card.appendChild(ok);
+  const ed = w1ScBtn(W1_SU_TEXT.edit, function () { W1_SU.phase = 'fields'; w1SuShow(); }); ed.id = 'w1su-edit'; ed.disabled = W1_SU.sent && W1_SU.delivery !== 'failed'; card.appendChild(ed);
+  body.appendChild(card);
+}
+// ONE Confirm: the same details are sent again (nothing is kept by the door between preview and confirm). A second tap sends nothing (the door says alreadySent). Delivery is then asked a few times.
+function w1SuLang() { return /^ar/i.test(String((typeof navigator !== 'undefined' && navigator && navigator.language) || '')) ? 'ar' : 'en'; }
+async function w1SuConfirm() {
+  if (W1_SU.busy || (W1_SU.sent && W1_SU.delivery !== 'failed')) return;
+  const details = {}; W1_SU.fields.forEach(function (f) { const v = String(W1_SU.details[f.name] || '').trim(); if (v) details[f.name] = v; });
+  W1_SU.busy = true; w1ScMsg(W1_SU_TEXT.working, false);
+  const r = await w1SuCall('signupConfirm', { details: details, language: w1SuLang() });
+  W1_SU.busy = false;
+  if (r.off) { w1ScMsg(W1_SU_TEXT.codes.signup_send_off, true); w1SuShow(); return; }
+  if (r.ok !== true) { w1SuShow(); w1ScMsg(w1SuText(r), true); return; }
+  w1ScMsg(r.alreadySent === true ? W1_SU_TEXT.already : '', false);
+  W1_SU.sent = true; W1_SU.delivery = typeof r.deliveryStatus === 'string' ? r.deliveryStatus : 'accepted'; W1_SU.polls = 0; w1SuShow(); w1SuPoll();
+}
+async function w1SuPoll() {
+  const id = W1_SU.id;
+  while (W1_SU.id === id && id && W1_SU.sent && W1_SU.polls < 10 && ['accepted', 'none', 'unknown', ''].indexOf(W1_SU.delivery) >= 0) {
+    await new Promise(function (res) { setTimeout(res, W1_SU.pollMs || 3000); });
+    if (W1_SU.id !== id) return;
+    W1_SU.polls++;
+    const r = await w1SuCall('signupDelivery', {});
+    if (W1_SU.id !== id) return;
+    if (r.ok === true && typeof r.deliveryStatus === 'string') { W1_SU.delivery = r.deliveryStatus; w1SuShow(); if (r.deliveryStatus === 'failed') w1ScMsg(W1_SU_TEXT.notSent, true); }
+  }
+}
+(function () {
+  const prevAfterStart = window.w1ScAfterStart;
+  window.w1ScAfterStart = function (r) {
+    const out = prevAfterStart.apply(this, arguments);
+    try { if (W1_SU.flag && W1_SC.cur && W1_SC.cur.id && !(typeof r.nextStep === 'string' && r.nextStep !== 'send_document')) { w1SuReset(); W1_SU.id = String(W1_SC.cur.id); w1ScShow(); } } catch (e) { /* the usual steps stay */ }
+    return out;
+  };
+  const prevShow = window.w1ScShow;
+  window.w1ScShow = function () {
+    if (W1_SU.flag && W1_SU.id && W1_SC.cur && String(W1_SC.cur.id) === W1_SU.id) { w1SuShow(); return; }
+    return prevShow.apply(this, arguments);
+  };
+  const prevForget = window.w1ScForget;
+  window.w1ScForget = function () { w1SuReset(); return prevForget.apply(this, arguments); };
+})();
+// ---- Admin view only: the "Shipping settings" window. The admin edits each carrier admin's WhatsApp number and our platform activation number.
+// Door: the same Shipping Connect door, admin login only (adminContactList, adminContactPropose, adminContactConfirm; numbers come back masked, last 4 digits only). The door
+// decides who is an admin; a seller never gets the row (it is only added to the admin Settings window) and the window refuses to open outside the admin view.
+// A change is asked (propose), shown as current and new, and saved only after "Are you sure?" and the admin's own tap (confirm, a token that lives 5 minutes).
+const W1_SA = { busy: false, contacts: null, view: 'list', pending: null, form: null, msg: '', bad: false };
+const W1_SA_TEXT = {
+  title: 'Shipping settings', row: 'Shipping settings', rowHelp: 'The WhatsApp numbers used to activate shipping accounts.', closeWord: 'Close', doneWord: 'Done', working: 'One moment...',
+  carrier: ' admin WhatsApp number', platform: 'Our platform activation number', none: 'Not set', change: 'Change', addCarrier: 'Add a carrier admin number', setPlatform: 'Set the platform activation number',
+  host: 'Shipping company website (for example api.carrier.com)', number: 'WhatsApp number with the country code, digits only, no plus', pnid: 'WhatsApp phone number id (digits only)', review: 'Review the change',
+  sure: 'Are you sure?', from: 'Now: ', to: 'New: ', yes: 'Yes, save', no: 'No, cancel', saved: 'Saved.', back: 'Back', noContacts: 'No numbers are set yet.',
+  bad: 'Please check the website and the number. Digits only.', changedBy: 'Changed ', empty: 'Nothing is set',
+  codes: { admin_only: 'Only an admin can change these.', admin_contacts_bad: 'That number or website is not valid.', admin_token_bad: 'This confirmation expired. Start again.', signup_send_off: 'Not available yet. Nothing was changed.',
+    signup_off: 'Not available yet. Nothing was changed.', not_logged_in: 'Please sign out and sign in again, then try once more.', failed: 'That did not work. Nothing was changed.', network: 'The connection failed. Nothing was changed.' }
+};
+function w1SaById(id) { return document.getElementById(id); }
+function w1SaSay(t, bad) { W1_SA.msg = t || ''; W1_SA.bad = !!bad; const m = w1SaById('w1sa-msg'); if (m) { m.textContent = W1_SA.msg; m.className = bad ? 'bad' : ''; } }
+async function w1SaCall(action, extra) {
+  const r = await w1ScCall(action, extra || {});
+  if (r && r.off) return { ok: false, code: 'signup_send_off' };
+  if (r && r.ok === true) return r;
+  return { ok: false, code: (r && (r.code || (r.nologin ? 'not_logged_in' : ''))) || 'failed' };
+}
+function w1SaText(r) { return W1_SA_TEXT.codes[r && r.code] || W1_SA_TEXT.codes.failed; }
+async function w1SaStep(action, extra, onOk) {
+  if (W1_SA.busy) return; W1_SA.busy = true; w1SaSay(W1_SA_TEXT.working, false);
+  const r = await w1SaCall(action, extra); W1_SA.busy = false;
+  if (r.ok !== true) { w1SaSay(w1SaText(r), true); return; }
+  w1SaSay('', false); onOk(r);
+}
+function w1SaBtn(parent, text, fn, primary, id) { const b = w1ScEl('button', text); b.type = 'button'; if (primary) b.className = 'primary'; if (id) b.id = id; b.onclick = fn; parent.appendChild(b); return b; }
+function w1SaDraw() {
+  const wrap = w1SaById('w1sa-wrap'); if (!wrap) return; while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+  if (W1_SA.view === 'list') {
+    const list = W1_SA.contacts || [];
+    if (!list.length) wrap.appendChild(w1ScEl('p', W1_SA_TEXT.noContacts, 'note'));
+    list.forEach(function (c, i) {
+      const card = w1ScEl('div', '', 'card');
+      card.appendChild(w1ScEl('div', c.kind === 'platform_sender' ? W1_SA_TEXT.platform : (c.carrierKey + W1_SA_TEXT.carrier), 'name'));
+      card.appendChild(w1ScEl('div', c.number || W1_SA_TEXT.none, 'val'));
+      if (c.at) card.appendChild(w1ScEl('div', W1_SA_TEXT.changedBy + c.at.slice(0, 10), 'note'));
+      w1SaBtn(card, W1_SA_TEXT.change, function () { W1_SA.form = { kind: c.kind, carrierKey: c.carrierKey || '' }; W1_SA.view = 'form'; w1SaDraw(); }, false, 'w1sa-change-' + i);
+      wrap.appendChild(card);
+    });
+    w1SaBtn(wrap, W1_SA_TEXT.addCarrier, function () { W1_SA.form = { kind: 'carrier_admin', carrierKey: '', isNew: true }; W1_SA.view = 'form'; w1SaDraw(); }, false, 'w1sa-add');
+    if (!list.some(function (c) { return c.kind === 'platform_sender'; })) w1SaBtn(wrap, W1_SA_TEXT.setPlatform, function () { W1_SA.form = { kind: 'platform_sender', carrierKey: '' }; W1_SA.view = 'form'; w1SaDraw(); }, false, 'w1sa-platform');
+  } else if (W1_SA.view === 'form') {
+    const f = W1_SA.form;
+    if (f.kind === 'carrier_admin') {
+      wrap.appendChild(w1ScEl('label', W1_SA_TEXT.host)).setAttribute('for', 'w1sa-host');
+      const h = document.createElement('input'); h.id = 'w1sa-host'; h.autocomplete = 'off'; h.value = f.carrierKey; h.disabled = !f.isNew; wrap.appendChild(h);
+    }
+    wrap.appendChild(w1ScEl('label', f.kind === 'platform_sender' ? W1_SA_TEXT.pnid : W1_SA_TEXT.number)).setAttribute('for', 'w1sa-value');
+    const v = document.createElement('input'); v.id = 'w1sa-value'; v.autocomplete = 'off'; v.setAttribute('inputmode', 'numeric'); v.maxLength = 20; wrap.appendChild(v);
+    w1SaBtn(wrap, W1_SA_TEXT.review, w1SaPropose, true, 'w1sa-review');
+    w1SaBtn(wrap, W1_SA_TEXT.back, function () { W1_SA.view = 'list'; w1SaDraw(); }, false, 'w1sa-back');
+  } else if (W1_SA.view === 'sure') {
+    const c = W1_SA.pending.change;
+    wrap.appendChild(w1ScEl('h3', W1_SA_TEXT.sure));
+    wrap.appendChild(w1ScEl('div', c.kind === 'platform_sender' ? W1_SA_TEXT.platform : (c.carrierKey + W1_SA_TEXT.carrier), 'name'));
+    wrap.appendChild(w1ScEl('div', W1_SA_TEXT.from + (c.current || W1_SA_TEXT.none), 'val')); wrap.appendChild(w1ScEl('div', W1_SA_TEXT.to + c.next, 'val'));
+    w1SaBtn(wrap, W1_SA_TEXT.yes, w1SaSave, true, 'w1sa-yes');
+    w1SaBtn(wrap, W1_SA_TEXT.no, function () { W1_SA.pending = null; W1_SA.view = 'list'; w1SaDraw(); }, false, 'w1sa-no');
+  }
+  if (W1_SA.msg) w1SaSay(W1_SA.msg, W1_SA.bad);
+}
+function w1SaPropose() {
+  const f = W1_SA.form; const v = String((w1SaById('w1sa-value') || {}).value || '').trim(); const host = f.kind === 'carrier_admin' ? String((w1SaById('w1sa-host') || {}).value || '').trim().toLowerCase() : '';
+  if (!/^[0-9]{6,20}$/.test(v) || (f.kind === 'carrier_admin' && !/^[a-z0-9][a-z0-9.-]{2,99}$/.test(host))) { w1SaSay(W1_SA_TEXT.bad, true); return; }
+  const body = { kind: f.kind, value: v }; if (f.kind === 'carrier_admin') body.carrierKey = host;
+  w1SaStep('adminContactPropose', body, function (r) {
+    const c = r.change && typeof r.change === 'object' ? r.change : {};
+    if (r.needsConfirm !== true || typeof r.confirmToken !== 'string' || !r.confirmToken) { w1SaSay(W1_SA_TEXT.codes.failed, true); return; }
+    W1_SA.pending = { token: r.confirmToken, change: { kind: c.kind === 'platform_sender' ? 'platform_sender' : 'carrier_admin', carrierKey: w1ScSafeText(c.carrierKey, 100), current: w1ScSafeText(c.current, 40), next: w1ScSafeText(c.next, 40) } };
+    W1_SA.view = 'sure'; w1SaDraw();
+  });
+}
+function w1SaSave() {
+  const p = W1_SA.pending; if (!p) return;
+  w1SaStep('adminContactConfirm', { confirmToken: p.token }, function () { W1_SA.pending = null; W1_SA.view = 'list'; w1SaLoad(W1_SA_TEXT.saved); });
+}
+function w1SaLoad(note) {
+  w1SaStep('adminContactList', {}, function (r) {
+    W1_SA.contacts = (Array.isArray(r.contacts) ? r.contacts : []).filter(function (c) { return c && (c.kind === 'carrier_admin' || c.kind === 'platform_sender'); })
+      .map(function (c) { return { kind: c.kind, carrierKey: w1ScSafeText(c.carrierKey, 100), number: w1ScSafeText(c.number, 40), at: w1ScSafeText(c.at, 40) }; });
+    W1_SA.view = 'list'; w1SaDraw(); if (note) w1SaSay(note, false);
+  });
+}
+function w1SaBuild() {
+  if (w1SaById('w1sa')) return;
+  const o = document.createElement('div'); o.id = 'w1sa'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', W1_SA_TEXT.title);
+  const head = w1ScEl('div'); head.id = 'w1sa-head'; const sp = w1ScEl('span'); sp.style.cssText = 'width:44px;'; head.appendChild(sp);
+  const t = w1ScEl('span', W1_SA_TEXT.title); t.id = 'w1sa-title'; head.appendChild(t);
+  const x = document.createElement('button'); x.id = 'w1sa-x'; x.type = 'button'; x.setAttribute('data-w1-close', ''); x.setAttribute('aria-label', W1_SA_TEXT.closeWord); x.title = W1_SA_TEXT.closeWord;
+  { const NS = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('viewBox', '0 0 24 24'); sv.setAttribute('width', '18'); sv.setAttribute('height', '18'); sv.setAttribute('fill', 'none'); sv.setAttribute('stroke', 'currentColor'); sv.setAttribute('stroke-width', '2'); sv.setAttribute('stroke-linecap', 'round'); sv.setAttribute('aria-hidden', 'true');
+    [[6, 6, 18, 18], [18, 6, 6, 18]].forEach(function (c) { const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', c[0]); l.setAttribute('y1', c[1]); l.setAttribute('x2', c[2]); l.setAttribute('y2', c[3]); sv.appendChild(l); }); x.appendChild(sv); }
+  x.onclick = function () { w1SaClose(); }; head.appendChild(x); o.appendChild(head);
+  const body = w1ScEl('div'); body.id = 'w1sa-body'; const wrap = w1ScEl('div'); wrap.id = 'w1sa-wrap'; body.appendChild(wrap);
+  const msg = w1ScEl('div'); msg.id = 'w1sa-msg'; msg.setAttribute('role', 'status'); body.appendChild(msg); o.appendChild(body);
+  const foot = w1ScEl('div'); foot.id = 'w1sa-foot'; const d = w1ScEl('button', W1_SA_TEXT.doneWord); d.id = 'w1sa-done'; d.type = 'button'; d.setAttribute('data-w1-done', ''); d.onclick = function () { w1SaClose(); };
+  foot.appendChild(d); o.appendChild(foot); document.body.appendChild(o);
+}
+function w1SaClose() { const o = w1SaById('w1sa'); if (o) o.remove(); W1_SA.busy = false; W1_SA.contacts = null; W1_SA.view = 'list'; W1_SA.pending = null; W1_SA.form = null; W1_SA.msg = ''; }
+// Only in the admin view and only with the switch on.
+window.w1SaOpen = function () {
+  if (!W1_SU.flag || typeof W1_ADM === 'undefined' || !W1_ADM.on) return false;
+  w1SaClose(); w1SaBuild(); w1SaById('w1sa').classList.add('open'); w1SaDraw(); w1SaLoad(''); return true;
+};
+window.addEventListener('load', function () {
+  const prev = window.w1AdmDrawRows; if (typeof prev !== 'function') return;
+  window.w1AdmDrawRows = function () {
+    prev.apply(this, arguments);
+    if (!W1_SU.flag || !W1_ADM.on) return;
+    const box = document.getElementById('w1adm-rows'); if (!box || document.getElementById('w1adm-shipping')) return;
+    const b = w1ScEl('button', W1_SA_TEXT.row, 'w1adm-row'); b.type = 'button'; b.id = 'w1adm-shipping'; b.appendChild(w1ScEl('small', W1_SA_TEXT.rowHelp)); b.onclick = function () { window.w1SaOpen(); };
+    const seller = document.getElementById('w1adm-seller'); box.insertBefore(b, seller || null);
+  };
+});
+</script>
+<!-- w1-shipping-signup:js:end -->
 <!-- w1-ads-chat-screen:js:start -->
 <script>
 // "Ad campaigns" chat: its OWN new chat in the Ads section (it does not touch, wrap or reuse the main AI chat). One plain question at a time until the door's checklist says the draft is complete (the door
@@ -27119,6 +27492,359 @@ window.closeAdsWindow = function () {
 })();
 </script>
 <!-- w1-ads-window:js:end -->
+<!-- w1-model-picker:js:start -->
+<script>
+// The Engine screen's model picker (seller view and admin view, the same screen). Reads and saves through the Model Picker door
+// (POST /webhook/seller-model-picker, body always { token, action }: list, save { model }, reset). Behind two switches, both OFF:
+// flag = the picker; flag2 = the second step (three lists: customer chats, admin chat, ads advisor). Nothing is drawn and nothing is sent while a switch is off.
+// The second step saves a separate model only when the door's list answer says it can (a purposes list); until then its lists are shown but cannot be saved.
+const W1_MP = { flag: false, flag2: false, url: 'https://sparklly.site/webhook/seller-model-picker', state: 'idle', data: null, pick: null, code: '', busy: false, msg: '', pick2: {} };
+const W1_MP_TEXT = {
+  title: 'Model', cost: 'Larger models cost more per message', loading: 'Loading the models...', noKey: 'Add your key first',
+  noList: 'Your key cannot list models right now. Check the key above, then try again.', usingDefault: 'Using the default', saved: 'Saved',
+  gone: 'Your chosen model is no longer available, using the default.', save: 'Save', useDefault: 'Use the default', retry: 'Try again',
+  noPrice: 'No price is known for this model yet.', current: 'Current choice', failed: 'Could not load the models. Try again in a moment.',
+  saveFailed: 'Could not save. Nothing was changed.', login: 'Please sign out and sign in again, then try once more.',
+  step2: 'Separate models', step2Note: 'Pick a different model for each job, or keep the same one.', same: 'Same as my main model',
+  customer: 'Customer chats', admin: 'Admin chat', ads: 'Ads advisor', step2Off: 'Saving a separate model is not available yet.', saveSeparate: 'Save separate models',
+  closeWord: 'Close', doneWord: 'Done'
+};
+function w1MpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+async function w1MpCall(action, extra) {
+  let tok = null; try { tok = await getValidAuthToken(); } catch (e) { tok = null; }
+  if (!tok) return { ok: false, code: 'not_logged_in' };
+  let r; try { r = await fetch(W1_MP.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: tok, action: action }, extra || {})) }); } catch (e) { return { ok: false, code: 'failed' }; }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true) return j;
+  return { ok: false, code: String((j && (j.code || j.error)) || 'failed') };
+}
+function w1MpKeyState() {
+  const c = engineState && engineState.conn; if (!c) return 'wait';
+  if (c.loginRequired) return 'login';
+  return c.connected ? 'key' : 'nokey';
+}
+async function w1MpLoad() {
+  if (W1_MP.busy) return; W1_MP.busy = true; W1_MP.state = 'loading'; W1_MP.msg = ''; w1MpDraw();
+  const r = await w1MpCall('list');
+  W1_MP.busy = false;
+  if (r.ok === true && Array.isArray(r.models)) { W1_MP.data = r; W1_MP.state = 'ready'; W1_MP.pick = null; W1_MP.code = ''; }
+  else { W1_MP.data = null; W1_MP.code = r.code; W1_MP.state = r.code === 'not_available' ? 'hidden' : (r.code === 'no_key' ? 'nokey' : (r.code === 'models_unavailable' ? 'nolist' : (r.code === 'not_logged_in' ? 'login' : 'error'))); }
+  w1MpDraw();
+}
+function w1MpDraw() {
+  ['w1mp', 'w1mp2'].forEach(function (id) { const o = document.getElementById(id); if (o) o.remove(); });
+  if (!W1_MP.flag) return;
+  const box = document.getElementById('engine-content'); if (!box) return;
+  const sec = w1MpEl('section'); sec.id = 'w1mp'; sec.setAttribute('aria-label', W1_MP_TEXT.title);
+  sec.appendChild(w1MpEl('h3', W1_MP_TEXT.title));
+  const ks = w1MpKeyState();
+  if (ks === 'wait') { sec.appendChild(w1MpEl('p', W1_MP_TEXT.loading, 'w1mp-state')); }
+  else if (ks === 'login' || W1_MP.state === 'login') sec.appendChild(w1MpEl('p', W1_MP_TEXT.login, 'w1mp-state bad'));
+  else if (ks === 'nokey' || W1_MP.state === 'nokey') sec.appendChild(w1MpEl('p', W1_MP_TEXT.noKey, 'w1mp-state'));
+  else if (W1_MP.state === 'hidden') return;
+  else if (W1_MP.state === 'loading' || W1_MP.state === 'idle') sec.appendChild(w1MpEl('p', W1_MP_TEXT.loading, 'w1mp-state'));
+  else if (W1_MP.state === 'nolist' || W1_MP.state === 'error') {
+    sec.appendChild(w1MpEl('p', W1_MP.state === 'nolist' ? W1_MP_TEXT.noList : W1_MP_TEXT.failed, 'w1mp-state bad'));
+    const b = w1MpEl('button', W1_MP_TEXT.retry, 'w1mp-btn sec'); b.type = 'button'; b.id = 'w1mp-retry'; b.onclick = function () { w1MpLoad(); }; sec.appendChild(b);
+  } else if (W1_MP.state === 'ready') w1MpDrawList(sec);
+  const conn = box.querySelector('.eng-conn');
+  let at = conn; while (at && at.nextElementSibling && at.nextElementSibling.tagName === 'BUTTON') at = at.nextElementSibling;
+  if (at) at.parentNode.insertBefore(sec, at.nextSibling); else box.appendChild(sec);
+  if (W1_MP.flag2 && W1_MP.state === 'ready') sec.parentNode.insertBefore(w1MpDraw2(), sec.nextSibling);
+}
+function w1MpDrawList(sec) {
+  const d = W1_MP.data, cur = d.current && d.current.chat ? String(d.current.chat) : '';
+  const models = d.models.filter(function (m) { return m && typeof m.id === 'string'; });
+  const inList = models.some(function (m) { return m.id === cur; });
+  const chosen = W1_MP.pick !== null ? W1_MP.pick : (inList ? cur : '');
+  sec.appendChild(w1MpEl('p', typeof d.costNote === 'string' && d.costNote ? d.costNote : W1_MP_TEXT.cost, 'w1mp-note'));
+  let line = W1_MP.msg;
+  if (!line) line = !cur ? W1_MP_TEXT.usingDefault : (inList ? '' : W1_MP_TEXT.gone);
+  if (line) { const p = w1MpEl('p', line, 'w1mp-state'); p.id = 'w1mp-status'; p.setAttribute('role', 'status'); sec.appendChild(p); }
+  const grp = w1MpEl('div'); grp.setAttribute('role', 'radiogroup'); grp.setAttribute('aria-label', W1_MP_TEXT.title);
+  models.forEach(function (m) {
+    const b = w1MpEl('button', '', 'w1mp-opt'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('data-model', m.id);
+    b.setAttribute('aria-checked', m.id === chosen ? 'true' : 'false');
+    b.appendChild(w1MpEl('span', '', 'w1mp-dot'));
+    const t = w1MpEl('span'); t.appendChild(document.createTextNode(typeof m.name === 'string' && m.name ? m.name : m.id));
+    if (typeof m.tier === 'string' && m.tier) t.appendChild(w1MpEl('small', m.tier));
+    if (m.id === cur) t.appendChild(w1MpEl('small', W1_MP_TEXT.current));
+    if (m.priced === false) t.appendChild(w1MpEl('small', W1_MP_TEXT.noPrice));
+    b.appendChild(t);
+    b.onclick = function () { W1_MP.pick = m.id; W1_MP.msg = ''; w1MpDraw(); };
+    grp.appendChild(b);
+  });
+  sec.appendChild(grp);
+  const save = w1MpEl('button', W1_MP_TEXT.save, 'w1mp-btn'); save.type = 'button'; save.id = 'w1mp-save';
+  save.disabled = W1_MP.busy || !chosen || chosen === cur;
+  save.onclick = function () { w1MpSave(chosen); };
+  sec.appendChild(save);
+  if (cur) { const r = w1MpEl('button', W1_MP_TEXT.useDefault, 'w1mp-btn sec'); r.type = 'button'; r.id = 'w1mp-reset'; r.disabled = W1_MP.busy; r.onclick = function () { w1MpSave(null); }; sec.appendChild(r); }
+}
+async function w1MpSave(model) {
+  if (W1_MP.busy) return; W1_MP.busy = true; w1MpDraw();
+  const r = model ? await w1MpCall('save', { model: model }) : await w1MpCall('reset');
+  W1_MP.busy = false;
+  if (r.ok === true) { await w1MpReloadQuiet(); W1_MP.msg = W1_MP_TEXT.saved; }
+  else W1_MP.msg = r.code === 'not_logged_in' ? W1_MP_TEXT.login : (r.code === 'no_key' ? W1_MP_TEXT.noKey : W1_MP_TEXT.saveFailed);
+  W1_MP.pick = null; w1MpDraw();
+}
+async function w1MpReloadQuiet() { const r = await w1MpCall('list'); if (r.ok === true && Array.isArray(r.models)) W1_MP.data = r; }
+// Second step (its own switch): three lists, each starting at "Same as my main model". A separate model is saved only when the door says it takes one (a purposes list in its answer).
+function w1MpDraw2() {
+  const sec = w1MpEl('section'); sec.id = 'w1mp2'; sec.setAttribute('aria-label', W1_MP_TEXT.step2);
+  sec.appendChild(w1MpEl('h3', W1_MP_TEXT.step2)); sec.appendChild(w1MpEl('p', W1_MP_TEXT.step2Note, 'w1mp-note'));
+  const d = W1_MP.data, can = Array.isArray(d.purposes) && d.purposes.length > 0;
+  const rows = [['customer', W1_MP_TEXT.customer], ['admin', W1_MP_TEXT.admin], ['ads', W1_MP_TEXT.ads]];
+  rows.forEach(function (row) {
+    const id = 'w1mp2-' + row[0]; const l = w1MpEl('label', row[1]); l.setAttribute('for', id); sec.appendChild(l);
+    const s = document.createElement('select'); s.id = id; s.disabled = !can;
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = W1_MP_TEXT.same; s.appendChild(o0);
+    d.models.forEach(function (m) { if (!m || typeof m.id !== 'string') return; const o = document.createElement('option'); o.value = m.id; o.textContent = typeof m.name === 'string' && m.name ? m.name : m.id; s.appendChild(o); });
+    s.value = W1_MP.pick2[row[0]] || ''; s.onchange = function () { W1_MP.pick2[row[0]] = s.value; };
+    sec.appendChild(s);
+  });
+  if (!can) sec.appendChild(w1MpEl('p', W1_MP_TEXT.step2Off, 'w1mp-note'));
+  const b = w1MpEl('button', W1_MP_TEXT.saveSeparate, 'w1mp-btn'); b.type = 'button'; b.id = 'w1mp2-save'; b.disabled = !can || W1_MP.busy;
+  b.onclick = async function () {
+    if (W1_MP.busy) return; W1_MP.busy = true; w1MpDraw();
+    const r = await w1MpCall('save', { purposes: Object.assign({ customer: '', admin: '', ads: '' }, W1_MP.pick2) });
+    W1_MP.busy = false; if (r.ok === true) { await w1MpReloadQuiet(); W1_MP.msg = W1_MP_TEXT.saved; } else W1_MP.msg = W1_MP_TEXT.saveFailed; w1MpDraw();
+  };
+  sec.appendChild(b);
+  return sec;
+}
+// Close X and Done on the Engine screen (the admin view already has them).
+function w1MpDecorate() {
+  const panel = document.getElementById('engine-tab-content'); if (!panel || panel.querySelector('[data-w1-close]')) return;
+  const head = panel.firstElementChild;
+  if (head) {
+    const spacer = head.lastElementChild;
+    const x = w1MpEl('button', '', 'w1mp-x'); x.type = 'button'; x.setAttribute('data-w1-close', ''); x.setAttribute('aria-label', W1_MP_TEXT.closeWord); x.title = W1_MP_TEXT.closeWord;
+    x.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+    x.onclick = function () { window.closeEnginePanel(); };
+    if (spacer && spacer.tagName === 'SPAN') head.replaceChild(x, spacer); else head.appendChild(x);
+  }
+  const foot = w1MpEl('div', '', 'w1x-footer'); const dn = w1MpEl('button', W1_MP_TEXT.doneWord, 'w1x-done'); dn.type = 'button'; dn.setAttribute('data-w1-done', ''); dn.onclick = function () { window.closeEnginePanel(); };
+  foot.appendChild(dn); panel.appendChild(foot);
+}
+(function () {
+  const prevRender = window.engineRender;
+  if (typeof prevRender !== 'function') return;
+  window.engineRender = function () {
+    const out = prevRender.apply(this, arguments);
+    try {
+      if (W1_MP.flag) {
+        w1MpDecorate();
+        const ks = w1MpKeyState();
+        if (ks === 'key' && (W1_MP.state === 'idle' || W1_MP.state === 'nokey') && !W1_MP.busy) w1MpLoad(); else w1MpDraw();
+      }
+    } catch (e) { /* the Engine screen itself is unchanged */ }
+    return out;
+  };
+})();
+</script>
+<!-- w1-model-picker:js:end -->
+<!-- w1-ads-guided:js:start -->
+<script>
+// Guided Ads, behind an OFF switch. With the switch off nothing here is added or changed. The switch is W1_AG.flag (code) or the value "on" under the key w1_ads_guided on this device.
+// (1) the ads chat keeps its own screens; the switch only gives it the simple look (CSS).
+// (2) "Get ready": one organized list (Connected, Ad account, Page, Permissions), one status and one fix button each. It reads the doors that are live (Connect 5110 status, Setup 5128 check and pages,
+//     the ad accounts list) and reuses their helpers; it takes the place of the four-check list in the Ads manager.
+// (3) "Ad advice": one card per ad account from the live Ads advisor door (5127). The "Based on" line comes from the door's own words when it sends them (own numbers, best practice, Meta benchmarks);
+//     otherwise only numbers the door sent are called "your own numbers". Alerts and daily summaries get cards only when a door sends them; none is wired here.
+const W1_AG = { flag: false, busy: false, token: 0 };
+function w1AgOn() { if (W1_AG.flag === true) return true; try { return localStorage.getItem('w1_ads_guided') === 'on'; } catch (e) { return false; } }
+const W1_AG_TEXT = {
+  entryTitle: 'Get ready and advice', entryHelp: 'See what is still needed before your ads can run, and the advice for each of your ad accounts.', readyBtn: 'Get ready', adviceBtn: 'Ad advice',
+  readyYes: 'Ready: everything below is done.', readyNo: 'Not ready yet. Fix one item at a time.',
+  rows: { connected: 'Connected', account: 'Ad account', page: 'Facebook Page', permissions: 'Permissions' },
+  states: { green: 'Done', fix: 'Fix needed', todo: 'Not checked yet', locked: 'Waits for the step above' },
+  fix: { connected: 'Connect Facebook', account: 'Choose ad account', accountChange: 'Change ad account', page: 'Choose Page', permissions: 'Connect again', whatsapp: 'Check number' },
+  connectedYes: 'Facebook is connected.', connectedNo: 'Facebook is not connected yet.', waiting: 'Waiting for Meta verification. Nothing is wrong on your side.',
+  accountPick: 'Tap the ad account to use. Every name shows its ID and currency.', accountNone: 'No ad accounts were found on this Facebook login.', accountDone: 'Ad account chosen.',
+  pageNone: 'No Pages were found on this Facebook login.', pageDone: 'Page chosen. Checking...', noAdvertise: ' (no Advertise role)',
+  waLabel: 'WhatsApp number of this Page (a phone number only, with its country code, never a key or a password)',
+  checking: 'Checking...', signIn: 'Please sign in with your email on this device.', failed: 'Something went wrong. Nothing was changed. Try again.', off: 'This part is not available yet.',
+  adviceNone: 'No ad accounts to show yet. Connect Facebook Ads first.', adviceCheck: 'Check advice', adviceOpen: 'Open the advisor chat', adviceChat: 'Open the campaign chat', adviceNoAds: 'No ads were found on this ad account.',
+  advicePick: 'Advice for: ', todo: 'What to do: ', why: 'Why: ', based: 'Based on: ', basedOwn: 'your own numbers', basedBest: 'general best practice', basedBench: 'Meta benchmarks',
+  actions: { raise: 'Raise the daily budget', lower: 'Lower the daily budget', pause: 'Pause this ad', resume: 'Turn this ad back on', keep: 'Keep it as it is', review: 'Look at this ad yourself' },
+  closeWord: 'Close', doneWord: 'Done'
+};
+function w1AgEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1AgById(id) { return document.getElementById(id); }
+function w1AgClear(el) { while (el && el.firstChild) el.removeChild(el.firstChild); }
+function w1AgBtn(text, fn, cls) { const b = w1AgEl('button', text, 'w1ag-btn' + (cls ? ' ' + cls : '')); b.type = 'button'; b.setAttribute('data-w1-ag', text); b.addEventListener('click', fn); return b; }
+function w1AgSet(id, text) { const e = w1AgById(id); if (e) e.textContent = text || ''; }
+function w1AgOtherPanelsHidden() { ['w1ad-tab-content', 'w1adv-tab-content', 'w1agr-tab-content', 'w1agn-tab-content'].forEach(function (id) { const e = w1AgById(id); if (e) e.style.display = 'none'; }); }
+function w1AgShow(id) { w1AgOtherPanelsHidden(); const p = w1AgById(id); if (p) { p.style.display = 'flex'; p.classList.remove('screen-transition'); void p.offsetWidth; p.classList.add('screen-transition'); } }
+function w1AgBackToAds() { w1AgOtherPanelsHidden(); if (typeof window.openAdsWindow === 'function') window.openAdsWindow(); }
+
+// ---- the entry card in the Ads manager window, and the switch on the page ----
+(window.W1_AD_LOADERS = window.W1_AD_LOADERS || []).push(async function () {
+  const on = w1AgOn(); document.body.classList.toggle('w1-ag', on);
+  const old = w1AgById('w1ag-entry'); if (old) old.remove();
+  if (!on) return;
+  const anchor = (typeof w1AdAnchor === 'function') ? w1AdAnchor() : null; if (!anchor || !anchor.parentNode) return;
+  const card = w1AgEl('div', '', 'w1ag-card'); card.id = 'w1ag-entry';
+  card.appendChild(w1AgEl('div', W1_AG_TEXT.entryTitle, 'w1ag-head'));
+  card.appendChild(w1AgEl('div', W1_AG_TEXT.entryHelp, 'w1ag-sub'));
+  card.appendChild(w1AgBtn(W1_AG_TEXT.readyBtn, function () { window.openGuidedReady(); }, ''));
+  card.appendChild(w1AgBtn(W1_AG_TEXT.adviceBtn, function () { window.openGuidedAdvice(); }, ''));
+  card.querySelectorAll('button')[0].id = 'w1ag-open-ready'; card.querySelectorAll('button')[1].id = 'w1ag-open-advice';
+  anchor.parentNode.insertBefore(card, anchor);
+});
+
+// ---- Get ready ----
+window.openGuidedReady = function () { if (!w1AgOn()) return; w1AgShow('w1agr-tab-content'); w1AgReadyLoad(); };
+window.closeGuidedReady = function () { W1_AG.token++; w1AgBackToAds(); };
+function w1AgStep(chk, id) { const a = chk && Array.isArray(chk.steps) ? chk.steps : []; for (let i = 0; i < a.length; i++) if (a[i] && a[i].id === id) return a[i]; return null; }
+function w1AgState(st) { return st && W1_AG_TEXT.states[st.state] ? st.state : 'todo'; }
+function w1AgWorst(a, b) { const rank = { fix: 3, todo: 2, locked: 1, green: 0 }; return (rank[a] || 0) >= (rank[b] || 0) ? a : b; }
+function w1AgRow(rows, key, state, text, fixBtn, extra, always) {
+  const row = w1AgEl('div', '', 'w1ag-card'); row.setAttribute('data-row', key); row.setAttribute('data-state', state);
+  const head = w1AgEl('div', '', 'w1ag-head'); head.appendChild(w1AgEl('span', W1_AG_TEXT.rows[key])); head.appendChild(w1AgEl('span', (state === 'green' ? '\u2713 ' : '') + W1_AG_TEXT.states[state], 'w1ag-state')); row.appendChild(head);
+  if (text) row.appendChild(w1AgEl('div', text, 'w1ag-sub'));
+  if (extra) extra(row);
+  if (fixBtn && (always ? state !== 'locked' : (state !== 'green' && state !== 'locked'))) row.appendChild(fixBtn);
+  rows.appendChild(row); return row;
+}
+async function w1AgReadyLoad() {
+  if (W1_AG.busy) return; W1_AG.busy = true; const tk = ++W1_AG.token;
+  w1AgSet('w1agr-note', W1_AG_TEXT.checking);
+  try {
+    const st = await w1AcCall('status');
+    if (tk !== W1_AG.token) return;
+    const rows = w1AgById('w1agr-rows');
+    if (st.nologin) { w1AgClear(rows); w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.signIn); return; }
+    if (st.notAvailable) { w1AgClear(rows); w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.waiting); return; }
+    if (st.off || st.ok !== true) { w1AgClear(rows); w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', st.off ? W1_AG_TEXT.off : (st.code === 'tooMany' ? W1_AS_TEXT.tooMany : W1_AG_TEXT.failed)); return; }
+    const connected = st.state === 'connected';
+    let chk = null; let accs = null;
+    if (connected) {
+      const both = await Promise.all([w1AsCall('check', w1AsParams()), Promise.resolve(window.w1AccountsGet ? window.w1AccountsGet() : null).catch(function () { return null; })]);
+      if (tk !== W1_AG.token) return;
+      chk = both[0]; accs = both[1];
+      if (chk && chk.off) { w1AgClear(rows); w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.off); return; }
+      if (chk && chk.ok !== true) chk = null;
+    }
+    w1AgClear(rows);
+    const states = {};
+    states.connected = connected ? 'green' : (st.state === 'waiting_for_approval' ? 'todo' : 'fix');
+    w1AgRow(rows, 'connected', states.connected, connected ? W1_AG_TEXT.connectedYes : (st.state === 'waiting_for_approval' ? W1_AG_TEXT.waiting : W1_AG_TEXT.connectedNo), st.state === 'waiting_for_approval' ? null : w1AgBtn(W1_AG_TEXT.fix.connected, function () { w1AgConnect(); }));
+    const lockedOr = function (key) { return connected ? (chk ? w1AgState(w1AgStep(chk, key)) : 'todo') : 'locked'; };
+    states.account = lockedOr('account'); states.page = w1AgWorst(lockedOr('page'), connected && chk && w1AgStep(chk, 'whatsapp') ? w1AgState(w1AgStep(chk, 'whatsapp')) : 'green'); if (!connected) states.page = 'locked';
+    states.permissions = lockedOr('permissions');
+    const msgOf = function (key) { const x = chk ? w1AgStep(chk, key) : null; return x && x.message ? w1AsSafe(x.message, 300) : ''; };
+    const actNow = accs && accs.active && typeof window.w1AccountLabel === 'function' ? window.w1AccountLabel(accs.active) : '';
+    w1AgRow(rows, 'account', states.account, actNow || msgOf('account'), w1AgBtn(states.account === 'green' ? W1_AG_TEXT.fix.accountChange : W1_AG_TEXT.fix.account, function () { w1AgAccountPicker(); }), function (row) { const box = w1AgEl('div'); box.id = 'w1agr-account-slot'; row.appendChild(box); }, true);
+    const waStep = chk ? w1AgStep(chk, 'whatsapp') : null; const pageOk = lockedOr('page') === 'green';
+    const pageText = msgOf('page') || (waStep && w1AgState(waStep) !== 'green' ? w1AsSafe(waStep.message, 300) : '');
+    w1AgRow(rows, 'page', states.page, pageText, pageOk && waStep && w1AgState(waStep) !== 'green' ? null : w1AgBtn(W1_AG_TEXT.fix.page, function () { w1AgPagePicker(); }), function (row) {
+      const box = w1AgEl('div'); box.id = 'w1agr-page-slot'; row.appendChild(box);
+      if (pageOk && waStep && w1AgState(waStep) !== 'green') {
+        box.appendChild(w1AgEl('div', W1_AG_TEXT.waLabel, 'w1ag-sub'));
+        const inp = document.createElement('input'); inp.type = 'tel'; inp.id = 'w1agr-wa'; inp.className = 'w1ag-input'; inp.setAttribute('inputmode', 'tel'); inp.setAttribute('autocomplete', 'off'); inp.value = W1_AS.whatsapp; box.appendChild(inp);
+        box.appendChild(w1AgBtn(W1_AG_TEXT.fix.whatsapp, function () { const v = w1AgById('w1agr-wa'); w1AgRecheck({ whatsapp: v ? v.value.trim() : '' }); }));
+      }
+    });
+    w1AgRow(rows, 'permissions', states.permissions, msgOf('permissions'), w1AgBtn(W1_AG_TEXT.fix.permissions, function () { w1AgConnect(); }));
+    const all = ['connected', 'account', 'page', 'permissions'].every(function (k) { return states[k] === 'green'; });
+    const b = w1AgById('w1agr-banner'); b.textContent = all ? W1_AG_TEXT.readyYes : W1_AG_TEXT.readyNo; b.setAttribute('data-ready', all ? 'yes' : 'no');
+    w1AgSet('w1agr-note', '');
+  } finally { W1_AG.busy = false; }
+}
+async function w1AgRecheck(set) {
+  if (set && typeof set.whatsapp === 'string') W1_AS.whatsapp = set.whatsapp;
+  await w1AgReadyLoad();
+}
+async function w1AgConnect() { w1AgSet('w1agr-note', W1_AC_TEXT.connecting); try { await w1AcConnect(); } catch (e) { w1AgSet('w1agr-note', W1_AG_TEXT.failed); } }
+// The ad account picker: every account with its name, full ID and currency. A tap makes it the active account (it is added to the seller's list first when it is not on it).
+async function w1AgAccountPicker() {
+  const slot = w1AgById('w1agr-account-slot'); if (!slot) return; w1AgClear(slot);
+  const A = await window.w1AccountsGet();
+  if (!A || !Array.isArray(A.list) || !A.list.length) { slot.appendChild(w1AgEl('div', W1_AG_TEXT.accountNone, 'w1ag-sub')); return; }
+  slot.appendChild(w1AgEl('div', W1_AG_TEXT.accountPick, 'w1ag-sub'));
+  A.list.forEach(function (a) {
+    const b = w1AgBtn(w1AcLabel(a), async function () {
+      w1AgSet('w1agr-note', W1_AG_TEXT.checking);
+      const known = Array.isArray(A.chosen) && A.chosen.indexOf(a.id) >= 0;
+      if (!known) { const r1 = await w1AcCall('add_account', { adAccountId: a.id }); if (r1.ok !== true) { w1AgSet('w1agr-note', w1AcErrorText(r1)); return; } }
+      const r2 = await window.w1AccountSwitch(a.id);
+      if (!r2 || r2.ok !== true) { w1AgSet('w1agr-note', r2 && r2.message ? String(r2.message).slice(0, 300) : W1_AG_TEXT.failed); return; }
+      try { window.w1AccountsReset(); } catch (e) { /* reloaded below */ }
+      await w1AgReadyLoad(); w1AgSet('w1agr-note', W1_AG_TEXT.accountDone);
+    }, 'w1ag-pick'); b.setAttribute('data-account', a.id); slot.appendChild(b);
+  });
+}
+async function w1AgPagePicker() {
+  const slot = w1AgById('w1agr-page-slot'); if (!slot) return; w1AgClear(slot);
+  const r = await w1AsCall('pages', w1AsLang() ? { lang: w1AsLang() } : {});
+  if (r.nologin) { w1AgSet('w1agr-note', W1_AG_TEXT.signIn); return; }
+  if (r.off) { w1AgSet('w1agr-note', W1_AG_TEXT.off); return; }
+  if (r.ok !== true) { w1AgSet('w1agr-note', w1AsErrorText(r)); return; }
+  const list = Array.isArray(r.pages) ? r.pages.filter(function (p) { return p && typeof p === 'object' && /^[0-9]{1,30}$/.test(String(p.id || '')); }) : [];
+  if (!list.length) { slot.appendChild(w1AgEl('div', W1_AG_TEXT.pageNone, 'w1ag-sub')); return; }
+  list.forEach(function (p) {
+    const label = (w1AsSafe(p.name, 80) || String(p.id)) + (p.canAdvertise === false ? W1_AG_TEXT.noAdvertise : '');
+    const b = w1AgBtn(label, function () { W1_AS.pageId = String(p.id); w1AgSet('w1agr-note', W1_AG_TEXT.pageDone); w1AgRecheck({}); }, 'w1ag-pick'); b.setAttribute('data-page', String(p.id)); slot.appendChild(b);
+  });
+}
+
+// ---- Ad advice: one card per ad account ----
+window.openGuidedAdvice = async function () {
+  if (!w1AgOn()) return; w1AgShow('w1agn-tab-content');
+  const cards = w1AgById('w1agn-cards'); w1AgClear(cards); w1AgSet('w1agn-note', W1_AG_TEXT.checking);
+  let A = null; try { A = await window.w1AccountsGet(); } catch (e) { A = null; }
+  w1AgSet('w1agn-note', '');
+  let list = A && Array.isArray(A.list) && Array.isArray(A.chosen) ? A.list.filter(function (a) { return A.chosen.indexOf(a.id) >= 0; }) : [];
+  if (!list.length && A && Array.isArray(A.list) && A.active) list = A.list.filter(function (a) { return a.id === A.active; });
+  if (!list.length) { w1AgSet('w1agn-note', W1_AG_TEXT.adviceNone); return; }
+  list.forEach(function (a) { cards.appendChild(w1AgAdviceCard(a, A)); });
+};
+window.closeGuidedAdvice = function () { w1AgBackToAds(); };
+function w1AgBasedOn(r) {
+  const k = r && typeof r.basedOn === 'string' ? r.basedOn : (r && r.sheet && typeof r.sheet.basedOn === 'string' ? r.sheet.basedOn : '');
+  if (k === 'own' || k === 'own_numbers') return W1_AG_TEXT.basedOwn;
+  if (k === 'best_practice' || k === 'general') return W1_AG_TEXT.basedBest;
+  if (k === 'benchmark' || k === 'meta_benchmarks') return W1_AG_TEXT.basedBench;
+  return r && r.sheet && r.sheet.windows && typeof r.sheet.windows === 'object' ? W1_AG_TEXT.basedOwn : '';
+}
+function w1AgAdviceCard(a, A) {
+  const card = w1AgEl('div', '', 'w1ag-card'); card.setAttribute('data-account', a.id);
+  card.appendChild(w1AgEl('div', w1AcLabel(a), 'w1ag-head'));
+  const body = w1AgEl('div'); card.appendChild(body);
+  const isActive = A && A.active === a.id;
+  const call = function (action, extra) { return w1AdvCall(action, Object.assign({}, isActive ? {} : { account_id: a.id }, extra || {})); };
+  const draw = function (parts) {
+    w1AgClear(body);
+    if (parts.note) body.appendChild(w1AgEl('div', parts.note, 'w1ag-sub'));
+    if (parts.todo) { const t = w1AgEl('div', W1_AG_TEXT.todo + parts.todo, 'w1ag-sub'); t.style.fontWeight = '700'; t.style.color = 'var(--text)'; body.appendChild(t); }
+    if (parts.why) body.appendChild(w1AgEl('div', W1_AG_TEXT.why + parts.why, 'w1ag-sub'));
+    if (parts.based) body.appendChild(w1AgEl('div', W1_AG_TEXT.based + parts.based, 'w1ag-based'));
+    const acts = w1AgEl('div');
+    acts.appendChild(w1AgBtn(parts.todo ? W1_AG_TEXT.adviceOpen : W1_AG_TEXT.adviceCheck, parts.todo ? function () { w1AgById('w1agn-tab-content').style.display = 'none'; window.openAdsAdvisor(); } : function () { check(); }));
+    acts.appendChild(w1AgBtn(W1_AG_TEXT.adviceChat, function () { w1AgById('w1agn-tab-content').style.display = 'none'; w1AgOtherPanelsHidden(); try { W1_CC.shown = true; w1CcOpenPanel(); } catch (e) { w1AgBackToAds(); } }));
+    body.appendChild(acts);
+  };
+  const check = async function () {
+    draw({ note: W1_AG_TEXT.checking });
+    const r = await call('ads', {});
+    if (r.ok !== true || !Array.isArray(r.items)) { draw({ note: w1AdvError(r) }); return; }
+    const first = r.items.filter(function (x) { return x && typeof x === 'object' && typeof x.id === 'string' && x.id; })[0];
+    if (!first) { draw({ note: W1_AG_TEXT.adviceNoAds }); return; }
+    const lg = w1AdvLang(); const d = await call('advise', lg ? { adId: first.id, lang: lg } : { adId: first.id });
+    if (d.ok !== true || !d.sheet || typeof d.sheet !== 'object') { draw({ note: w1AdvError(d) }); return; }
+    const rec = d.sheet.recommendation && typeof d.sheet.recommendation === 'object' ? d.sheet.recommendation : {};
+    const act = W1_AG_TEXT.actions[rec.action] || '';
+    const reasons = Array.isArray(rec.reasons) ? rec.reasons.filter(function (x) { return typeof x === 'string' && x; }).slice(0, 3).join(' ') : '';
+    draw({ todo: act ? ((typeof d.sheet.name === 'string' && d.sheet.name ? d.sheet.name.slice(0, 80) + ': ' : '') + act) : '', why: (typeof d.text === 'string' && d.text ? d.text.slice(0, 400) : reasons), based: w1AgBasedOn(d), note: act ? '' : W1_AG_TEXT.adviceNoAds });
+  };
+  draw({});
+  return card;
+}
+</script>
+<!-- w1-ads-guided:js:end -->
 <!-- w1-admin-view:js:start -->
 <script>
 // The admin login: the admin chat plus a bottom menu (Admin chat, Test Mode, Settings). Test Mode and the Engine screen are the seller screens, reused as they are; this block only
@@ -27160,7 +27886,8 @@ function w1AdmDecorate() {
     if (head) {
       const spacer = head.lastElementChild;
       const x = w1AdmEl('button', '', 'w1adm-x'); x.type = 'button'; x.setAttribute('data-w1-close', ''); x.setAttribute('aria-label', W1_ADM_TEXT.closeWord); x.title = W1_ADM_TEXT.closeWord;
-      x.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+      { const NS = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('viewBox', '0 0 24 24'); sv.setAttribute('width', '18'); sv.setAttribute('height', '18'); sv.setAttribute('fill', 'none'); sv.setAttribute('stroke', 'currentColor'); sv.setAttribute('stroke-width', '2'); sv.setAttribute('stroke-linecap', 'round'); sv.setAttribute('aria-hidden', 'true');
+        [[6, 6, 18, 18], [18, 6, 6, 18]].forEach(function (c) { const l = document.createElementNS(NS, 'line'); l.setAttribute('x1', c[0]); l.setAttribute('y1', c[1]); l.setAttribute('x2', c[2]); l.setAttribute('y2', c[3]); sv.appendChild(l); }); x.appendChild(sv); }
       x.onclick = function () { window[p[1]](); };
       if (spacer && spacer.tagName === 'SPAN') head.replaceChild(x, spacer); else head.appendChild(x);
     }
