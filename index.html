@@ -27502,19 +27502,20 @@ async function w1AgReadyLoad() {
   try {
     const st = await w1AcCall('status');
     if (tk !== W1_AG.token) return;
-    const rows = w1AgById('w1agr-rows'); w1AgClear(rows);
-    if (st.nologin) { w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.signIn); return; }
-    if (st.notAvailable) { w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.waiting); return; }
-    if (st.off || st.ok !== true) { w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', st.off ? W1_AG_TEXT.off : (st.code === 'tooMany' ? W1_AS_TEXT.tooMany : W1_AG_TEXT.failed)); return; }
+    const rows = w1AgById('w1agr-rows');
+    if (st.nologin) { w1AgClear(rows); w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.signIn); return; }
+    if (st.notAvailable) { w1AgClear(rows); w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.waiting); return; }
+    if (st.off || st.ok !== true) { w1AgClear(rows); w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', st.off ? W1_AG_TEXT.off : (st.code === 'tooMany' ? W1_AS_TEXT.tooMany : W1_AG_TEXT.failed)); return; }
     const connected = st.state === 'connected';
     let chk = null; let accs = null;
     if (connected) {
       const both = await Promise.all([w1AsCall('check', w1AsParams()), Promise.resolve(window.w1AccountsGet ? window.w1AccountsGet() : null).catch(function () { return null; })]);
       if (tk !== W1_AG.token) return;
       chk = both[0]; accs = both[1];
-      if (chk && chk.off) { w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.off); return; }
+      if (chk && chk.off) { w1AgClear(rows); w1AgSet('w1agr-banner', ''); w1AgSet('w1agr-note', W1_AG_TEXT.off); return; }
       if (chk && chk.ok !== true) chk = null;
     }
+    w1AgClear(rows);
     const states = {};
     states.connected = connected ? 'green' : (st.state === 'waiting_for_approval' ? 'todo' : 'fix');
     w1AgRow(rows, 'connected', states.connected, connected ? W1_AG_TEXT.connectedYes : (st.state === 'waiting_for_approval' ? W1_AG_TEXT.waiting : W1_AG_TEXT.connectedNo), st.state === 'waiting_for_approval' ? null : w1AgBtn(W1_AG_TEXT.fix.connected, function () { w1AgConnect(); }));
