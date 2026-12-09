@@ -204,7 +204,7 @@ test('Choose Page is never silent: an empty list, a refusal, a closed door and a
     await page.waitForFunction((src) => new RegExp(src).test(document.getElementById('w1-as-msg').textContent), re.source);
     assert.match(await page.$eval('#w1-as-msg', (e) => e.textContent), re, name);
     assert.notEqual(await page.$('[data-w1-as="Choose Page"]'), null, name + ': the button stays');
-    assert.equal(await page.$('#w1-as-picker'), null, name);
+    if (/^empty|^no usable/.test(name)) { assert.equal(await page.$eval('#w1-as-picker [data-w1-as="Reconnect"]', (b) => b.textContent), 'Reconnect', name + ': a Reconnect button'); } else assert.equal(await page.$('#w1-as-picker'), null, name);
     good = true;
     await page.evaluate(() => document.querySelector('[data-w1-as="Choose Page"]').click());
     await page.waitForSelector('#w1-as-picker [data-page]');

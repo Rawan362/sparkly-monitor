@@ -26757,7 +26757,7 @@ const W1_AS_TEXT = {
   ready: 'Ready: all four checks are green.', notReady: 'Not ready yet: fix the steps below.',
   states: { green: 'Done', fix: 'Fix needed', todo: 'Not checked yet', locked: 'Waits for the step above' },
   labels: { permissions: 'Permissions', page: 'Facebook Page', whatsapp: 'WhatsApp number', account: 'Ad account' },
-  choosePage: 'Choose Page', usePage: 'Use this Page', noPages: 'No Pages found. Reconnect Ads and tick your Page.', pagesFail: 'Could not load your Pages. Try again.', pagesWait: 'Loading your Pages...', noAdvertise: ' (no Advertise role)', pageChosen: 'Page chosen. Checking...',
+  choosePage: 'Choose Page', usePage: 'Use this Page', noPages: 'No Pages found. Reconnect Ads and tick your Page.', pagesFail: 'Could not load your Pages. Try again.', pagesWait: 'Loading your Pages...', reconnect: 'Reconnect', noAdvertise: ' (no Advertise role)', pageChosen: 'Page chosen. Checking...',
   waLabel: 'WhatsApp number of this Page', waHelp: 'A phone number only, with its country code. This is not a password. Never type a key or a password here.', waCheck: 'Check number',
   accountHint: 'Choose the ad account in the Facebook Ads card above.', permHint: 'Press Disconnect and Connect in the Facebook Ads card above, and tick every box.',
   again: 'Check again', checking: 'Checking...',
@@ -26887,7 +26887,16 @@ async function w1AsPages() {
     if (r.off) { w1AsMsg(W1_AS_TEXT.pagesFail, true); return; }
     if (r.ok !== true) { w1AsMsg(r.code === 'tooMany' || r.code === 'network' ? w1AsErrorText(r) : W1_AS_TEXT.pagesFail, true); return; }
     const list = Array.isArray(r.pages) ? r.pages.filter(function (p) { return p && typeof p === 'object' && /^[0-9]{1,30}$/.test(String(p.id || '')); }) : [];
-    if (!list.length) { w1AsMsg(W1_AS_TEXT.noPages, true); return; }
+    if (!list.length) {
+      w1AsMsg(W1_AS_TEXT.noPages, true);
+      const cardE = document.getElementById('w1-as-card');
+      if (cardE && typeof w1AcConnect === 'function') {
+        const rb = w1AsEl('div', '', 'margin-top:8px;'); rb.id = 'w1-as-picker'; rb.setAttribute('data-reconnect', '1');
+        rb.appendChild(w1AsBtn(W1_AS_TEXT.reconnect, function () { w1AcConnect(); }));
+        cardE.insertBefore(rb, document.getElementById('w1-as-msg') || null);
+      }
+      return;
+    }
     w1AsMsg('', false);
     const card = document.getElementById('w1-as-card'); if (!card) return;
     const old = document.getElementById('w1-as-picker'); if (old) old.remove();
@@ -27789,7 +27798,7 @@ async function w1AgPagePicker() {
   if (r.ok !== true) { w1AgSet('w1agr-note', r.code === 'tooMany' || r.code === 'network' ? w1AsErrorText(r) : W1_AG_TEXT.pagesFail); return; }
   w1AgSet('w1agr-note', '');
   const list = Array.isArray(r.pages) ? r.pages.filter(function (p) { return p && typeof p === 'object' && /^[0-9]{1,30}$/.test(String(p.id || '')); }) : [];
-  if (!list.length) { slot.appendChild(w1AgEl('div', W1_AG_TEXT.pageNone, 'w1ag-sub')); w1AgSet('w1agr-note', W1_AG_TEXT.pageNone); return; }
+  if (!list.length) { slot.appendChild(w1AgEl('div', W1_AG_TEXT.pageNone, 'w1ag-sub')); slot.appendChild(w1AgBtn(W1_AS_TEXT.reconnect, function () { w1AgConnect(); })); w1AgSet('w1agr-note', W1_AG_TEXT.pageNone); return; }
   list.forEach(function (p) {
     const label = (w1AsSafe(p.name, 80) || String(p.id)) + (p.canAdvertise === false ? W1_AG_TEXT.noAdvertise : '');
     const b = w1AgBtn(label, function () { W1_AS.pageId = String(p.id); w1AgSet('w1agr-note', W1_AG_TEXT.pageDone); w1AgRecheck({}); }, 'w1ag-pick'); b.setAttribute('data-page', String(p.id)); slot.appendChild(b);

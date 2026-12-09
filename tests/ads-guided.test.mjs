@@ -242,11 +242,12 @@ test('Get ready, Choose Page is never silent: empty list and a failing door each
     d.setup = (b) => (b.action === 'pages' && !good ? bad : real(b));
     const page = await openApp(d, { flag: true });
     await page.waitForSelector('#w1ag-entry'); await page.click('#w1ag-open-ready'); await waitCount(page, '#w1agr-rows [data-row]', 4);
-    await page.click('[data-row="page"] .w1ag-btn');
+    await page.click('[data-row="page"] > .w1ag-btn');
     await page.waitForFunction((src) => new RegExp(src).test(document.getElementById('w1agr-note').textContent), re.source);
     assert.match(await page.$eval('#w1agr-note', (e) => e.textContent), re, name);
-    assert.notEqual(await page.$('[data-row="page"] .w1ag-btn'), null, name + ': the button stays');
-    good = true; await page.click('[data-row="page"] .w1ag-btn'); assert.equal(await waitCount(page, '#w1agr-page-slot [data-page]', 1), 1, name);
+    assert.notEqual(await page.$('[data-row="page"] > .w1ag-btn'), null, name + ': the button stays');
+    if (name === 'empty') assert.equal(await page.$eval('#w1agr-page-slot .w1ag-btn', (b) => b.textContent), 'Reconnect', 'a Reconnect button');
+    good = true; await page.click('[data-row="page"] > .w1ag-btn'); assert.equal(await waitCount(page, '#w1agr-page-slot [data-page]', 1), 1, name);
     await page.close();
   }
 });
