@@ -26757,7 +26757,7 @@ const W1_AS_TEXT = {
   ready: 'Ready: all four checks are green.', notReady: 'Not ready yet: fix the steps below.',
   states: { green: 'Done', fix: 'Fix needed', todo: 'Not checked yet', locked: 'Waits for the step above' },
   labels: { permissions: 'Permissions', page: 'Facebook Page', whatsapp: 'WhatsApp number', account: 'Ad account' },
-  choosePage: 'Choose Page', usePage: 'Use this Page', noPages: 'No Pages were found on this Facebook login.', noAdvertise: ' (no Advertise role)', pageChosen: 'Page chosen. Checking...',
+  choosePage: 'Choose Page', usePage: 'Use this Page', noPages: 'No Pages found. Reconnect Ads and tick your Page.', pagesFail: 'Could not load your Pages. Try again.', pagesWait: 'Loading your Pages...', reconnect: 'Reconnect', noAdvertise: ' (no Advertise role)', pageChosen: 'Page chosen. Checking...',
   waLabel: 'WhatsApp number of this Page', waHelp: 'A phone number only, with its country code. This is not a password. Never type a key or a password here.', waCheck: 'Check number',
   accountHint: 'Choose the ad account in the Facebook Ads card above.', permHint: 'Press Disconnect and Connect in the Facebook Ads card above, and tick every box.',
   again: 'Check again', checking: 'Checking...',
@@ -26769,14 +26769,15 @@ const W1_AS_TEXT = {
     meta_error: 'Facebook did not answer. Nothing was changed. Try again.', failed: 'Something went wrong. Nothing was changed. Try again.', unknown: 'Something went wrong. Nothing was changed. Try again.'
   }
 };
-const W1_AS = { off: false, busy: false, pageId: '', whatsapp: '', pausedUntil: 0 };
+const W1_AS = { off: false, busy: false, pagesBusy: false, rerun: false, pageId: '', whatsapp: '', pausedUntil: 0 };
 
 async function w1AsCall(action, extra) {
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return { ok: false, nologin: true };
   try {
-    const r = await fetch(W1_AS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null; const timer = ctl ? setTimeout(function () { ctl.abort(); }, 25000) : 0;
+    let r; try { r = await fetch(W1_AS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})), signal: ctl ? ctl.signal : undefined }); } finally { if (timer) clearTimeout(timer); }
     if (r.status === 429) return { ok: false, code: 'tooMany' };
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
     const j = await r.json();
@@ -26848,8 +26849,8 @@ function w1AsRender(r) {
 
 // Run the checks. { whatsapp } sets the number the seller typed (kept in memory only); a refusal is shown with the door's own words and nothing is resent.
 async function w1AsRun(set) {
-  if (W1_AS.busy) return;
   if (set && typeof set.whatsapp === 'string') W1_AS.whatsapp = set.whatsapp;
+  if (W1_AS.busy) { W1_AS.rerun = true; w1AsMsg(W1_AS_TEXT.checking, false); return; }
   W1_AS.busy = true; w1AsMsg(W1_AS_TEXT.checking, false);
   try {
     const r = await w1AsCall('check', w1AsParams());
@@ -26862,7 +26863,7 @@ async function w1AsRun(set) {
       w1AsMsg(w1AsErrorText(r), true); return;
     }
     w1AsRender(r);
-  } finally { W1_AS.busy = false; }
+  } finally { W1_AS.busy = false; if (W1_AS.rerun) { W1_AS.rerun = false; w1AsRun({}); } }
 }
 async function w1AsLoad() {
   if (W1_AS.off || W1_AS.busy || Date.now() < W1_AS.pausedUntil) return;
@@ -26873,19 +26874,31 @@ async function w1AsLoad() {
     if (r.off) { W1_AS.off = true; w1AsHide(); return; }
     if (r.nologin || r.ok !== true) { if (r.code === 'tooMany') W1_AS.pausedUntil = Date.now() + 30000; w1AsHide(); return; }
     w1AsRender(r);
-  } finally { W1_AS.busy = false; }
+  } finally { W1_AS.busy = false; if (W1_AS.rerun) { W1_AS.rerun = false; w1AsRun({}); } }
 }
 
 async function w1AsPages() {
-  if (W1_AS.busy) return;
-  W1_AS.busy = true;
+  if (W1_AS.pagesBusy) { w1AsMsg(W1_AS_TEXT.pagesWait, false); return; }
+  W1_AS.pagesBusy = true;
   try {
+    const oldPick = document.getElementById('w1-as-picker'); if (oldPick) oldPick.remove();
+    w1AsMsg(W1_AS_TEXT.pagesWait, false);
     const r = await w1AsCall('pages', w1AsLang() ? { lang: w1AsLang() } : {});
     if (r.nologin) { w1AsMsg(W1_AS_TEXT.signIn, true); return; }
-    if (r.off) { W1_AS.off = true; w1AsHide(); return; }
-    if (r.ok !== true) { w1AsMsg(w1AsErrorText(r), true); return; }
+    if (r.off) { w1AsMsg(W1_AS_TEXT.pagesFail, true); return; }
+    if (r.ok !== true) { w1AsMsg(r.code === 'tooMany' || r.code === 'network' ? w1AsErrorText(r) : W1_AS_TEXT.pagesFail, true); return; }
     const list = Array.isArray(r.pages) ? r.pages.filter(function (p) { return p && typeof p === 'object' && /^[0-9]{1,30}$/.test(String(p.id || '')); }) : [];
-    if (!list.length) { w1AsMsg(W1_AS_TEXT.noPages, false); return; }
+    if (!list.length) {
+      w1AsMsg(W1_AS_TEXT.noPages, true);
+      const cardE = document.getElementById('w1-as-card');
+      if (cardE && typeof w1AcConnect === 'function') {
+        const rb = w1AsEl('div', '', 'margin-top:8px;'); rb.id = 'w1-as-picker'; rb.setAttribute('data-reconnect', '1');
+        rb.appendChild(w1AsBtn(W1_AS_TEXT.reconnect, function () { w1AcConnect(); }));
+        cardE.insertBefore(rb, document.getElementById('w1-as-msg') || null);
+      }
+      return;
+    }
+    w1AsMsg('', false);
     const card = document.getElementById('w1-as-card'); if (!card) return;
     const old = document.getElementById('w1-as-picker'); if (old) old.remove();
     const box = w1AsEl('div', '', 'margin-top:8px;padding:8px;border:1px solid var(--w1-edge);border-radius:10px;'); box.id = 'w1-as-picker';
@@ -26895,7 +26908,7 @@ async function w1AsPages() {
       b.style.display = 'block'; b.style.width = '100%'; b.style.textAlign = 'left'; b.setAttribute('data-page', '1'); box.appendChild(b);
     });
     const msg = document.getElementById('w1-as-msg'); card.insertBefore(box, msg || null);
-  } finally { W1_AS.busy = false; }
+  } catch (e) { w1AsMsg(W1_AS_TEXT.pagesFail, true); } finally { W1_AS.pagesBusy = false; }
 }
 </script>
 <!-- w1-ads-setup-screen:js:end -->
@@ -27663,7 +27676,7 @@ const W1_AG_TEXT = {
   fix: { connected: 'Connect Facebook', account: 'Choose ad account', accountChange: 'Change ad account', page: 'Choose Page', permissions: 'Connect again', whatsapp: 'Check number' },
   connectedYes: 'Facebook is connected.', connectedNo: 'Facebook is not connected yet.', waiting: 'Waiting for Meta verification. Nothing is wrong on your side.',
   accountPick: 'Tap the ad account to use. Every name shows its ID and currency.', accountNone: 'No ad accounts were found on this Facebook login.', accountDone: 'Ad account chosen.',
-  pageNone: 'No Pages were found on this Facebook login.', pageDone: 'Page chosen. Checking...', noAdvertise: ' (no Advertise role)',
+  pageNone: 'No Pages found. Reconnect Ads and tick your Page.', pagesFail: 'Could not load your Pages. Try again.', pageDone: 'Page chosen. Checking...', noAdvertise: ' (no Advertise role)',
   waLabel: 'WhatsApp number of this Page (a phone number only, with its country code, never a key or a password)',
   checking: 'Checking...', signIn: 'Please sign in with your email on this device.', failed: 'Something went wrong. Nothing was changed. Try again.', off: 'This part is not available yet.',
   adviceNone: 'No ad accounts to show yet. Connect Facebook Ads first.', adviceCheck: 'Check advice', adviceOpen: 'Open the advisor chat', adviceChat: 'Open the campaign chat', adviceNoAds: 'No ads were found on this ad account.',
@@ -27779,12 +27792,14 @@ async function w1AgAccountPicker() {
 }
 async function w1AgPagePicker() {
   const slot = w1AgById('w1agr-page-slot'); if (!slot) return; w1AgClear(slot);
-  const r = await w1AsCall('pages', w1AsLang() ? { lang: w1AsLang() } : {});
+  w1AgSet('w1agr-note', W1_AS_TEXT.pagesWait);
+  let r; try { r = await w1AsCall('pages', w1AsLang() ? { lang: w1AsLang() } : {}); } catch (e) { r = { ok: false, code: 'failed' }; }
   if (r.nologin) { w1AgSet('w1agr-note', W1_AG_TEXT.signIn); return; }
-  if (r.off) { w1AgSet('w1agr-note', W1_AG_TEXT.off); return; }
-  if (r.ok !== true) { w1AgSet('w1agr-note', w1AsErrorText(r)); return; }
+  if (r.off) { w1AgSet('w1agr-note', W1_AG_TEXT.pagesFail); return; }
+  if (r.ok !== true) { w1AgSet('w1agr-note', r.code === 'tooMany' || r.code === 'network' ? w1AsErrorText(r) : W1_AG_TEXT.pagesFail); return; }
+  w1AgSet('w1agr-note', '');
   const list = Array.isArray(r.pages) ? r.pages.filter(function (p) { return p && typeof p === 'object' && /^[0-9]{1,30}$/.test(String(p.id || '')); }) : [];
-  if (!list.length) { slot.appendChild(w1AgEl('div', W1_AG_TEXT.pageNone, 'w1ag-sub')); return; }
+  if (!list.length) { slot.appendChild(w1AgEl('div', W1_AG_TEXT.pageNone, 'w1ag-sub')); slot.appendChild(w1AgBtn(W1_AS_TEXT.reconnect, function () { w1AgConnect(); })); w1AgSet('w1agr-note', W1_AG_TEXT.pageNone); return; }
   list.forEach(function (p) {
     const label = (w1AsSafe(p.name, 80) || String(p.id)) + (p.canAdvertise === false ? W1_AG_TEXT.noAdvertise : '');
     const b = w1AgBtn(label, function () { W1_AS.pageId = String(p.id); w1AgSet('w1agr-note', W1_AG_TEXT.pageDone); w1AgRecheck({}); }, 'w1ag-pick'); b.setAttribute('data-page', String(p.id)); slot.appendChild(b);
