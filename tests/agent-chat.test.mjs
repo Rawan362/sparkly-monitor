@@ -112,7 +112,7 @@ test('switch OFF (as shipped): the chat goes to the older chat door exactly as b
 });
 
 test('switch ON: a turn sends only the token, action, text and the day offset; a typing indicator with dots shows while it waits; the reply bubble appears; the next turn keeps the conversation id', { skip }, async () => {
-  const { page, door, old } = await open({ delay: 400, door: (b, n) => ({ json: REPLY({ conversationId: 'conv-1', reply: 'Reply ' + n }) }) });
+  const { page, door, old } = await open({ delay: 400, door: (b, n) => ({ json: REPLY({ conversationId: null, tempId: 'tmp-1', reply: 'Reply ' + n }) }) });
   await say(page, 'raise the price of X');
   await page.waitForSelector('#bc-typing-indicator .w1at-dots i');
   assert.equal(await page.$$eval('#bc-typing-indicator .w1at-dots i', (d) => d.length), 3);
@@ -124,7 +124,7 @@ test('switch ON: a turn sends only the token, action, text and the day offset; a
   assert.equal(await page.evaluate(() => document.body.classList.contains('w1-at')), true);
   assert.equal(await page.evaluate(() => document.getElementById('bc-send-btn').disabled), false);
   await say(page, 'and Y'); await waitWraps(page, 4);
-  assert.equal(door[1].conversationId, 'conv-1');
+  assert.equal(door[1].tempId, 'tmp-1'); assert.equal('conversationId' in door[1], false);
   await page.close();
 });
 
@@ -189,7 +189,7 @@ test('a confirm that expired or whose data changed says so in plain words and no
 });
 
 test('customer card: name, masked number, stage and the rest; a tap opens that customer\'s chat; without a key it is not tappable; numbers, list and use-screen cards draw', { skip }, async () => {
-  const cust = { type: 'customer', name: 'Sara', phoneMasked: '9647*****12', stage: 'Negotiating', wants: 'Red shoes', looked: 'Shoes', offered: 'Free delivery', orders: { count: 2, total: 80, currency: 'USD' }, debt: { total: 15, currency: 'USD' }, next: 'Send the price', summary: 's', openKey: '9647000000012' };
+  const cust = { type: 'customer', name: 'Sara', phoneMasked: '9647*****12', stage: 'Negotiating', wants: 'Red shoes', looked: 'Shoes', offered: 'Free delivery', orders: { count: 2, total: 80, currency: 'USD' }, debt: { total: 15, currency: 'USD' }, next: 'Send the price', summary: 's', chatKey: '9647000000012', lastActivity: 'Today' };
   const numbers = { type: 'numbers', title: 'Orders this week', range: { from: '2030-01-01', to: '2030-01-07' }, rows: [{ label: 'Orders', value: 12 }, { label: 'Sales', value: 340, unit: 'USD' }], note: 'Cancelled orders are not counted.' };
   const list = { type: 'list', title: 'Out of stock', items: [{ label: 'Shoes', detail: '0' }, { label: 'Bag' }], more: 3 };
   const screen = { type: 'use_screen', message: 'Add your key in the secure screen.', screen: 'engine' };
@@ -229,6 +229,17 @@ test('every failure shows its own plain reason as an assistant message, never a 
   }
 });
 
+test('a temporary chat that expired says so plainly and the next message starts a new one', { skip }, async () => {
+  const { page, door } = await open({ door: (b, n) => (n === 1 ? { json: REPLY({ conversationId: null, tempId: 'tmp-1' }) } : n === 2 ? { json: { ok: false, code: 'expired', message: 'x' } } : { json: REPLY({ conversationId: null, tempId: 'tmp-2' }) }) });
+  await say(page, 'one'); await waitWraps(page, 2);
+  await say(page, 'two'); await waitWraps(page, 4);
+  assert.equal(door[1].tempId, 'tmp-1');
+  assert.match((await lastAssist(page)).text, /expired.*send your message again/i);
+  await say(page, 'three'); await waitWraps(page, 6);
+  assert.equal('tempId' in door[2], false);
+  await page.close();
+});
+
 test('door off (503, then not_ready): the older chat answers instead, with one small note', { skip }, async () => {
   for (const door of [() => ({ status: 503, json: { ok: false } }), () => ({ json: { ok: false, error: 'not_ready', message: 'x' } })]) {
     const { page, old } = await open({ door });
@@ -242,7 +253,7 @@ test('door off (503, then not_ready): the older chat answers instead, with one s
 for (const theme of ['light', 'dark']) for (const size of [{ width: 360, height: 800 }, { width: 1280, height: 800 }]) {
   test('layout (' + theme + ', ' + size.width + 'px): bubbles and every card fit the screen, no sideways scroll, buttons are 44 px', { skip }, async () => {
     const cards = [{ type: 'result', summary: 'A long summary that has to wrap on a narrow screen without spilling over', changes: [{ label: 'Shoes price', before: '10', after: '12' }], undoId: 'u' }, CONFIRM,
-      { type: 'customer', name: 'Sara', phoneMasked: '9647*****12', stage: 'Negotiating', next: 'Send the price', openKey: '1' }, { type: 'numbers', title: 'Week', rows: [{ label: 'Orders', value: 12 }] }, { type: 'list', title: 'Out', items: [{ label: 'Shoes', detail: '0' }] }, { type: 'use_screen', message: 'Open the secure screen.', screen: 'engine' }];
+      { type: 'customer', name: 'Sara', phoneMasked: '9647*****12', stage: 'Negotiating', next: 'Send the price', chatKey: '1' }, { type: 'numbers', title: 'Week', rows: [{ label: 'Orders', value: 12 }] }, { type: 'list', title: 'Out', items: [{ label: 'Shoes', detail: '0' }] }, { type: 'use_screen', message: 'Open the secure screen.', screen: 'engine' }];
     const { page } = await open({ door: () => ({ json: REPLY({ reply: 'Here is what I found. '.repeat(8), cards }) }) }, size, theme);
     await say(page, 'show me'); await waitWraps(page, 2);
     const r = await page.evaluate(() => {

@@ -20349,10 +20349,10 @@ const W1_AT_TEXT = {
   unreadable: 'The assistant answered in a way we could not read. Nothing was changed.', failed: 'The assistant could not answer. Nothing was changed. Try again.',
   expired: 'This confirmation expired. Nothing was changed. Ask again.', changed: 'The data changed since then. Nothing was changed. Ask again.',
   noKey: 'Add your AI key first in the Engine screen.', keyRejected: 'Your AI key was not accepted. Check it in the Engine screen.', noCredit: 'Your AI account has no credit left.',
-  stages: 'Stage: ', wants: 'Wants: ', looked: 'Looked at: ', offered: 'Offered: ', orders: 'Orders: ', debt: 'Owes: ', next: 'Next step: '
+  stages: 'Stage: ', lastActivity: 'Last activity: ', to: 'To: ', tempExpired: 'This temporary chat expired. Please send your message again to start a new one.', wants: 'Wants: ', looked: 'Looked at: ', offered: 'Offered: ', orders: 'Orders: ', debt: 'Owes: ', next: 'Next step: '
 };
 const W1_AT = { flag: false, busy: false, pausedUntil: 0, tempId: null, shown: false };
-const W1_AT_SCREENS = { engine: 'openEnginePanel', products: 'openProductsPanel', orders: 'openOrdersPanel', inbox: 'openSellerInbox', settings: 'openSettings' };
+const W1_AT_SCREENS = { engine: 'openEnginePanel', products: 'openProductsPanel', orders: 'openOrdersPanel', customers: 'openCustomersPanel', chats: 'goToChats', inbox: 'openSellerInbox', notifications: 'openNotificationsPanel', settings: 'openSettings', ads: 'openAdsWindow', ads_connect: 'openAdsWindow', shipping_connect: 'openShippingWindow' };
 function w1AtEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1AtSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max || 500) : (typeof v === 'number' && isFinite(v) ? String(v) : ''); }
 function w1AtOn() { return !!W1_AT.flag; }
@@ -20401,7 +20401,7 @@ function w1AtResultCard(c) {
       if (b.disabled) return; b.disabled = true; msg.className = 'w1at-msg'; msg.textContent = W1_AT_TEXT.working;
       const r = await w1AtCall('undo', { undoId: undoId });
       if (r.ok !== true) { msg.className = 'w1at-msg bad'; msg.textContent = r.off ? W1_AT_TEXT.failed : r.message; b.disabled = r.code === 'changed'; return; }
-      msg.textContent = W1_AT_TEXT.undone; b.style.display = 'none'; w1AtRefreshScreens(['*']);
+      msg.textContent = W1_AT_TEXT.undone; b.style.display = 'none'; w1AtRefreshScreens(Array.isArray(c.refresh) && c.refresh.length ? c.refresh : ['*']);
       if (Array.isArray(r.cards)) w1AtAddCards(card.parentNode, r.cards);
     };
     btns.appendChild(b); card.appendChild(btns); card.appendChild(msg);
@@ -20413,6 +20413,7 @@ function w1AtConfirmCard(c) {
   card.appendChild(w1AtEl('div', w1AtSafe(c.summary, 300), 'w1at-h'));
   const count = Number(c.count); if (Number.isFinite(count) && c.count !== null && c.count !== undefined && c.count !== '') card.appendChild(w1AtEl('div', W1_AT_TEXT.exactly + count, 'w1at-count'));
   const ex = w1AtSafe(c.exactText, 1000); if (ex) card.appendChild(w1AtEl('div', ex, 'w1at-exact'));
+  if (w1AtSafe(c.recipient, 60)) card.appendChild(w1AtEl('div', W1_AT_TEXT.to + w1AtSafe(c.recipient, 60), 'w1at-sub'));
   w1AtChanges(card, c.changes);
   if (c.irreversible === true) card.appendChild(w1AtEl('div', W1_AT_TEXT.cannotUndo, 'w1at-sub'));
   card.appendChild(w1AtEl('div', W1_AT_TEXT.expires, 'w1at-sub'));
@@ -20427,7 +20428,7 @@ function w1AtConfirmCard(c) {
     if (r.ok !== true) { msg.className = 'w1at-msg bad'; msg.textContent = r.off ? W1_AT_TEXT.failed : r.message; if (r.code === 'busy' || r.code === 'network' || r.code === 'unreadable') lock(false); return; }
     btns.style.display = 'none'; msg.textContent = '';
     if (r.reply) card.appendChild(w1AtEl('div', w1AtSafe(r.reply, 1000), 'w1at-sub'));
-    if (Array.isArray(r.cards)) w1AtAddCards(card.parentNode, r.cards); w1AtRefreshScreens(['*']);
+    if (Array.isArray(r.cards)) { w1AtAddCards(card.parentNode, r.cards); w1AtRefreshFor(r.cards); }
   };
   no.onclick = async function () {
     if (no.disabled) return; lock(true);
@@ -20440,11 +20441,11 @@ function w1AtCustomerCard(c) {
   const card = w1AtEl('div', '', 'w1at-card w1at-customer'); card.setAttribute('data-card', 'customer');
   card.appendChild(w1AtEl('div', (w1AtSafe(c.name, 80) || '') + (w1AtSafe(c.phoneMasked, 40) ? '  ' + w1AtSafe(c.phoneMasked, 40) : ''), 'w1at-h'));
   const add = function (label, v) { const t = w1AtSafe(v, 200); if (t) card.appendChild(w1AtEl('div', label + t, 'w1at-sub')); };
-  add(W1_AT_TEXT.stages, c.stage); add(W1_AT_TEXT.wants, c.wants); add(W1_AT_TEXT.looked, c.looked); add(W1_AT_TEXT.offered, c.offered);
+  add(W1_AT_TEXT.stages, c.stage); add(W1_AT_TEXT.lastActivity, c.lastActivity); add(W1_AT_TEXT.wants, c.wants); add(W1_AT_TEXT.looked, c.looked); add(W1_AT_TEXT.offered, c.offered);
   if (c.orders && typeof c.orders === 'object') add(W1_AT_TEXT.orders, w1AtSafe(c.orders.count, 12) + (c.orders.total !== undefined ? ' / ' + w1AtSafe(c.orders.total, 20) + ' ' + w1AtSafe(c.orders.currency, 8) : ''));
   if (c.debt && typeof c.debt === 'object' && Number(c.debt.total) > 0) add(W1_AT_TEXT.debt, w1AtSafe(c.debt.total, 20) + ' ' + w1AtSafe(c.debt.currency, 8));
   add(W1_AT_TEXT.next, c.next); if (!c.next) add('', c.summary);
-  const key = w1AtSafe(c.openKey || c.phone, 40);
+  const key = w1AtSafe(c.chatKey, 40);
   if (key) {
     card.setAttribute('role', 'button'); card.tabIndex = 0; card.title = W1_AT_TEXT.openChat;
     const go = function () { try { if (typeof goToChats === 'function') goToChats(); if (typeof selectConvo === 'function') selectConvo(key); } catch (e) { /* none */ } };
@@ -20492,11 +20493,16 @@ function w1AtAddCards(wrap, cards) {
   w1AtScroll();
 }
 // A chat action changed something: the other screens reload now, without opening them. Only what the card names, or everything light when it names nothing.
+function w1AtRefreshFor(cards) {
+  const names = []; let any = false;
+  (Array.isArray(cards) ? cards : []).forEach(function (c) { if (c && c.type === 'result') { any = true; (Array.isArray(c.refresh) ? c.refresh : []).forEach(function (n) { if (typeof n === 'string' && names.indexOf(n) < 0) names.push(n); }); } });
+  if (any) w1AtRefreshScreens(names.length ? names : ['*']);
+}
 function w1AtRefreshScreens(touches) {
   const all = ['products', 'orders', 'inbox', 'chats', 'settings'];
   const want = !touches || touches.indexOf('*') >= 0 ? all : touches;
   const run = function (fn) { try { const p = typeof window[fn] === 'function' ? window[fn]() : (typeof globalThis[fn] === 'function' ? globalThis[fn]() : null); if (p && p.catch) p.catch(function () { /* the screen shows its own message */ }); } catch (e) { /* none */ } };
-  const table = { products: ['loadProducts'], orders: ['loadOrders', 'loadOrdersBox'], inbox: ['loadInboxList', 'checkInboxDot'], chats: ['loadConversations'], settings: ['loadBizSettings'] };
+  const table = { products: ['loadProducts'], orders: ['loadOrders', 'loadOrdersBox'], inbox: ['loadInboxList', 'checkInboxDot'], chats: ['loadConversations'], customers: ['loadConversations'], notifications: ['loadNotifications', 'checkNotificationsDot'], settings: ['loadBizSettings'] };
   want.forEach(function (k) { (table[k] || []).forEach(run); });
 }
 // ---- the chat turn ----
@@ -20518,14 +20524,14 @@ function w1AtTurnOffNote() {
     try {
       const msgs = document.querySelectorAll('#bc-messages .msg-wrap'); if (msgs.length <= 1) W1_AT.tempId = null;
       const body = { text: String(userText).slice(0, 4000), utcOffsetMinutes: Math.max(-720, Math.min(840, -new Date().getTimezoneOffset())) };
-      const cid = activeConversationId || W1_AT.tempId; if (cid) body.conversationId = cid;
+      if (activeConversationId) body.conversationId = activeConversationId; else if (W1_AT.tempId) body.tempId = W1_AT.tempId;
       const r = await w1AtCall('turn', body);
       hideBcTyping();
       if (r.off) { W1_AT.busy = false; w1AtTurnOffNote(); return origTurn.apply(this, arguments); }
-      if (r.ok !== true) { renderBcMessage(r.message || W1_AT_TEXT.failed, 'assistant'); return; }
-      if (!activeConversationId && typeof r.conversationId === 'string') W1_AT.tempId = r.conversationId;
+      if (r.ok !== true) { if (r.code === 'expired' && body.tempId) { W1_AT.tempId = null; renderBcMessage(W1_AT_TEXT.tempExpired, 'assistant'); } else renderBcMessage(r.message || W1_AT_TEXT.failed, 'assistant'); return; }
+      if (!activeConversationId) W1_AT.tempId = typeof r.tempId === 'string' && r.tempId ? r.tempId : null;
       const wrap = renderBcMessage(w1AtSafe(r.reply, 8000) || '...', 'assistant'); w1AtAddCards(wrap, r.cards);
-      if (Array.isArray(r.cards) && r.cards.some(function (c) { return c && c.type === 'result'; })) w1AtRefreshScreens(['*']);
+      w1AtRefreshFor(r.cards);
       if (activeConversationId) { try { await loadBusinessChatConversationList(); } catch (e) { /* the list keeps its own message */ } }
     } catch (e) { hideBcTyping(); renderBcMessage(W1_AT_TEXT.failed, 'assistant'); }
     finally { W1_AT.busy = false; const sb = document.getElementById('bc-send-btn'); if (sb) sb.disabled = false; }
