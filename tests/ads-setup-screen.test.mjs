@@ -62,6 +62,7 @@ async function openApp(connect, setup, size, theme) {
       const body = JSON.parse(route.request().postData() || '{}'); (m[1] === 'seller-ads-setup' ? sc : calls).push(body);
       const a = (m[1] === 'seller-ads-setup' ? setup : connect)(body);
       if (a.abort) return route.abort('connectionrefused');
+      if (a.hang) return new Promise(() => {});
       return route.fulfill({ status: a.status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(a.json || {}) });
     }
     return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: '[]' });
@@ -212,4 +213,25 @@ test('Choose Page is never silent: an empty list, a refusal, a closed door and a
     assert.equal(acts(sc, 'pages').length, 2, name);
     await page.close();
   }
+});
+
+test('Choose Page still opens the list while a check is slow; picking a Page while a check is running is not dropped but checked right after', { skip }, async () => {
+  let hang = false;
+  const { page, sc } = await openApp(() => ({ json: CONN }), (b) => {
+    if (b.action === 'pages') return { json: PAGES };
+    if (hang && b.action === 'check') return { hang: true };
+    return { json: CHECK(b.page_id ? { ready: false, steps: CHECK().steps.map((s) => (s.id === 'page' ? { id: 'page', label: 'Facebook Page', state: 'green' } : s)) } : {}) };
+  });
+  await load(page); await waitSetup(page);
+  hang = true;
+  await page.evaluate(() => document.querySelector('[data-w1-as="Check again"]').click());
+  await page.waitForFunction(() => /Checking/.test(document.getElementById('w1-as-msg').textContent));
+  await page.evaluate(() => document.querySelector('[data-w1-as="Choose Page"]').click());
+  await page.waitForSelector('#w1-as-picker [data-page]');
+  assert.equal(await page.$$eval('#w1-as-picker [data-page]', (n) => n.length), 3, 'the list opens although a check is still running');
+  await page.evaluate(() => document.querySelector('#w1-as-picker [data-page]').click());
+  await page.waitForTimeout(150);
+  assert.equal(await page.$('#w1-as-picker'), null);
+  assert.match(await page.$eval('#w1-as-msg', (e) => e.textContent), /Page chosen|Checking/, 'a plain message, never silent');
+  await page.close();
 });

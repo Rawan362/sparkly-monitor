@@ -26769,14 +26769,15 @@ const W1_AS_TEXT = {
     meta_error: 'Facebook did not answer. Nothing was changed. Try again.', failed: 'Something went wrong. Nothing was changed. Try again.', unknown: 'Something went wrong. Nothing was changed. Try again.'
   }
 };
-const W1_AS = { off: false, busy: false, pageId: '', whatsapp: '', pausedUntil: 0 };
+const W1_AS = { off: false, busy: false, pagesBusy: false, rerun: false, pageId: '', whatsapp: '', pausedUntil: 0 };
 
 async function w1AsCall(action, extra) {
   let token = null;
   try { token = await getValidAuthToken(); } catch (e) { token = null; }
   if (!token) return { ok: false, nologin: true };
   try {
-    const r = await fetch(W1_AS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null; const timer = ctl ? setTimeout(function () { ctl.abort(); }, 25000) : 0;
+    let r; try { r = await fetch(W1_AS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})), signal: ctl ? ctl.signal : undefined }); } finally { if (timer) clearTimeout(timer); }
     if (r.status === 429) return { ok: false, code: 'tooMany' };
     if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
     const j = await r.json();
@@ -26848,8 +26849,8 @@ function w1AsRender(r) {
 
 // Run the checks. { whatsapp } sets the number the seller typed (kept in memory only); a refusal is shown with the door's own words and nothing is resent.
 async function w1AsRun(set) {
-  if (W1_AS.busy) return;
   if (set && typeof set.whatsapp === 'string') W1_AS.whatsapp = set.whatsapp;
+  if (W1_AS.busy) { W1_AS.rerun = true; w1AsMsg(W1_AS_TEXT.checking, false); return; }
   W1_AS.busy = true; w1AsMsg(W1_AS_TEXT.checking, false);
   try {
     const r = await w1AsCall('check', w1AsParams());
@@ -26862,7 +26863,7 @@ async function w1AsRun(set) {
       w1AsMsg(w1AsErrorText(r), true); return;
     }
     w1AsRender(r);
-  } finally { W1_AS.busy = false; }
+  } finally { W1_AS.busy = false; if (W1_AS.rerun) { W1_AS.rerun = false; w1AsRun({}); } }
 }
 async function w1AsLoad() {
   if (W1_AS.off || W1_AS.busy || Date.now() < W1_AS.pausedUntil) return;
@@ -26873,12 +26874,12 @@ async function w1AsLoad() {
     if (r.off) { W1_AS.off = true; w1AsHide(); return; }
     if (r.nologin || r.ok !== true) { if (r.code === 'tooMany') W1_AS.pausedUntil = Date.now() + 30000; w1AsHide(); return; }
     w1AsRender(r);
-  } finally { W1_AS.busy = false; }
+  } finally { W1_AS.busy = false; if (W1_AS.rerun) { W1_AS.rerun = false; w1AsRun({}); } }
 }
 
 async function w1AsPages() {
-  if (W1_AS.busy) { w1AsMsg(W1_AS_TEXT.pagesWait, false); return; }
-  W1_AS.busy = true;
+  if (W1_AS.pagesBusy) { w1AsMsg(W1_AS_TEXT.pagesWait, false); return; }
+  W1_AS.pagesBusy = true;
   try {
     const oldPick = document.getElementById('w1-as-picker'); if (oldPick) oldPick.remove();
     w1AsMsg(W1_AS_TEXT.pagesWait, false);
@@ -26907,7 +26908,7 @@ async function w1AsPages() {
       b.style.display = 'block'; b.style.width = '100%'; b.style.textAlign = 'left'; b.setAttribute('data-page', '1'); box.appendChild(b);
     });
     const msg = document.getElementById('w1-as-msg'); card.insertBefore(box, msg || null);
-  } catch (e) { w1AsMsg(W1_AS_TEXT.pagesFail, true); } finally { W1_AS.busy = false; }
+  } catch (e) { w1AsMsg(W1_AS_TEXT.pagesFail, true); } finally { W1_AS.pagesBusy = false; }
 }
 </script>
 <!-- w1-ads-setup-screen:js:end -->
