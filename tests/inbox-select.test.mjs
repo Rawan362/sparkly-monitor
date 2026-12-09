@@ -20,7 +20,8 @@ const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sha = (a, b) => { const i = html.indexOf(a); const j = html.indexOf(b, i) + b.length; return crypto.createHash('sha256').update(html.slice(i, j)).digest('hex').slice(0, 16); };
 
-test('this file and the new blocks are ASCII; no innerHTML, storage or direct table write in the new code; the only door action is deleteInbox', () => {
+test('this file and the new blocks are ASCII; no innerHTML, storage or direct table write in the new code; the only door action is deleteInbox, to the Seller Inbox Delete door path', () => {
+  assert.ok(html.includes("const SELLER_INBOX_DELETE_URL = 'https://sparklly.site/webhook/seller-inbox-delete';"));
   assert.equal([...fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')].filter((c) => c.charCodeAt(0) > 127).length, 0);
   for (const k of ['js', 'css']) {
     const a = html.indexOf('w1-inbox-select:' + k + ':start'); const b = html.indexOf('w1-inbox-select:' + k + ':end');
@@ -62,7 +63,7 @@ const Q = (n) => ({ id: 100 + n, phone_number: '9647000000' + n, question: 'Ques
 const T = 'made-up-token';
 async function open(ctl, size, theme) {
   ctl = Object.assign({ n: 3, door: (b) => ({ status: 200, json: { ok: true, deleted: b.ids.length, undoId: 'u1' } }) }, ctl || {});
-  const door = []; const direct = []; const state = { rows: [] };
+  const door = []; const ndoor = []; const direct = []; const state = { rows: [] };
   for (let i = 1; i <= ctl.n; i++) state.rows.push(Q(i));
   const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
@@ -72,32 +73,33 @@ async function open(ctl, size, theme) {
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', headers: h, body: JSON.stringify(obj) });
     if (/\/webhook\/seller-inbox-read$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); return json(200, b.action === 'inboxList' ? { ok: true, questions: state.rows } : { ok: true }); }
-    if (/\/webhook\/seller-notifications$/.test(u)) {
+    if (/\/webhook\/seller-inbox-delete$/.test(u)) {
       const b = JSON.parse(route.request().postData() || '{}'); door.push(b);
       const a = ctl.door(b, state);
       if (a === 'abort') return route.abort();
       if (a.after) a.after(state, b);
       return a.raw !== undefined ? route.fulfill({ status: a.status || 200, contentType: 'text/plain', headers: h, body: a.raw }) : json(a.status || 200, a.json);
     }
+    if (/\/webhook\/seller-notifications$/.test(u)) { ndoor.push(JSON.parse(route.request().postData() || '{}')); return json(200, { ok: true, count: 2, undoId: 'u9' }); }
     if (m !== 'GET' && /\/rest\/v1\//.test(u)) { direct.push({ method: m, url: u }); return route.fulfill({ status: 204, headers: h, body: '' }); }
     return json(200, []);
   });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(800);
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      await page.evaluate(([th]) => {
+      await page.evaluate(([th, fl]) => {
         SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => 'made-up-token';
         const l = document.getElementById('login-overlay'); if (l) l.remove(); document.querySelectorAll('[id*="land"], [class*="land-"]').forEach((el) => { el.style.display = 'none'; });
         document.getElementById('app').style.display = 'flex'; if (th) document.documentElement.setAttribute('data-theme', th);
         document.getElementById('chats-tab-content').style.display = 'none';
-        window.checkInboxDot = async () => {};
-      }, [theme || '']);
+        window.checkInboxDot = async () => {}; W1_IB.flag = !!fl;
+      }, [theme || '', ctl.flag !== false]);
       break;
     } catch (e) { if (attempt === 5) throw e; await page.waitForTimeout(500); }
   }
   await page.evaluate(() => openSellerInbox());
   await page.waitForSelector('#inbox-list .inbox-item');
-  return { page, door, direct, state, ctl };
+  return { page, door, ndoor, direct, state, ctl };
 }
 const tap = (page, sel) => page.evaluate((q) => document.querySelector(q).click(), sel);
 const shown = (page, sel) => page.evaluate((q) => { const e = document.querySelector(q); return !!(e && getComputedStyle(e).display !== 'none' && e.getClientRects().length); }, sel);
@@ -112,6 +114,17 @@ test('the Inbox as before: items open their detail on a tap, no select row, and 
   assert.equal(await page.$$eval('#inbox-list .inbox-item-checkbox', (c) => c.filter((x) => x.getClientRects().length).length), 0, 'checkboxes are hidden outside select mode');
   await page.evaluate(() => document.querySelector('#inbox-list .inbox-item').click());
   assert.equal(await shown(page, '#inbox-detail'), true, 'a tap still opens the item');
+  await page.close();
+});
+
+test('switch OFF (as shipped): the Inbox is exactly as before: no trash icon, no select row, no checkboxes, a tap opens the item, nothing is sent', { skip }, async () => {
+  assert.match(html, /const W1_IB = \{ flag: false,/);
+  const { page, door, ndoor } = await open({ flag: false });
+  assert.equal(await page.$('#inbox-select-btn'), null); assert.equal(await page.$('#inbox-select-row'), null); assert.equal(await page.$$eval('#inbox-list .inbox-item-checkbox', (c) => c.length), 0);
+  assert.equal(await page.$$eval('#inbox-list .inbox-item .w1ib-body', (c) => c.length), 0, 'the items are not rebuilt');
+  await page.evaluate(() => document.querySelector('#inbox-list .inbox-item').click());
+  assert.equal(await shown(page, '#inbox-detail'), true);
+  assert.deepEqual(door, []); assert.deepEqual(ndoor, []);
   await page.close();
 });
 
@@ -220,7 +233,7 @@ test('leaving the Inbox or opening an item leaves select mode; the Notifications
 });
 
 test('the Notifications window still deletes the way it did: select mode, Delete and the door call are unchanged', { skip }, async () => {
-  const { page, door } = await open();
+  const { page, ndoor } = await open();
   await page.evaluate(() => {
     window.loadNotifications = async () => {}; window.checkNotificationsDot = async () => {};
     const list = document.getElementById('notifications-list'); list.innerHTML = '<input type="checkbox" class="notification-item-checkbox" data-id="21" checked><input type="checkbox" class="notification-item-checkbox" data-id="22" checked>';
@@ -228,7 +241,7 @@ test('the Notifications window still deletes the way it did: select mode, Delete
   });
   assert.equal(await shown(page, '#notifications-select-row'), false, 'its select row is inside its own hidden panel');
   await page.evaluate(() => deleteSelectedNotifications());
-  assert.deepEqual(door, [{ token: T, action: 'deleteSelected', ids: [21, 22] }]);
+  assert.deepEqual(ndoor, [{ token: T, action: 'deleteSelected', ids: [21, 22] }]);
   assert.equal(await note(page), 'Notifications deleted.');
   await page.close();
 });

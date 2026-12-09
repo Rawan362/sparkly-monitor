@@ -20325,8 +20325,9 @@ async function w1NfUndo() {
 <script>
 // Inbox: select and delete, the same way as the Notifications window (trash icon in the header enters select mode, a row with Select all, Delete and
 // Cancel, a checkbox on every item). A delete asks first ("N items will be deleted. This cannot be undone.") and only the Confirm button sends it.
-// The delete goes to the seller's own login through the door (no older direct write exists for the Inbox, so a door that is off says so in plain words).
-const SELLER_INBOX_DELETE_URL = 'https://sparklly.site/webhook/seller-notifications';
+// The delete goes to the seller's own login through the Seller Inbox Delete door (no older direct write exists for the Inbox, so a door that is off says so in plain words).
+// The switch W1_IB.flag is OFF until that door is live.
+const SELLER_INBOX_DELETE_URL = 'https://sparklly.site/webhook/seller-inbox-delete';
 const W1_IB_TEXT = {
   select: 'Select multiple to delete', selectAll: 'Select all', del: 'Delete', cancel: 'Cancel', confirm: 'Confirm', deleted: 'Inbox items deleted.',
   confirmTitle: 'Delete from the Inbox?', cannotUndo: 'This cannot be undone.',
@@ -20334,7 +20335,7 @@ const W1_IB_TEXT = {
   network: 'Could not reach the server. Nothing was deleted.', unreadable: 'The server answered in a way we could not read. Nothing was deleted.', failed: 'We could not delete them. Nothing was deleted.',
   gone: 'One of these items is no longer in your Inbox. Nothing was deleted. The list was refreshed.', tooMany: 'Too many at once. Select 500 or fewer and try again.'
 };
-const W1_IB = { flag: true, mode: false, busy: false, pausedUntil: 0 };
+const W1_IB = { flag: false, mode: false, busy: false, pausedUntil: 0 };
 function w1IbEl(tag, text, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (id) e.id = id; return e; }
 function w1IbCountText(n) { return n === 1 ? '1 item will be deleted. ' + W1_IB_TEXT.cannotUndo : n + ' items will be deleted. ' + W1_IB_TEXT.cannotUndo; }
 function w1IbBoxes() { return Array.prototype.slice.call(document.querySelectorAll('#inbox-list .inbox-item-checkbox')); }
