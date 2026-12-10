@@ -15475,6 +15475,7 @@ async function sendBusinessChatTurn(userText, attachment, userMsgEl, attachmentL
   document.getElementById('bc-send-btn').disabled = true;
   try {
     const payload = { chatId: SELLER_CHAT_ID, userText, chatHistory: bcHistory, conversationId: activeConversationId };
+    try { const authToken = await getValidAuthToken(); if (authToken) payload.token = authToken; } catch (e) { /* the older door ignores the token; send without it */ }
     if (attachment) {
       payload.attachmentBase64 = attachment.dataUrl;
       payload.attachmentMimeType = attachment.mimeType;

@@ -36,7 +36,10 @@ test('this file and the new blocks are ASCII; no innerHTML, storage or direct ta
 });
 
 test('the older chat code is byte for byte what it was: its turn, its send, its typing indicator and its input row', () => {
-  assert.equal(sha('async function sendBusinessChatTurn(', 'window.openDebtsPanel = async function() {'), '9607a1aba9ac7f0c');
+  const TOKEN_LINE = '    try { const authToken = await getValidAuthToken(); if (authToken) payload.token = authToken; } catch (e) { /* the older door ignores the token; send without it */ }\n';
+  const i0 = html.indexOf('async function sendBusinessChatTurn('); const j0 = html.indexOf('window.openDebtsPanel = async function() {', i0) + 'window.openDebtsPanel = async function() {'.length;
+  const turn = html.slice(i0, j0); assert.equal(turn.split(TOKEN_LINE).length, 2, 'exactly one token line');
+  assert.equal(crypto.createHash('sha256').update(turn.replace(TOKEN_LINE, '')).digest('hex').slice(0, 16), '9607a1aba9ac7f0c', 'the older turn is unchanged except for the one token line');
   assert.equal(sha('function showBcTyping() {', 'function hideBcTyping() {'), '821ca28ee6ca8425');
   assert.equal(sha('window.sendBusinessChatMessage = async function() {', 'async function sendBusinessChatTurn('), '76b11f5cb0dfad28');
   assert.equal(sha('<div id="bc-input-row">', '<button id="bc-send-btn" onclick="sendBusinessChatMessage()">Send</button>'), '49c2b9baa99074bf');
@@ -125,6 +128,16 @@ test('switch ON: a turn sends only the token, action, text and the day offset; a
   assert.equal(await page.evaluate(() => document.getElementById('bc-send-btn').disabled), false);
   await say(page, 'and Y'); await waitWraps(page, 4);
   assert.equal(door[1].tempId, 'tmp-1'); assert.equal('conversationId' in door[1], false);
+  await page.close();
+});
+
+test('the older door request also carries the login token, and still works when there is no token', { skip }, async () => {
+  const { page, door, old } = await open({ flag: false });
+  await say(page, 'hello'); await waitWraps(page, 2);
+  assert.deepEqual(door, []); assert.equal(old.length, 1); assert.equal(old[0].token, T);
+  await page.evaluate(() => { window.getValidAuthToken = async () => { throw new Error('x'); }; });
+  await say(page, 'again'); await waitWraps(page, 4);
+  assert.equal(old.length, 2); assert.equal('token' in old[1], false); assert.equal(old[1].userText, 'again');
   await page.close();
 });
 
