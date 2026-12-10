@@ -63,7 +63,7 @@ const Q = (n) => ({ id: 100 + n, phone_number: '9647000000' + n, question: 'Ques
 const T = 'made-up-token';
 async function open(ctl, size, theme) {
   ctl = Object.assign({ n: 3, door: (b) => ({ status: 200, json: { ok: true, deleted: b.ids.length, undoId: 'u1' } }) }, ctl || {});
-  const door = []; const ndoor = []; const direct = []; const state = { rows: [] };
+  const door = []; const ndoor = []; const direct = []; const state = { rows: [], reads: [] };
   for (let i = 1; i <= ctl.n; i++) state.rows.push(Q(i));
   const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
@@ -72,7 +72,10 @@ async function open(ctl, size, theme) {
     const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', headers: h, body: JSON.stringify(obj) });
-    if (/\/webhook\/seller-inbox-read$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); return json(200, b.action === 'inboxList' ? { ok: true, questions: state.rows } : { ok: true }); }
+    if (/\/webhook\/seller-inbox-read$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); state.reads.push(b.action + (b.id !== undefined ? ':' + b.id : ''));
+      if (b.action === 'notifications' && state.notifs) return json(200, { ok: true, notifications: state.notifs });
+      if (b.action === 'question' && state.qa) { const x = state.qa[String(b.id)]; return x ? json(x.status || 200, x.json) : json(200, { ok: false, error: 'no_question' }); }
+      return json(200, b.action === 'inboxList' ? { ok: true, questions: state.rows } : { ok: true }); }
     if (/\/webhook\/seller-inbox-delete$/.test(u)) {
       const b = JSON.parse(route.request().postData() || '{}'); door.push(b);
       const a = ctl.door(b, state);
@@ -230,6 +233,35 @@ test('leaving the Inbox or opening an item leaves select mode; the Notifications
   assert.deepEqual(n, { btn: true, row: true, inboxIds: 0, w1ib: 0 });
   assert.deepEqual(door, []);
   await page.close();
+});
+
+const NOTE = (id, qid, type) => ({ id, type: type || 'customer_question', title: 'Title ' + id, message: 'Message ' + id, is_read: false, created_at: '2030-01-01T00:00:00Z', question_id: qid });
+async function showNotifs(page) { await page.evaluate(() => { document.getElementById('seller-notifications-tab-content').style.display = 'flex'; }); await page.evaluate(() => { loadNotifications(); }); }
+test('a notification whose Inbox card was deleted is hidden; answered, still-open, unclear and other notifications stay; with the switch off nothing is hidden and no extra read is made', { skip }, async () => {
+  const notifs = [NOTE(1, 101), NOTE(2, 555), NOTE(3, 556), NOTE(4, 557), NOTE(5, 558), NOTE(6, null, 'daily_summary')];
+  const qa = { '556': { json: { ok: true, question: { id: 556, status: 'answered' } } }, '557': { json: { ok: false, error: 'weird_code' } }, '558': { status: 503, json: { ok: false } } };
+  const { page, state } = await open({ n: 1 }); state.notifs = notifs; state.qa = qa;
+  await showNotifs(page); await page.waitForFunction(() => document.querySelectorAll('#notifications-list .notification-item').length > 0);
+  await page.waitForFunction(() => !document.querySelector('[data-w1qid="555"]'));
+  const ids = await page.$$eval('#notifications-list .notification-item', (e) => e.map((x) => x.getAttribute('data-id')));
+  assert.deepEqual(ids, ['1', '3', '4', '5', '6'], 'only the gone one (555) is hidden');
+  assert.ok(!state.reads.includes('question:101'), 'a card that is still open is not asked about');
+  // switch off: nothing hidden, no question reads, no marker added
+  const off = await open({ n: 1, flag: false }); off.state.notifs = notifs; off.state.qa = qa;
+  await showNotifs(off.page); await off.page.waitForFunction(() => document.querySelectorAll('#notifications-list .notification-item').length === 6);
+  await off.page.waitForTimeout(500);
+  assert.equal(await off.page.$$eval('#notifications-list [data-w1qid]', (e) => e.length), 0);
+  assert.deepEqual(off.state.reads.filter((x) => /^question/.test(x)), []);
+  await page.close(); await off.page.close();
+});
+test('when every notification card is gone the list says there is nothing here; a door that is off hides nothing', { skip }, async () => {
+  const { page, state } = await open({ n: 1 }); state.notifs = [NOTE(1, 700), NOTE(2, 701)]; state.qa = {};
+  await showNotifs(page); await page.waitForFunction(() => !!document.getElementById('notifications-empty-msg'));
+  assert.match(await page.$eval('#notifications-empty-msg', (e) => e.textContent), /^Nothing here yet/);
+  await page.close();
+  const b = await open({ n: 1 }); b.state.notifs = [NOTE(1, 700), NOTE(2, 701)]; b.state.qa = { '700': { status: 503, json: {} }, '701': { status: 404, json: {} } };
+  await showNotifs(b.page); await b.page.waitForFunction(() => document.querySelectorAll('#notifications-list .notification-item').length === 2); await b.page.waitForTimeout(500);
+  assert.equal(await b.page.$$eval('#notifications-list .notification-item', (e) => e.length), 2); await b.page.close();
 });
 
 test('the Notifications window still deletes the way it did: select mode, Delete and the door call are unchanged', { skip }, async () => {

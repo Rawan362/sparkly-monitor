@@ -20327,15 +20327,17 @@ async function w1NfUndo() {
 // Cancel, a checkbox on every item). A delete asks first ("N items will be deleted. This cannot be undone.") and only the Confirm button sends it.
 // The delete goes to the seller's own login through the Seller Inbox Delete door (no older direct write exists for the Inbox, so a door that is off says so in plain words).
 // The switch W1_IB.flag is OFF until that door is live.
+// With the same switch on, a Notifications row about a question whose Inbox card was deleted is hidden (the Inbox read door says no_question).
 const SELLER_INBOX_DELETE_URL = 'https://sparklly.site/webhook/seller-inbox-delete';
 const W1_IB_TEXT = {
   select: 'Select multiple to delete', selectAll: 'Select all', del: 'Delete', cancel: 'Cancel', confirm: 'Confirm', deleted: 'Inbox items deleted.',
   confirmTitle: 'Delete from the Inbox?', cannotUndo: 'This cannot be undone.',
   notReady: 'Deleting is not available yet. Nothing was deleted.', relogin: 'Please sign out and sign in again, then try once more.', busy: 'Too many tries. Please try again in a moment.',
   network: 'Could not reach the server. Nothing was deleted.', unreadable: 'The server answered in a way we could not read. Nothing was deleted.', failed: 'We could not delete them. Nothing was deleted.',
-  gone: 'One of these items is no longer in your Inbox. Nothing was deleted. The list was refreshed.', tooMany: 'Too many at once. Select 500 or fewer and try again.'
+  gone: 'One of these items is no longer in your Inbox. Nothing was deleted. The list was refreshed.', tooMany: 'Too many at once. Select 500 or fewer and try again.',
+  noneLeft: 'Nothing here yet \u2014 updates from your AI (daily summaries, ad performance, strategy suggestions) will show up here.'
 };
-const W1_IB = { flag: false, mode: false, busy: false, pausedUntil: 0 };
+const W1_IB = { flag: false, mode: false, busy: false, pausedUntil: 0, goneIds: {} };
 function w1IbEl(tag, text, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (id) e.id = id; return e; }
 function w1IbCountText(n) { return n === 1 ? '1 item will be deleted. ' + W1_IB_TEXT.cannotUndo : n + ' items will be deleted. ' + W1_IB_TEXT.cannotUndo; }
 function w1IbBoxes() { return Array.prototype.slice.call(document.querySelectorAll('#inbox-list .inbox-item-checkbox')); }
@@ -20453,7 +20455,44 @@ async function w1IbDelete() {
   if (typeof origClose === 'function') window.closeSellerInbox = function () { if (W1_IB.flag && W1_IB.mode) w1IbExit(); return origClose.apply(this, arguments); };
   const origDetail = window.openInboxDetail;
   if (typeof origDetail === 'function') window.openInboxDetail = function () { if (W1_IB.flag && W1_IB.mode) w1IbExit(); return origDetail.apply(this, arguments); };
+  // Notifications about a question whose Inbox card is gone (deleted) are hidden from the Notifications list, only when the switch is on. A card that was
+  // answered still exists and its notification stays. Anything unclear (door off, refused, odd answer, no login) hides nothing.
+  const origRender = window.renderNotificationItem;
+  if (typeof origRender === 'function') window.renderNotificationItem = function (n) {
+    const out = origRender.apply(this, arguments);
+    if (!W1_IB.flag || !n || n.type !== 'customer_question' || !/^[0-9]{1,18}$/.test(String(n.question_id || ''))) return out;
+    return String(out).replace('class="notification-item', 'data-w1qid="' + String(n.question_id) + '" class="notification-item');
+  };
+  const origNotifs = window.loadNotifications;
+  if (typeof origNotifs === 'function') window.loadNotifications = async function () {
+    const r = await origNotifs.apply(this, arguments);
+    if (W1_IB.flag) { try { await w1IbHideGone(); } catch (e) { /* hide nothing when unsure */ } }
+    return r;
+  };
 })();
+async function w1IbIsGone(qid) {
+  if (W1_IB.goneIds[qid] === true) return true;
+  const d = await w3InboxRead('question', { id: qid });
+  const gone = !!(d && d.ok === false && d.code === 'no_question');
+  if (gone) W1_IB.goneIds[qid] = true;
+  return gone;
+}
+async function w1IbHideGone() {
+  const list = document.getElementById('notifications-list'); if (!list) return;
+  const items = Array.prototype.slice.call(list.querySelectorAll('[data-w1qid]')).slice(0, 40); if (!items.length) return;
+  let open = null; const dl = await w3InboxRead('inboxList');
+  if (dl && dl.ok === true && Array.isArray(dl.questions)) { open = {}; dl.questions.forEach(function (q) { if (q && q.id !== undefined) open[String(q.id)] = true; }); }
+  const todo = items.filter(function (el) { return !(open && open[el.getAttribute('data-w1qid')]); });
+  for (let i = 0; i < todo.length; i += 5) {
+    await Promise.all(todo.slice(i, i + 5).map(async function (el) {
+      let gone = false; try { gone = await w1IbIsGone(el.getAttribute('data-w1qid')); } catch (e) { gone = false; }
+      if (gone && el.isConnected) el.remove();
+    }));
+  }
+  if (!list.querySelector('.notification-item') && !document.getElementById('notifications-empty-msg')) {
+    const m = document.createElement('div'); m.id = 'notifications-empty-msg'; m.textContent = W1_IB_TEXT.noneLeft; list.appendChild(m);
+  }
+}
 </script>
 <!-- w1-inbox-select:js:end -->
 <!-- w1-delete-screen:js:start -->
