@@ -3696,6 +3696,18 @@
   .w1at-note { text-align: center; font-size: 12px; color: var(--text-muted); padding: 4px 0 8px; }
   @media (prefers-reduced-motion: reduce) { body.w1-at #bc-messages .msg-wrap.assistant, body.w1-at #bc-messages .msg-wrap.user, .w1at-dots i { animation: none; } body.w1-at #bc-messages { scroll-behavior: auto; } }
   /* w1-agent-chat:css:end */
+  /* w1-agent-voice:css:start */
+  #w1av-mic { background: none; border: none; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; flex-shrink: 0; border-radius: 22px; }
+  #w1av-mic:hover { color: var(--accent-2); }
+  #w1av-mic:disabled { opacity: 0.5; cursor: default; }
+  #w1av-mic.w1av-rec { background: var(--danger); color: #fff; animation: w1av-pulse 1.4s infinite ease-in-out; }
+  @keyframes w1av-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(200,60,60,0.45); } 50% { box-shadow: 0 0 0 8px rgba(200,60,60,0); } }
+  #w1av-cancel { background: none; border: 1px solid var(--border); color: var(--text); cursor: pointer; min-width: 44px; min-height: 44px; border-radius: 22px; flex-shrink: 0; font-size: 18px; line-height: 1; }
+  #bc-input-row.w1av-row #bc-input { min-width: 0; }
+  #w1av-status { display: none; padding: 6px 18px 0; font-size: 12.5px; color: var(--text-muted); box-sizing: border-box; }
+  #w1av-status.bad { color: var(--w1-danger-text, var(--danger)); }
+  @media (prefers-reduced-motion: reduce) { #w1av-mic.w1av-rec { animation: none; } }
+  /* w1-agent-voice:css:end */
   #bc-csv-row { text-align: center; padding: 0 18px 8px; }
   #bc-csv-btn {
     border: 1px dashed var(--border);
@@ -20340,7 +20352,7 @@ async function w1NfUndo() {
 // Seller Agent door; the reply shows with a typing indicator and smooth entry, plus small cards under it (result with Undo, one confirm box, customer,
 // numbers, list, "use this screen" button). A door that is off (503, 404, 502, not_ready) falls back to the older chat path so the chat keeps working.
 // Nothing is written until the seller taps Confirm; no secret is ever typed in the chat (the door points to a secure screen instead).
-// Voice input is not built: the transcription door is not designed yet.
+// Voice input lives in its own block (w1-agent-voice), behind its own switch that is OFF.
 const SELLER_AGENT_URL = 'https://sparklly.site/webhook/seller-agent';
 const W1_AT_TEXT = {
   undo: 'Undo', undone: 'Undone.', confirm: 'Confirm', cancel: 'Cancel', cancelled: 'Cancelled. Nothing was changed.', working: 'Working...',
@@ -20543,6 +20555,126 @@ function w1AtTurnOffNote() {
 })();
 </script>
 <!-- w1-agent-chat:js:end -->
+<!-- w1-agent-voice:js:start -->
+<script>
+// Agent chat voice input: a microphone button next to Send, behind its own switch that is OFF. While the switch is off nothing is added to the screen, the
+// microphone is never asked for and the door is never called. With it on (and the Agent chat switch on) one tap starts recording, one tap stops it, the X cancels
+// (nothing is sent). A recording is sent to the Seller Agent door (action transcribe) only after the seller taps stop. The words come back into the input box;
+// nothing runs on voice alone, the seller reads them and taps Send. Limits: 60 seconds, 5 MB. Plain reasons on every failure.
+const W1_AV_TEXT = {
+  mic: 'Speak', stop: 'Stop and use this recording', cancel: 'Cancel recording', rec: 'Recording... tap the microphone to stop.', working: 'Turning your voice into text...',
+  done: 'Check the words, then tap Send. Nothing was sent.', empty: 'We could not hear any words. Try again and speak a little closer.', tooShort: 'That was too short. Hold on a little longer and try again.',
+  denied: 'The microphone is blocked. Allow it in your browser settings, then try again.', none: 'No microphone was found on this device.', unsupported: 'Voice is not available in this browser. Type your message instead.',
+  tooBig: 'That recording is too long. Keep it under one minute and try again.', off: 'Voice is not available yet. Type your message instead.', relogin: 'Please sign out and sign in again, then try once more.',
+  network: 'Could not reach the assistant. Nothing was sent. Try again.', busy: 'The assistant is busy. Please try again in a moment.', failed: 'We could not turn that into text. Nothing was sent. Try again.'
+};
+const W1_AV = { flag: false, state: 'idle', rec: null, stream: null, chunks: [], started: 0, timer: 0, cancelled: false };
+const W1_AV_MAX_MS = 60000; const W1_AV_MAX_BYTES = 5 * 1024 * 1024; const W1_AV_MIN_MS = 800;
+function w1AvOn() { return !!(W1_AV.flag && W1_AT.flag); }
+function w1AvEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1AvStatus(text, bad) { const s = document.getElementById('w1av-status'); if (!s) return; s.textContent = text || ''; s.className = bad ? 'bad' : ''; s.style.display = text ? 'block' : 'none'; }
+function w1AvMime() { try { if (typeof MediaRecorder === 'undefined') return ''; const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']; for (let i = 0; i < list.length; i++) { if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(list[i])) return list[i]; } } catch (e) { /* none */ } return ''; }
+function w1AvRelease() { if (W1_AV.timer) { clearInterval(W1_AV.timer); W1_AV.timer = 0; } try { if (W1_AV.stream) W1_AV.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* already stopped */ } W1_AV.stream = null; W1_AV.rec = null; }
+function w1AvPaint() {
+  const mic = document.getElementById('w1av-mic'); const x = document.getElementById('w1av-cancel'); if (!mic) return;
+  const rec = W1_AV.state === 'rec'; const work = W1_AV.state === 'work';
+  mic.classList.toggle('w1av-rec', rec); mic.disabled = work; mic.setAttribute('aria-label', rec ? W1_AV_TEXT.stop : W1_AV_TEXT.mic); mic.title = rec ? W1_AV_TEXT.stop : W1_AV_TEXT.mic;
+  if (x) x.style.display = rec ? 'flex' : 'none';
+}
+function w1AvFail(text) { W1_AV.state = 'idle'; w1AvRelease(); w1AvPaint(); w1AvStatus(text, true); }
+async function w1AvCall(extra) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, code: 'not_logged_in', message: W1_AV_TEXT.relogin };
+  let r;
+  try {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null; const timer = ctl ? setTimeout(function () { ctl.abort(); }, 60000) : 0;
+    try { r = await fetch(SELLER_AGENT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: 'transcribe' }, extra)), signal: ctl ? ctl.signal : undefined }); } finally { if (timer) clearTimeout(timer); }
+  } catch (e) { return { ok: false, code: 'network', message: W1_AV_TEXT.network }; }
+  if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, code: 'off', message: W1_AV_TEXT.off };
+  if (r.status === 429) return { ok: false, code: 'busy', message: W1_AV_TEXT.busy };
+  let j; try { j = await r.json(); } catch (e) { return { ok: false, code: 'unreadable', message: W1_AV_TEXT.failed }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, code: 'unreadable', message: W1_AV_TEXT.failed };
+  if (j.ok === true) return j;
+  const code = String(j.error || j.code || '');
+  if (code === 'not_ready' || code === 'not_available') return { ok: false, code: 'off', message: W1_AV_TEXT.off };
+  const map = { not_logged_in: W1_AV_TEXT.relogin, busy: W1_AV_TEXT.busy, too_long: W1_AV_TEXT.tooBig, too_big: W1_AV_TEXT.tooBig };
+  const own = typeof j.message === 'string' ? w1AtSafe(j.message, 200) : '';
+  return { ok: false, code: code || 'failed', message: map[code] || own || W1_AV_TEXT.failed };
+}
+function w1AvBase64(blob) {
+  return new Promise(function (resolve, reject) {
+    const fr = new FileReader(); fr.onload = function () { const d = String(fr.result || ''); const i = d.indexOf(','); resolve(i >= 0 ? d.slice(i + 1) : ''); }; fr.onerror = function () { reject(new Error('read')); }; fr.readAsDataURL(blob);
+  });
+}
+async function w1AvFinish(blob, mime, ms) {
+  if (W1_AV.cancelled) { W1_AV.state = 'idle'; w1AvPaint(); w1AvStatus('', false); return; }
+  if (ms < W1_AV_MIN_MS || !blob || !blob.size) { w1AvFail(W1_AV_TEXT.tooShort); return; }
+  if (blob.size > W1_AV_MAX_BYTES || ms > W1_AV_MAX_MS + 1500) { w1AvFail(W1_AV_TEXT.tooBig); return; }
+  W1_AV.state = 'work'; w1AvPaint(); w1AvStatus(W1_AV_TEXT.working, false);
+  let b64 = ''; try { b64 = await w1AvBase64(blob); } catch (e) { b64 = ''; }
+  if (!b64) { w1AvFail(W1_AV_TEXT.failed); return; }
+  const extra = { audioBase64: b64, mimeType: String(mime || blob.type || 'audio/webm').split(';')[0] };
+  const lang = typeof w1AsLang === 'function' ? w1AsLang() : ''; if (lang) extra.languageHint = lang;
+  const r = await w1AvCall(extra);
+  if (r.ok !== true) { w1AvFail(r.message || W1_AV_TEXT.failed); return; }
+  const text = w1AtSafe(r.text, 4000);
+  W1_AV.state = 'idle'; w1AvPaint();
+  if (!text) { w1AvStatus(W1_AV_TEXT.empty, true); return; }
+  const inp = document.getElementById('bc-input'); if (inp) { inp.value = inp.value.trim() ? inp.value.trim() + ' ' + text : text; try { inp.focus(); } catch (e) { /* not focusable */ } }
+  w1AvStatus(W1_AV_TEXT.done, false);
+}
+async function w1AvStart() {
+  if (!w1AvOn() || W1_AV.state !== 'idle') return;
+  const mime = w1AvMime();
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') { w1AvFail(W1_AV_TEXT.unsupported); return; }
+  W1_AV.state = 'start'; W1_AV.cancelled = false; W1_AV.chunks = [];
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (e) { const n = e && e.name; w1AvFail(n === 'NotFoundError' || n === 'OverconstrainedError' ? W1_AV_TEXT.none : W1_AV_TEXT.denied); return; }
+  if (!w1AvOn()) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* stopped */ } W1_AV.state = 'idle'; return; }
+  let rec;
+  try { rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); } catch (e) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e2) { /* stopped */ } w1AvFail(W1_AV_TEXT.unsupported); return; }
+  W1_AV.stream = stream; W1_AV.rec = rec; W1_AV.started = Date.now();
+  rec.ondataavailable = function (ev) { if (ev && ev.data && ev.data.size) W1_AV.chunks.push(ev.data); };
+  rec.onerror = function () { w1AvFail(W1_AV_TEXT.failed); };
+  rec.onstop = function () {
+    const ms = Date.now() - W1_AV.started; const type = rec.mimeType || mime || 'audio/webm'; const blob = new Blob(W1_AV.chunks, { type: type });
+    W1_AV.chunks = []; w1AvRelease(); w1AvFinish(blob, type, ms);
+  };
+  try { rec.start(); } catch (e) { w1AvFail(W1_AV_TEXT.failed); return; }
+  W1_AV.state = 'rec'; w1AvPaint();
+  const tick = function () { const sec = Math.floor((Date.now() - W1_AV.started) / 1000); w1AvStatus(W1_AV_TEXT.rec + ' ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'), false); if (Date.now() - W1_AV.started >= W1_AV_MAX_MS) w1AvStop(); };
+  tick(); W1_AV.timer = setInterval(tick, 500);
+}
+function w1AvStop() { if (W1_AV.state !== 'rec' || !W1_AV.rec) return; if (W1_AV.timer) { clearInterval(W1_AV.timer); W1_AV.timer = 0; } try { W1_AV.rec.stop(); } catch (e) { w1AvFail(W1_AV_TEXT.failed); } }
+function w1AvCancel() { if (W1_AV.state !== 'rec') return; W1_AV.cancelled = true; w1AvStop(); }
+function w1AvTap() { if (W1_AV.state === 'rec') w1AvStop(); else w1AvStart(); }
+function w1AvApply() {
+  const row = document.getElementById('bc-input-row'); if (!row) return;
+  const on = w1AvOn(); const mic = document.getElementById('w1av-mic');
+  if (!on) {
+    if (W1_AV.state === 'rec') w1AvCancel();
+    row.classList.remove('w1av-row'); if (mic) mic.remove(); const x = document.getElementById('w1av-cancel'); if (x) x.remove(); const st = document.getElementById('w1av-status'); if (st) st.remove(); return;
+  }
+  if (mic) return;
+  row.classList.add('w1av-row');
+  const st = w1AvEl('div', ''); st.id = 'w1av-status'; st.setAttribute('role', 'status'); st.setAttribute('aria-live', 'polite'); row.parentNode.insertBefore(st, row);
+  const send = document.getElementById('bc-send-btn');
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1av-mic'; b.setAttribute('aria-label', W1_AV_TEXT.mic); b.title = W1_AV_TEXT.mic;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '20'); svg.setAttribute('height', '20'); svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '2'); svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+  const p1 = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); p1.setAttribute('x', '9'); p1.setAttribute('y', '3'); p1.setAttribute('width', '6'); p1.setAttribute('height', '11'); p1.setAttribute('rx', '3');
+  const p2 = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p2.setAttribute('d', 'M5 11a7 7 0 0 0 14 0M12 18v3');
+  svg.appendChild(p1); svg.appendChild(p2); b.appendChild(svg); b.addEventListener('click', w1AvTap);
+  const x = document.createElement('button'); x.type = 'button'; x.id = 'w1av-cancel'; x.style.display = 'none'; x.setAttribute('aria-label', W1_AV_TEXT.cancel); x.title = W1_AV_TEXT.cancel; x.textContent = '\u00d7'; x.addEventListener('click', w1AvCancel);
+  row.insertBefore(b, send); row.insertBefore(x, send); w1AvPaint();
+}
+(function () {
+  const prev = window.w1AtApply;
+  window.w1AtApply = function () { if (typeof prev === 'function') prev.apply(this, arguments); w1AvApply(); };
+  window.w1AvApply = w1AvApply; w1AvApply();
+})();
+</script>
+<!-- w1-agent-voice:js:end -->
 <!-- w1-delete-screen:js:start -->
 <script>
 // Delete my business screen (build chat W1, screen 3). Door: POST /webhook/seller-delete-business with { token, action, confirmText? }.
