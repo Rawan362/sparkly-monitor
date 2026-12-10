@@ -20337,7 +20337,7 @@ const W1_IB_TEXT = {
   gone: 'One of these items is no longer in your Inbox. Nothing was deleted. The list was refreshed.', tooMany: 'Too many at once. Select 500 or fewer and try again.',
   noneLeft: 'Nothing here yet \u2014 updates from your AI (daily summaries, ad performance, strategy suggestions) will show up here.'
 };
-const W1_IB = { flag: false, mode: false, busy: false, pausedUntil: 0, goneIds: {} };
+const W1_IB = { flag: false, mode: false, busy: false, pausedUntil: 0, goneIds: {}, dotCache: null };
 function w1IbEl(tag, text, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (id) e.id = id; return e; }
 function w1IbCountText(n) { return n === 1 ? '1 item will be deleted. ' + W1_IB_TEXT.cannotUndo : n + ' items will be deleted. ' + W1_IB_TEXT.cannotUndo; }
 function w1IbBoxes() { return Array.prototype.slice.call(document.querySelectorAll('#inbox-list .inbox-item-checkbox')); }
@@ -20438,7 +20438,7 @@ async function w1IbDelete() {
   W1_IB.busy = true; document.getElementById('w1ib-go').disabled = true; document.getElementById('w1ib-cancel').disabled = true;
   let refresh = false;
   try {
-    await w1IbCall(ids); w1NfNote(W1_IB_TEXT.deleted, false); w1IbCloseAsk(); w1IbExit(); refresh = true;
+    await w1IbCall(ids); w1NfNote(W1_IB_TEXT.deleted, false); w1IbCloseAsk(); w1IbExit(); refresh = true; W1_IB.dotCache = null; try { checkNotificationsDot(); } catch (e0) { /* the dot is checked again later */ }
   } catch (e) { w1NfNote(e && e.message ? e.message : W1_IB_TEXT.failed, true); w1IbCloseAsk(); refresh = !!(e && e.gone); }
   W1_IB.busy = false;
   if (refresh) { try { await loadInboxList(); } catch (e2) { /* the list shows its own message */ } try { await checkInboxDot(); } catch (e3) { /* none */ } }
@@ -20469,7 +20469,37 @@ async function w1IbDelete() {
     if (W1_IB.flag) { try { await w1IbHideGone(); } catch (e) { /* hide nothing when unsure */ } }
     return r;
   };
+  // The bell dot follows the same filter: with the switch on, a dot that exists only because of unread notifications whose Inbox card is gone is turned off.
+  // Any doubt (door off or refused, list not fully read, a failed check) leaves the dot exactly as the older code set it.
+  const origDot = window.checkNotificationsDot;
+  if (typeof origDot === 'function') window.checkNotificationsDot = async function () {
+    const r = await origDot.apply(this, arguments);
+    if (W1_IB.flag) { try { await w1IbFixDot(); } catch (e) { /* leave the dot as it is */ } }
+    return r;
+  };
 })();
+async function w1IbFixDot() {
+  const dot = document.getElementById('bc-notifications-dot'); if (!dot || !dot.classList.contains('has-pending')) return;
+  const now = Date.now(); if (W1_IB.dotCache && now - W1_IB.dotCache.at < 60000) return;   // a recent check found real unread items: keep the dot
+  const d = await w3InboxRead('notifications'); if (!d || d.ok !== true || !Array.isArray(d.notifications)) return;
+  const unread = d.notifications.filter(function (n) { return n && !n.is_read; });
+  if (!unread.length) return;
+  const dl = await w3InboxRead('inboxList'); let open = null;
+  if (dl && dl.ok === true && Array.isArray(dl.questions)) { open = {}; dl.questions.forEach(function (q) { if (q && q.id !== undefined) open[String(q.id)] = true; }); }
+  let live = 0;
+  for (let i = 0; i < unread.length; i += 5) {
+    const part = unread.slice(i, i + 5);
+    const res = await Promise.all(part.map(async function (n) {
+      const q = String(n.question_id || '');
+      if (n.type !== 'customer_question' || !/^[0-9]{1,18}$/.test(q)) return true;
+      if (open && open[q]) return true;
+      try { return !(await w1IbIsGone(q)); } catch (e) { return true; }
+    }));
+    live += res.filter(Boolean).length;
+  }
+  const clear = live === 0 && d.notifications.length < 100;
+  if (clear) dot.classList.remove('has-pending'); else W1_IB.dotCache = { at: now };
+}
 async function w1IbIsGone(qid) {
   if (W1_IB.goneIds[qid] === true) return true;
   const d = await w3InboxRead('question', { id: qid });

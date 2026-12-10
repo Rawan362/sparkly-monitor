@@ -264,6 +264,26 @@ test('when every notification card is gone the list says there is nothing here; 
   assert.equal(await b.page.$$eval('#notifications-list .notification-item', (e) => e.length), 2); await b.page.close();
 });
 
+test('the bell dot follows the filtered list: off when every unread notification is about a deleted card, on when a real one remains, untouched when unsure or the switch is off', { skip }, async () => {
+  const dotOn = (page) => page.evaluate(() => document.getElementById('bc-notifications-dot').classList.contains('has-pending'));
+  const run = async (opts, notifs, qa, flag) => {
+    const o = await open({ n: 1, flag }); o.state.notifs = notifs; o.state.qa = qa;
+    await o.page.evaluate((hasUnread) => { window.w3DotsGet = async () => ({ notifications: hasUnread }); document.getElementById('bc-notifications-dot').classList.remove('has-pending'); }, true);
+    await o.page.evaluate(() => { checkNotificationsDot(); }); await o.page.waitForTimeout(900);
+    return o;
+  };
+  // only a gone card: dot off
+  let o = await run({}, [NOTE(1, 555), NOTE(2, 556)], {}, true); assert.equal(await dotOn(o.page), false, 'all gone'); await o.page.close();
+  // a gone card and an unread plain notification: dot stays
+  o = await run({}, [NOTE(1, 555), NOTE(2, null, 'daily_summary')], {}, true); assert.equal(await dotOn(o.page), true, 'a real one remains'); await o.page.close();
+  // a card that is still open: dot stays
+  o = await run({}, [NOTE(1, 101)], {}, true); assert.equal(await dotOn(o.page), true, 'open card'); await o.page.close();
+  // unsure (door refuses): dot stays
+  o = await run({}, [NOTE(1, 555)], { '555': { json: { ok: false, error: 'weird_code' } } }, true); assert.equal(await dotOn(o.page), true, 'refused'); await o.page.close();
+  // switch off: dot exactly as the older code left it, no extra reads
+  o = await run({}, [NOTE(1, 555)], {}, false); assert.equal(await dotOn(o.page), true, 'switch off'); assert.deepEqual(o.state.reads.filter((r) => /^(notifications|question)/.test(r)), []); await o.page.close();
+});
+
 test('the Notifications window still deletes the way it did: select mode, Delete and the door call are unchanged', { skip }, async () => {
   const { page, ndoor } = await open();
   await page.evaluate(() => {
