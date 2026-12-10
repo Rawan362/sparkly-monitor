@@ -205,7 +205,8 @@ test('Choose Page is never silent: an empty list, a refusal, a closed door and a
     await page.waitForFunction((src) => new RegExp(src).test(document.getElementById('w1-as-msg').textContent), re.source);
     assert.match(await page.$eval('#w1-as-msg', (e) => e.textContent), re, name);
     assert.notEqual(await page.$('[data-w1-as="Choose Page"]'), null, name + ': the button stays');
-    if (/^empty|^no usable/.test(name)) { assert.equal(await page.$eval('#w1-as-picker [data-w1-as="Reconnect"]', (b) => b.textContent), 'Reconnect', name + ': a Reconnect button'); } else assert.equal(await page.$('#w1-as-picker'), null, name);
+    if (/^empty|^no usable/.test(name)) { assert.equal(await page.$eval('#w1-as-picker [data-w1-as="Reconnect"]', (b) => b.textContent), 'Reconnect', name + ': a Reconnect button'); } else assert.equal(await page.$eval('#w1-as-picker', (e) => e.hasAttribute('data-note') && !e.querySelector('[data-w1-as="Reconnect"]')), true, name + ': a plain note under the button');
+    assert.equal(await page.$eval('#w1-as-picker', (e) => e.previousElementSibling && e.previousElementSibling.getAttribute('data-step')), 'page', name + ': right under the Page row');
     good = true;
     await page.evaluate(() => document.querySelector('[data-w1-as="Choose Page"]').click());
     await page.waitForSelector('#w1-as-picker [data-page]');
@@ -213,6 +214,17 @@ test('Choose Page is never silent: an empty list, a refusal, a closed door and a
     assert.equal(acts(sc, 'pages').length, 2, name);
     await page.close();
   }
+});
+
+test('the Page list opens right under the Page row and is in view on a small phone', { skip }, async () => {
+  const { page } = await openApp(() => ({ json: CONN }), (b) => (b.action === 'pages' ? { json: PAGES } : { json: CHECK() }));
+  await page.setViewportSize({ width: 360, height: 560 });
+  await load(page); await waitSetup(page);
+  await page.evaluate(() => document.querySelector('[data-w1-as="Choose Page"]').click());
+  await page.waitForSelector('#w1-as-picker [data-page]');
+  assert.equal(await page.$eval('#w1-as-picker', (e) => e.previousElementSibling.getAttribute('data-step')), 'page');
+  await page.waitForFunction(() => { const r = document.querySelector('#w1-as-picker').getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; });
+  await page.close();
 });
 
 test('Choose Page still opens the list while a check is slow; picking a Page while a check is running is not dropped but checked right after', { skip }, async () => {
