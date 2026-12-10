@@ -26877,38 +26877,43 @@ async function w1AsLoad() {
   } finally { W1_AS.busy = false; if (W1_AS.rerun) { W1_AS.rerun = false; w1AsRun({}); } }
 }
 
+function w1AsPageBox() {
+  const card = document.getElementById('w1-as-card'); if (!card) return null;
+  const old = document.getElementById('w1-as-picker'); if (old) old.remove();
+  const box = w1AsEl('div', '', 'margin-top:8px;padding:8px;border:1px solid var(--w1-edge);border-radius:10px;'); box.id = 'w1-as-picker';
+  const row = card.querySelector('[data-step="page"]');
+  if (row && row.parentNode) row.parentNode.insertBefore(box, row.nextSibling); else card.insertBefore(box, document.getElementById('w1-as-msg') || null);
+  return box;
+}
+function w1AsPageShow(box) { try { if (box && box.scrollIntoView) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { /* the box is already placed under the button */ } }
+function w1AsPageNote(text, isError, withReconnect) {
+  w1AsMsg(text, isError);
+  const box = w1AsPageBox(); if (!box) return;
+  box.setAttribute('data-note', '1'); if (withReconnect) box.setAttribute('data-reconnect', '1');
+  const t = w1AsEl('div', text, 'font-size:13px;color:' + (isError ? 'var(--w1-danger-text)' : 'var(--w1-subtle)') + ';'); box.appendChild(t);
+  if (withReconnect && typeof w1AcConnect === 'function') { const b = w1AsBtn(W1_AS_TEXT.reconnect, function () { w1AcConnect(); }); b.style.marginTop = '8px'; box.appendChild(b); }
+  w1AsPageShow(box);
+}
 async function w1AsPages() {
-  if (W1_AS.pagesBusy) { w1AsMsg(W1_AS_TEXT.pagesWait, false); return; }
+  if (W1_AS.pagesBusy) { w1AsPageNote(W1_AS_TEXT.pagesWait, false); return; }
   W1_AS.pagesBusy = true;
   try {
-    const oldPick = document.getElementById('w1-as-picker'); if (oldPick) oldPick.remove();
-    w1AsMsg(W1_AS_TEXT.pagesWait, false);
+    w1AsPageNote(W1_AS_TEXT.pagesWait, false);
     const r = await w1AsCall('pages', w1AsLang() ? { lang: w1AsLang() } : {});
-    if (r.nologin) { w1AsMsg(W1_AS_TEXT.signIn, true); return; }
-    if (r.off) { w1AsMsg(W1_AS_TEXT.pagesFail, true); return; }
-    if (r.ok !== true) { w1AsMsg(r.code === 'tooMany' || r.code === 'network' ? w1AsErrorText(r) : W1_AS_TEXT.pagesFail, true); return; }
+    if (r.nologin) { w1AsPageNote(W1_AS_TEXT.signIn, true); return; }
+    if (r.off) { w1AsPageNote(W1_AS_TEXT.pagesFail, true); return; }
+    if (r.ok !== true) { w1AsPageNote(r.code === 'tooMany' || r.code === 'network' ? w1AsErrorText(r) : W1_AS_TEXT.pagesFail, true); return; }
     const list = Array.isArray(r.pages) ? r.pages.filter(function (p) { return p && typeof p === 'object' && /^[0-9]{1,30}$/.test(String(p.id || '')); }) : [];
-    if (!list.length) {
-      w1AsMsg(W1_AS_TEXT.noPages, true);
-      const cardE = document.getElementById('w1-as-card');
-      if (cardE && typeof w1AcConnect === 'function') {
-        const rb = w1AsEl('div', '', 'margin-top:8px;'); rb.id = 'w1-as-picker'; rb.setAttribute('data-reconnect', '1');
-        rb.appendChild(w1AsBtn(W1_AS_TEXT.reconnect, function () { w1AcConnect(); }));
-        cardE.insertBefore(rb, document.getElementById('w1-as-msg') || null);
-      }
-      return;
-    }
+    if (!list.length) { w1AsPageNote(W1_AS_TEXT.noPages, true, true); return; }
     w1AsMsg('', false);
-    const card = document.getElementById('w1-as-card'); if (!card) return;
-    const old = document.getElementById('w1-as-picker'); if (old) old.remove();
-    const box = w1AsEl('div', '', 'margin-top:8px;padding:8px;border:1px solid var(--w1-edge);border-radius:10px;'); box.id = 'w1-as-picker';
+    const box = w1AsPageBox(); if (!box) return;
     list.forEach(function (p) {
       const label = (w1AsSafe(p.name, 80) || String(p.id)) + (p.canAdvertise === false ? W1_AS_TEXT.noAdvertise : '');
       const b = w1AsBtn(label, function () { W1_AS.pageId = String(p.id); box.remove(); w1AsRun({}); w1AsMsg(W1_AS_TEXT.pageChosen, false); });
       b.style.display = 'block'; b.style.width = '100%'; b.style.textAlign = 'left'; b.setAttribute('data-page', '1'); box.appendChild(b);
     });
-    const msg = document.getElementById('w1-as-msg'); card.insertBefore(box, msg || null);
-  } catch (e) { w1AsMsg(W1_AS_TEXT.pagesFail, true); } finally { W1_AS.pagesBusy = false; }
+    w1AsPageShow(box);
+  } catch (e) { w1AsPageNote(W1_AS_TEXT.pagesFail, true); } finally { W1_AS.pagesBusy = false; }
 }
 </script>
 <!-- w1-ads-setup-screen:js:end -->
