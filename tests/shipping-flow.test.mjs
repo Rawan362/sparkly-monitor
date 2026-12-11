@@ -155,7 +155,7 @@ test('Fix sheet: only available actions, nothing is sent until Confirm, then the
   const { page, calls } = await show(true, answer);
   await page.click('[data-w1sf-fix="ord-1002"]');
   await page.waitForSelector('#w1sf-sheet-back.open');
-  assert.deepEqual(await page.$$eval('[data-w1sf-action]', (e) => e.map((x) => x.getAttribute('data-w1sf-action') + ':' + x.disabled)), ['cancel:false', 'change_address:true']);
+  assert.deepEqual(await page.$$eval('[data-w1sf-action]', (e) => e.map((x) => x.getAttribute('data-w1sf-action') + ':' + x.disabled)), ['cancel:false', 'change_address:false']);
   await page.click('[data-w1sf-action="cancel"]');
   await page.waitForSelector('[data-w1sf-confirm="cancel"]');
   assert.deepEqual(calls.filter((c) => c._door === 'shipping-actions').map((c) => c.op), ['prepare']);
@@ -164,6 +164,31 @@ test('Fix sheet: only available actions, nothing is sent until Confirm, then the
   assert.deepEqual(calls.filter((c) => c._door === 'shipping-actions').map((c) => [c.op, c.confirmToken]), [['prepare', undefined], ['confirm', 'ct-1']]);
   await page.waitForFunction(() => true); assert.ok(listed >= 2);
   await page.click('#w1sf-sheet-x'); assert.equal(await page.evaluate(() => document.getElementById('w1sf-sheet-back').classList.contains('open')), false);
+});
+
+test('change address: the new address goes with the prepare step as addressText, Confirm sends only the token', { skip }, async () => {
+  const answer = (b) => b._door === 'shipping-order-flow' ? { json: LIST } : b._door === 'shipping-actions' ? (b.op === 'prepare' ? { json: { ok: true, confirmToken: 'ct-2', preview: 'New address: 5 Test Road' } } : { json: { ok: true } }) : null;
+  const { page, calls } = await show(true, answer);
+  await page.click('[data-w1sf-fix="ord-1002"]');
+  await page.click('[data-w1sf-action="change_address"]');
+  await page.click('#w1sf-address-next');
+  assert.match(await page.textContent('#w1sf-sheet-body'), /Please type the new address\./);
+  assert.equal(calls.filter((c) => c._door === 'shipping-actions').length, 0);
+  await page.fill('#w1sf-address', '5 Test Road');
+  await page.click('#w1sf-address-next');
+  await page.waitForSelector('[data-w1sf-confirm="change_address"]');
+  assert.match(await page.textContent('#w1sf-sheet-body'), /New address: 5 Test Road/);
+  await page.click('[data-w1sf-confirm="change_address"]');
+  await page.waitForFunction(() => /Done\./.test(document.getElementById('w1sf-sheet-body').textContent));
+  assert.deepEqual(calls.filter((c) => c._door === 'shipping-actions').map((c) => [c.op, c.action, c.connectionId, c.trackingNumber, c.addressText, c.confirmToken]), [['prepare', 'changeAddress', 'c1', 'TRK2', '5 Test Road', undefined], ['confirm', undefined, undefined, undefined, undefined, 'ct-2']]);
+});
+
+test('actions without a door yet (mark returned, message the company, change phone) show as coming soon and send nothing', { skip }, async () => {
+  const o = JSON.parse(JSON.stringify(ORDERS)); o[1].problem.actions = [{ action: 'mark_returned', available: true }, { action: 'message_carrier', available: true }, { action: 'change_phone', available: true }];
+  const { page, calls } = await show(true, (b) => b._door === 'shipping-order-flow' ? { json: Object.assign({}, LIST, { orders: o }) } : null);
+  await page.click('[data-w1sf-fix="ord-1002"]');
+  assert.deepEqual(await page.$$eval('[data-w1sf-action]', (e) => e.map((x) => x.disabled && /coming soon/.test(x.textContent))), [true, true, true]);
+  assert.equal(calls.filter((c) => c._door === 'shipping-actions' || c._door === 'shipping-send-order').length, 0);
 });
 
 test('door off (503) and refusals show a plain message, no list', { skip }, async () => {

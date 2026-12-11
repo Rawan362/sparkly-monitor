@@ -4322,6 +4322,7 @@
   .w1sf-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--sf-touch); margin-block-start: var(--sf-space-3); padding-inline: var(--sf-space-4); border-radius: var(--sf-radius-button); border: var(--sf-border-strong) solid transparent; font: inherit; font-size: var(--sf-text-body); font-weight: var(--sf-weight-bold); cursor: pointer; background: var(--sf-primary); color: var(--sf-on-primary); }
   .w1sf-btn.fix { background: var(--sf-problem-solid); color: var(--sf-on-problem); }
   .w1sf-btn.quiet { background: transparent; color: var(--sf-text); border-color: var(--sf-card-border); }
+  .w1sf-input { width: 100%; box-sizing: border-box; min-height: var(--sf-touch); padding: var(--sf-space-3); border-radius: var(--sf-radius-button); border: var(--sf-border-strong) solid var(--sf-card-border); background: var(--sf-surface); color: var(--sf-text); font: inherit; font-size: var(--sf-text-body); }
   .w1sf-btn:disabled { opacity: 0.55; cursor: default; }
   .w1sf-btn:focus-visible, .w1sf-chip:focus-visible { outline: var(--sf-focus) solid var(--sf-primary); outline-offset: var(--sf-focus-gap); }
   .w1sf-note { font-size: var(--sf-text-body); line-height: var(--sf-line); color: var(--sf-text-muted); padding-block: var(--sf-space-3); }
@@ -26105,10 +26106,11 @@ window.closeShippingWindow = function () {
 // Doors (shapes from F3a, proposed): Door A POST /webhook/shipping-order-flow {token, action:'list'}; Door B POST /webhook/shipping-labels {token, action:'draft', orderId}.
 // The Fix steps use the existing actions door and the send-order door (two steps, the seller's Confirm in between). No seller id is ever sent. No customer name or phone is shown.
 // Every colour, size and spacing is a CSS variable in the w1-shipping-flow:tokens block. Text is plain English; the layout uses logical CSS properties so right-to-left languages work.
-const W1_SF_URL = 'https://sparklly.site/webhook/shipping-order-flow';
+const W1_SF_URL = 'https://sparklly.site/webhook/shipping-order-flow';   // only the list action exists (F3a)
 const W1_SF_LABEL_URL = 'https://sparklly.site/webhook/shipping-labels';
-const W1_SF_ACTIONS_URL = 'https://sparklly.site/webhook/shipping-actions';   // to confirm with F3a before the switch is turned on
-const W1_SF_SEND_URL = 'https://sparklly.site/webhook/shipping-send-order';   // to confirm with F3a before the switch is turned on
+const W1_SF_ACTIONS_URL = 'https://sparklly.site/webhook/shipping-actions';
+const W1_SF_SEND_URL = 'https://sparklly.site/webhook/shipping-send-order';
+const W1_SF_BUILT = ['cancel', 'change_address', 'resend'];   // the other fix words are shown as coming soon until their doors exist
 const W1_SF_STATUSES = ['problem', 'waiting', 'sent', 'on_the_way', 'delivered'];
 const W1_SF_TEXT = {
   status: { waiting: 'Waiting', sent: 'Sent', on_the_way: 'On the way', delivered: 'Delivered', problem: 'Problem' },
@@ -26117,12 +26119,12 @@ const W1_SF_TEXT = {
   attention: 'Needs your attention', others: 'All shipments', order: 'Order ', tracking: 'Tracking number: ', updated: 'Updated: ', cod: 'Cash on delivery: ',
   fix: 'Fix', print: 'Print label', printing: 'Preparing the label...', printFailed: 'The label could not be made. Please try again.', more: 'Only the newest shipments are shown.',
   sheetTitle: 'Fix this order', done: 'Done', close: 'Close', confirm: 'Confirm', back: 'Back', working: 'Please wait...', noFix: 'There is nothing you can fix from here for now.', soon: ' (coming soon)',
-  sure: 'Please check, then confirm. Nothing happens until you tap Confirm.', finished: 'Done.', openMessage: 'Open the message',
+  sure: 'Please check, then confirm. Nothing happens until you tap Confirm.', addressLabel: 'New address', addressNeeded: 'Please type the new address.', next: 'Next', finished: 'Done.', openMessage: 'Open the message',
   fixText: { message_carrier: 'Message the shipping company', resend: 'Send it again', change_address: 'Change the address', change_phone: 'Change the phone number', cancel: 'Cancel this shipment', mark_returned: 'Mark as returned' },
   why: {
     refused: 'The customer refused the parcel.', not_reachable: 'The delivery person could not reach the customer.', wrong_address: 'The address looks wrong or incomplete.',
     returned: 'The parcel is coming back to you.', failed_attempt: 'A delivery try did not work.', on_hold: 'The shipping company put this parcel on hold.',
-    stuck: 'The parcel has not moved for a while.', delayed: 'The parcel is late.', unknown: 'Something went wrong with this shipment.'
+    stuck: 'The parcel has not moved for a while.', needs_adjustment: 'The shipping company needs a change to this order before it can go on.', delayed: 'The parcel is late.', unknown: 'Something went wrong with this shipment.'
   }
 };
 const W1_SF = { flag: false, filter: 'all', data: null, seq: 0, busy: false, sheet: null };
@@ -26246,26 +26248,35 @@ function w1SfOpenSheet(o) {
   const usable = acts.filter(function (a) { return a.available === true; });
   if (!usable.length) e.body.appendChild(w1SfEl('div', W1_SF_TEXT.noFix, 'w1sf-note'));
   usable.forEach(function (a) {
-    const needsInput = a.action === 'change_address' || a.action === 'change_phone';
-    const b = w1SfEl('button', W1_SF_TEXT.fixText[a.action] + (needsInput ? W1_SF_TEXT.soon : ''), 'w1sf-btn quiet'); b.type = 'button'; b.setAttribute('data-w1sf-action', a.action);
-    if (needsInput) b.disabled = true; else b.addEventListener('click', function () { w1SfPrepare(o, a, b); });
+    const soon = W1_SF_BUILT.indexOf(a.action) < 0;
+    const b = w1SfEl('button', W1_SF_TEXT.fixText[a.action] + (soon ? W1_SF_TEXT.soon : ''), 'w1sf-btn quiet'); b.type = 'button'; b.setAttribute('data-w1sf-action', a.action);
+    if (soon) b.disabled = true; else b.addEventListener('click', function () { if (a.action === 'change_address') w1SfAddressForm(o, a); else w1SfPrepare(o, a, b, null); });
     e.body.appendChild(b);
   });
   e.back.classList.add('open');
 }
-function w1SfPrepareCall(o, a) {
+function w1SfPrepareCall(o, a, text) {
   if (a.action === 'cancel') return w1SfCall(W1_SF_ACTIONS_URL, { op: 'prepare', action: 'cancel', connectionId: o.connectionId, trackingNumber: o.trackingNumber });
-  if (a.action === 'resend') return w1SfCall(W1_SF_SEND_URL, { action: 'prepare', connectionId: o.connectionId, orderId: o.orderId });
-  return w1SfCall(W1_SF_URL, { action: 'prepare', fix: a.action, orderId: o.orderId });
+  if (a.action === 'change_address') return w1SfCall(W1_SF_ACTIONS_URL, { op: 'prepare', action: 'changeAddress', connectionId: o.connectionId, trackingNumber: o.trackingNumber, addressText: text });
+  return w1SfCall(W1_SF_SEND_URL, { action: 'prepare', connectionId: o.connectionId, orderId: o.orderId });
 }
 function w1SfConfirmCall(o, a, confirmToken) {
-  if (a.action === 'cancel') return w1SfCall(W1_SF_ACTIONS_URL, { op: 'confirm', confirmToken: confirmToken });
-  if (a.action === 'resend') return w1SfCall(W1_SF_SEND_URL, { action: 'confirm', confirmToken: confirmToken });
-  return w1SfCall(W1_SF_URL, { action: 'confirm', fix: a.action, orderId: o.orderId, confirmToken: confirmToken });
+  if (a.action === 'cancel' || a.action === 'change_address') return w1SfCall(W1_SF_ACTIONS_URL, { op: 'confirm', confirmToken: confirmToken });
+  return w1SfCall(W1_SF_SEND_URL, { action: 'confirm', confirmToken: confirmToken });
 }
-async function w1SfPrepare(o, a, btn) {
+function w1SfAddressForm(o, a) {
+  const e = w1SfSheetEls(); while (e.body.firstChild) e.body.removeChild(e.body.firstChild);
+  const lab = w1SfEl('label', W1_SF_TEXT.addressLabel, 'w1sf-line'); lab.setAttribute('for', 'w1sf-address');
+  const inp = document.createElement('textarea'); inp.id = 'w1sf-address'; inp.maxLength = 400; inp.rows = 3; inp.setAttribute('dir', 'auto'); inp.className = 'w1sf-input';
+  const next = w1SfEl('button', W1_SF_TEXT.next, 'w1sf-btn'); next.type = 'button'; next.id = 'w1sf-address-next';
+  const msg = w1SfEl('div', '', 'w1sf-note bad'); msg.setAttribute('role', 'status');
+  next.addEventListener('click', function () { const v = String(inp.value || '').trim(); if (!v) { msg.textContent = W1_SF_TEXT.addressNeeded; return; } w1SfPrepare(o, a, next, v); });
+  const back = w1SfEl('button', W1_SF_TEXT.back, 'w1sf-btn quiet'); back.type = 'button'; back.addEventListener('click', function () { w1SfOpenSheet(o); });
+  e.body.appendChild(lab); e.body.appendChild(inp); e.body.appendChild(msg); e.body.appendChild(next); e.body.appendChild(back);
+}
+async function w1SfPrepare(o, a, btn, text) {
   if (W1_SF.busy) return; W1_SF.busy = true; btn.disabled = true;
-  const r = await w1SfPrepareCall(o, a);
+  const r = await w1SfPrepareCall(o, a, text);
   W1_SF.busy = false;
   const e = w1SfSheetEls(); while (e.body.firstChild) e.body.removeChild(e.body.firstChild);
   if (!r || r.ok !== true) { w1SfSheetNote(w1SfErr(r), true); const back = w1SfEl('button', W1_SF_TEXT.back, 'w1sf-btn quiet'); back.type = 'button'; back.addEventListener('click', function () { w1SfOpenSheet(o); }); e.body.appendChild(back); return; }
@@ -26274,7 +26285,8 @@ async function w1SfPrepare(o, a, btn) {
     const open = w1SfEl('a', W1_SF_TEXT.openMessage, 'w1sf-btn'); open.href = r.openUrl; open.target = '_blank'; open.rel = 'noopener'; e.body.appendChild(open); return;
   }
   w1SfSheetNote(W1_SF_TEXT.fixText[a.action] + '. ' + W1_SF_TEXT.sure, false);
-  if (typeof r.message === 'string' && r.message) { const m = w1SfEl('div', r.message, 'w1sf-why'); m.setAttribute('dir', 'auto'); e.body.appendChild(m); }
+  const prevText = typeof r.preview === 'string' ? r.preview : (typeof r.message === 'string' ? r.message : '');
+  if (prevText) { const m = w1SfEl('div', prevText, 'w1sf-why'); m.setAttribute('dir', 'auto'); e.body.appendChild(m); }
   const ok = w1SfEl('button', W1_SF_TEXT.confirm, 'w1sf-btn fix'); ok.type = 'button'; ok.setAttribute('data-w1sf-confirm', a.action);
   ok.addEventListener('click', async function () {
     if (W1_SF.busy) return; W1_SF.busy = true; ok.disabled = true; ok.textContent = W1_SF_TEXT.working;
