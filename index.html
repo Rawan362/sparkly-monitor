@@ -1069,6 +1069,12 @@
   .ts .ticks.failed .ticks-failed-label { margin-left: 3px; font-size: 10px; font-weight: 600; white-space: nowrap; }
   .bubble .ts:has(.ticks.failed) { opacity: 1; }
   /* w1-failed-state:css:end */
+  /* w1-invoice-delay:css:start */
+  #w1-inv-box .biz-field input { min-height: 44px; box-sizing: border-box; }
+  #w1-inv-box .w1-inv-help { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+  #w1-inv-box .w1-inv-msg { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; min-height: 16px; }
+  #w1-inv-box .w1-inv-msg.bad { color: var(--w1-danger-text, var(--danger)); }
+  /* w1-invoice-delay:css:end */
   .audio-row .vn-mic { display: inline-flex; flex: 0 0 auto; color: #8696a0; }
   .audio-row .vn-mic.played { color: #4FB3F6; }
   .optimistic-pending { display: inline-flex; opacity: 0.7; }
@@ -18906,6 +18912,82 @@ async function w1BotUndo() {
 }
 </script>
 <!-- w1-bot-settings-door:js:end -->
+<!-- w1-invoice-delay:js:start -->
+<script>
+// "Invoice delay (minutes)" (Business settings, Orders card): how many minutes the system waits before sending the invoice of a NEW order. Behind a switch that is OFF
+// until its door is live: while off nothing is drawn and nothing is asked. It uses the Seller Bot Settings door that Business settings already uses
+// (POST /webhook/seller-bot-settings, actions get and set; the seller always comes from the login, no seller id is sent). The key is invoice_send_delay_minutes,
+// whole minutes 1 to 1440; a seller who never set it sees the default the door reports (5). An Undo button comes from the same door code the other settings use.
+const W1_INV_KEY = 'invoice_send_delay_minutes';
+const W1_INV_TEXT = {
+  title: 'Orders', label: 'Send the invoice after (minutes)', help: 'How many minutes to wait before the invoice of a new order is sent. A change applies to new orders only.',
+  range: 'Enter a whole number from 1 to 1440.', saved: 'Saved.', saving: 'Saving...', notYet: 'This setting is not available yet. Please try again later.',
+  relogin: 'Please sign out and sign in again, then try once more.'
+};
+const W1_INV = { flag: false, busy: false };
+function w1InvEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1InvMsg(text, bad) { const m = document.getElementById('w1-inv-msg'); if (!m) return; m.textContent = text || ''; m.className = 'w1-inv-msg' + (bad ? ' bad' : ''); }
+function w1InvRemove() { const a = document.getElementById('w1-inv-label'); if (a) a.remove(); const b = document.getElementById('w1-inv-box'); if (b) b.remove(); }
+function w1InvDraw() {
+  if (document.getElementById('w1-inv-box')) return document.getElementById('w1-inv-input');
+  const tab = document.getElementById('business-tab-content'); if (!tab) return null;
+  const label = w1InvEl('div', W1_INV_TEXT.title, 'settings-section-label'); label.id = 'w1-inv-label';
+  const box = w1InvEl('div', '', 'biz-fields'); box.id = 'w1-inv-box';
+  const field = w1InvEl('div', '', 'biz-field');
+  const lab = w1InvEl('label', W1_INV_TEXT.label); lab.setAttribute('for', 'w1-inv-input');
+  const inp = document.createElement('input'); inp.type = 'number'; inp.id = 'w1-inv-input'; inp.min = '1'; inp.max = '1440'; inp.step = '1'; inp.setAttribute('inputmode', 'numeric'); inp.disabled = true;
+  inp.addEventListener('change', function () { w1InvSave(); });
+  field.appendChild(lab); field.appendChild(inp);
+  const help = w1InvEl('div', W1_INV_TEXT.help, 'w1-inv-help'); const msg = w1InvEl('div', '', 'w1-inv-msg'); msg.id = 'w1-inv-msg'; msg.setAttribute('role', 'status');
+  field.appendChild(help); field.appendChild(msg); box.appendChild(field);
+  const labels = Array.prototype.slice.call(tab.querySelectorAll('.settings-section-label'));
+  const anchor = labels.filter(function (l) { return /^Follow-up sequence/.test((l.textContent || '').trim()); })[0] || null;
+  if (anchor && anchor.parentNode) { anchor.parentNode.insertBefore(label, anchor); anchor.parentNode.insertBefore(box, anchor); }
+  else { tab.appendChild(label); tab.appendChild(box); }
+  return inp;
+}
+async function w1InvLoad() {
+  if (!W1_INV.flag) { w1InvRemove(); return; }
+  const inp = w1InvDraw(); if (!inp) return;
+  try {
+    await w1BotLoad();
+    const eff = W1_BOT.effective[W1_INV_KEY];
+    if (eff === undefined || eff === null) { inp.disabled = true; w1InvMsg(W1_INV_TEXT.notYet, false); return; }
+    inp.value = String(eff); inp.disabled = false; w1InvMsg('', false);
+  } catch (e) {
+    inp.disabled = true; w1InvMsg(e && e.w1NoLogin ? W1_INV_TEXT.relogin : (e && e.message) || W1_INV_TEXT.notYet, !!(e && !e.w1NotAvailable));
+  }
+}
+async function w1InvSave() {
+  const inp = document.getElementById('w1-inv-input'); if (!inp || W1_INV.busy || !W1_INV.flag) return;
+  const raw = String(inp.value || '').trim(); const back = W1_BOT.effective[W1_INV_KEY];
+  if (!/^[0-9]{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > 1440) { w1InvMsg(W1_INV_TEXT.range, true); if (back !== undefined && back !== null) inp.value = String(back); return; }
+  W1_INV.busy = true; inp.disabled = true; w1InvMsg(W1_INV_TEXT.saving, false);
+  try {
+    await w1BotDoorSet(W1_INV_KEY, String(Number(raw)));
+    inp.value = String(W1_BOT.effective[W1_INV_KEY]); w1InvMsg(W1_INV_TEXT.saved, false);
+  } catch (e) {
+    const eff = W1_BOT.effective[W1_INV_KEY]; if (eff !== undefined && eff !== null) inp.value = String(eff);
+    w1InvMsg(e && e.w1NotAvailable ? W1_INV_TEXT.notYet : (e && e.w1NoLogin ? W1_INV_TEXT.relogin : (e && e.message) || W1_INV_TEXT.notYet), true);
+  } finally { inp.disabled = false; W1_INV.busy = false; }
+}
+(function () {
+  const prev = window.loadBizSettings;
+  if (typeof prev === 'function') window.loadBizSettings = async function () {
+    const out = await prev.apply(this, arguments);
+    try { await w1InvLoad(); } catch (e) { /* the screen stays as it was */ }
+    return out;
+  };
+  // The Undo button of the settings code sends the old value back; show it in the field afterwards.
+  const prevUndo = window.w1BotUndo;
+  if (typeof prevUndo === 'function') window.w1BotUndo = async function () {
+    const u = W1_BOT.undo; const out = await prevUndo.apply(this, arguments);
+    if (W1_INV.flag && u && u.key === W1_INV_KEY) { const inp = document.getElementById('w1-inv-input'); const eff = W1_BOT.effective[W1_INV_KEY]; if (inp && eff !== undefined && eff !== null) inp.value = String(eff); }
+    return out;
+  };
+})();
+</script>
+<!-- w1-invoice-delay:js:end -->
 <!-- w1-sales-screen:js:start -->
 <script>
 // Sales and stock screen (build chat W1, screen 1). READ ONLY: it calls the Seller Reports door and writes nothing.
