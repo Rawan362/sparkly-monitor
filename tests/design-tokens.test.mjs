@@ -51,18 +51,21 @@ async function openPage(opts) {
 }
 const tok = (page, name) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
 
-const LIGHT = { '--page': '#EEF5FF', '--sidebar': '#E3EEFC', '--card': '#FAFCFF', '--text': '#12263F', '--quiet': '#4D6180', '--line': '#D3E3F7', '--blue': '#2563D8', '--blue-soft': '#E1ECFC', '--blue-text': '#1D4FB0', '--on-blue': '#FFFFFF', '--nav-selected': '#D3E3F7',
-  '--needs-text': '#8A5A12', '--needs-bg': '#FBF1DC', '--needs-border': '#B7791F', '--problem-text': '#99312B', '--problem-bg': '#FBE6E4', '--problem-border': '#C2413A', '--done-text': '#1F6045', '--done-bg': '#E4F1EA', '--done-border': '#2E7D5B', '--sand-text': '#8A5A2B', '--sand-bg': '#FBF1E4', '--sand-border': '#D9A066' };
-const DARK = { '--page': '#0F1115', '--sidebar': '#0A0C0F', '--card': '#171A20', '--text': '#D5DAE2', '--quiet': '#9AA3B2', '--line': '#262B35', '--blue': '#7EA9EE', '--blue-soft': '#1C2740', '--blue-text': '#B4CBF0', '--on-blue': '#0B0E14', '--nav-selected': '#1E2430',
-  '--needs-text': '#F3C46B', '--needs-bg': '#3A2F14', '--problem-text': '#FF9B94', '--problem-bg': '#4A1F2A', '--done-text': '#7DDBB0', '--done-bg': '#12392F', '--sand-text': '#F0C99A', '--sand-bg': '#2B2218', '--sand-border': '#E3B07A' };
+const LIGHT = { '--page': '#EEF5FF', '--card': '#FAFCFF', '--text': '#12263F', '--text-quiet': '#4D6180', '--line': '#D3E3F7', '--soft-blue': '#E1ECFC', '--blue-text': '#1D4FB0', '--button': '#2563D8', '--button-text': '#FFFFFF', '--blue-border': '#2563D855', '--sidebar': '#E3EEFC', '--nav-selected': '#D3E3F7',
+  '--badge-amber-text': '#8A5A12', '--badge-amber-bg': '#FBF1DC', '--badge-amber-border': '#B7791F55', '--badge-red-text': '#99312B', '--badge-red-bg': '#FBE6E4', '--badge-red-border': '#C2413A55', '--badge-green-text': '#1F6045', '--badge-green-bg': '#E4F1EA', '--badge-green-border': '#2E7D5B55', '--badge-quiet-border': '#4D618055', '--sand-text': '#8A5A2B', '--sand-bg': '#FBF1E4', '--sand-line': '#D9A066',
+  '--quiet': '#4D6180', '--blue': '#2563D8', '--on-blue': '#FFFFFF', '--needs-border': '#B7791F55', '--problem-text': '#99312B', '--done-bg': '#E4F1EA' };
+const DARK = { '--page': '#0F1115', '--card': '#171A20', '--text': '#D5DAE2', '--text-quiet': '#9AA3B2', '--line': '#262B35', '--soft-blue': '#1C2740', '--blue-text': '#B4CBF0', '--button': '#7EA9EE', '--button-text': '#0B0E14', '--blue-border': '#7EA9EE55', '--sidebar': '#0A0C0F', '--nav-selected': '#1E2430',
+  '--badge-amber-text': '#F3C46B', '--badge-amber-bg': '#3A2F14', '--badge-amber-border': '#B7791F55', '--badge-red-text': '#FF9B94', '--badge-red-bg': '#4A1F2A', '--badge-red-border': '#C2413A55', '--badge-green-text': '#7DDBB0', '--badge-green-bg': '#12392F', '--badge-green-border': '#2E7D5B55', '--badge-quiet-border': '#9AA3B255', '--sand-text': '#F0C99A', '--sand-bg': '#2B2218', '--sand-line': '#E3B07A',
+  '--quiet': '#9AA3B2', '--blue': '#7EA9EE', '--on-blue': '#0B0E14', '--needs-border': '#B7791F55', '--problem-text': '#FF9B94', '--done-bg': '#12392F' };
 
 test('the theme tokens, the type scale, shapes and motion are defined once, with the exact values', () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const block = html.slice(html.indexOf('w1-design-tokens:start'), html.indexOf('w1-design-tokens:end'));
   assert.ok(block.length > 2000);
   assert.equal([...block].filter((c) => c.charCodeAt(0) > 127).length, 0);
-  assert.ok(block.includes('--ease: cubic-bezier(.2, .8, .2, 1)') && block.includes('--dur-screen: 320ms') && block.includes('--dur-badge: 240ms') && block.includes('--stagger: 60ms') && block.includes('--dur-ring: 3.6s'));
-  for (const n of [12, 14, 16, 18, 24, 34, 40]) assert.ok(block.includes('--fs-' + n + ': ' + n + 'px'), 'size ' + n);
+  for (const m of ['--ease: cubic-bezier(0.2, 0.8, 0.2, 1)', '--dur-list: 500ms', '--dur-push: 320ms', '--dur-sheet: 320ms', '--dur-badge: 240ms', '--dur-nora-ring: 3600ms']) assert.ok(block.includes(m), m);
+  for (const [n, px] of [['small', 12], ['body', 14], ['item', 16], ['large', 18], ['title', 24], ['screen', 34], ['screen-web', 40]]) assert.ok(block.includes('--t-' + n + ': ' + px + 'px'), 'size ' + px);
+  for (const m of ['--r-card: 22px', '--r-row-card: 16px', '--r-sheet: 28px', '--tap: 44px', '--nav-h: 72px', '--badge-h: 22px', '--sidebar-w: 240px']) assert.ok(block.includes(m), m);
   assert.ok(html.includes('family=Newsreader') && html.includes('family=Inter') && !html.includes('Fraunces'));
   assert.ok(Number((fs.readFileSync(path.join(root, 'sw.js'), 'utf8').match(/sparkly-shell-v(\d+)'/) || [])[1]) >= 352);
 });
@@ -90,8 +93,8 @@ test('quiet text and every badge text pass 4.5 to 1 on their backgrounds, light 
       const lum = (c) => { const f = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
       const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
       const ratio = (a, b) => { const x = lum(rgba(a)); const y = lum(rgba(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-      const pairs = [['--quiet', '--page'], ['--quiet', '--card'], ['--quiet', '--sidebar'], ['--text', '--page'], ['--text', '--card'], ['--blue-text', '--blue-soft'], ['--on-blue', '--blue'],
-        ['--needs-text', '--needs-bg'], ['--problem-text', '--problem-bg'], ['--done-text', '--done-bg'], ['--sand-text', '--sand-bg']];
+      const pairs = [['--text-quiet', '--page'], ['--text-quiet', '--card'], ['--text-quiet', '--sidebar'], ['--text', '--page'], ['--text', '--card'], ['--blue-text', '--soft-blue'], ['--button-text', '--button'],
+        ['--badge-amber-text', '--badge-amber-bg'], ['--badge-red-text', '--badge-red-bg'], ['--badge-green-text', '--badge-green-bg'], ['--sand-text', '--sand-bg'], ['--badge-blue-text', '--badge-blue-bg']];
       return pairs.map(([a, b]) => [a + ' on ' + b, ratio(v(a), v(b))]).filter((x) => x[1] < 4.5);
     });
     assert.deepEqual(worst, [], theme);

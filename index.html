@@ -21,45 +21,55 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Inter:wght@400;500;600;650;700&display=swap" rel="stylesheet">
 <style>
-  /* w1-design-tokens:start - the Ice (light) and true Dark theme. The only place where the theme colours, type scale, shapes and motion are defined.
+  /* w1-design-tokens:start - the Ice (light) and true Dark theme, copied from the final design tokens (tokens.css). The only place where the theme colours, type scale, shapes and motion are defined.
      The older names (--bg, --panel, --panel-2, --border, --text-muted, --accent, ...) point at the new ones, so every screen keeps working. */
   :root {
-    --page: #EEF5FF; --sidebar: #E3EEFC; --card: #FAFCFF; --text: #12263F; --quiet: #4D6180; --line: #D3E3F7;
-    --blue: #2563D8; --blue-soft: #E1ECFC; --blue-text: #1D4FB0; --on-blue: #FFFFFF; --nav-selected: #D3E3F7;
-    --needs-text: #8A5A12; --needs-bg: #FBF1DC; --needs-border: #B7791F;
-    --problem-text: #99312B; --problem-bg: #FBE6E4; --problem-border: #C2413A;
-    --done-text: #1F6045; --done-bg: #E4F1EA; --done-border: #2E7D5B;
-    --sand-text: #8A5A2B; --sand-bg: #FBF1E4; --sand-border: #D9A066;
-    --fs-12: 12px; --fs-14: 14px; --fs-16: 16px; --fs-18: 18px; --fs-24: 24px; --fs-34: 34px; --fs-40: 40px; --fs-serif-web: 20px;
-    --radius-card: 20px; --radius-button: 999px; --radius-chip: 999px; --radius-badge: 999px; --h-button: 48px; --h-chip: 36px; --margin-phone: 24px; --sidebar-w: 240px; --touch: 44px;
-    --ease: cubic-bezier(.2, .8, .2, 1); --dur-screen: 320ms; --dur-badge: 240ms; --dur-rise: 8px; --stagger: 60ms; --dur-ring: 3.6s;
+    --page: #EEF5FF; --card: #FAFCFF; --text: #12263F; --text-quiet: #4D6180; --line: #D3E3F7; --soft-blue: #E1ECFC; --blue-text: #1D4FB0; --button: #2563D8; --button-text: #FFFFFF; --blue-border: #2563D855;
+    --sidebar: #E3EEFC; --nav-selected: #D3E3F7; --scrim: rgba(14, 27, 61, 0.45);
+    --badge-blue-bg: #E1ECFC; --badge-blue-text: #1D4FB0; --badge-blue-border: #2563D855;
+    --badge-amber-bg: #FBF1DC; --badge-amber-text: #8A5A12; --badge-amber-border: #B7791F55;
+    --badge-red-bg: #FBE6E4; --badge-red-text: #99312B; --badge-red-border: #C2413A55;
+    --badge-green-bg: #E4F1EA; --badge-green-text: #1F6045; --badge-green-border: #2E7D5B55;
+    --badge-quiet-text: #4D6180; --badge-quiet-border: #4D618055;
+    --sand-bg: #FBF1E4; --sand-text: #8A5A2B; --sand-line: #D9A066;
+    --accent-amber: #B7791F; --accent-red: #C2413A; --accent-green: #2E7D5B;
+    --t-small: 12px; --t-body: 14px; --t-item: 16px; --t-large: 18px; --t-title: 24px; --t-screen: 34px; --t-screen-web: 40px; --t-serif-web: 20px;
+    --margin: 24px; --r-card: 22px; --r-row-card: 16px; --r-sheet: 28px; --r-pill: 999px; --tap: 44px; --nav-h: 72px; --badge-h: 22px; --sidebar-w: 240px; --h-button: 48px; --h-chip: 36px;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1); --dur-list: 500ms; --dur-push: 320ms; --dur-sheet: 320ms; --dur-badge: 240ms; --dur-nora-ring: 3600ms; --dur-screen: 320ms; --dur-rise: 8px; --stagger: 60ms;
+    /* aliases used by every screen built before the new design (they follow the tokens above) */
     --bg: var(--page);
     --panel: var(--card);
     --panel-2: var(--sidebar);
     --border: var(--line);
-    --text-muted: var(--quiet);
-    --accent: var(--blue);
-    --accent-soft: var(--blue-soft);
-    --on-accent: var(--on-blue);
-    --accent-2: var(--blue);
-    --accent-2-soft: var(--blue-soft);
-    --danger: var(--problem-border);
-    --danger-soft: var(--problem-bg);
-    --bubble-out-bg: var(--blue-soft);
-    --badge-gold-bg: var(--needs-bg);
-    --badge-gold-text: var(--needs-text);
-    --badge-gold-border: var(--needs-border);
+    --text-muted: var(--text-quiet);
+    --accent: var(--button);
+    --accent-soft: var(--soft-blue);
+    --on-accent: var(--button-text);
+    --accent-2: var(--button);
+    --accent-2-soft: var(--soft-blue);
+    --danger: var(--accent-red);
+    --danger-soft: var(--badge-red-bg);
+    --bubble-out-bg: var(--soft-blue);
+    --badge-gold-bg: var(--badge-amber-bg);
+    --badge-gold-text: var(--badge-amber-text);
+    --badge-gold-border: var(--badge-amber-border);
+    --quiet: var(--text-quiet); --blue: var(--button); --on-blue: var(--button-text); --blue-soft: var(--soft-blue);
+    --needs-text: var(--badge-amber-text); --needs-bg: var(--badge-amber-bg); --needs-border: var(--badge-amber-border);
+    --problem-text: var(--badge-red-text); --problem-bg: var(--badge-red-bg); --problem-border: var(--badge-red-border);
+    --done-text: var(--badge-green-text); --done-bg: var(--badge-green-bg); --done-border: var(--badge-green-border);
     --shadow-color: 18,38,63;
     --font-display: 'Newsreader', Georgia, serif;
     --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   }
   html[data-theme="dark"] {
-    --page: #0F1115; --sidebar: #0A0C0F; --card: #171A20; --text: #D5DAE2; --quiet: #9AA3B2; --line: #262B35;
-    --blue: #7EA9EE; --blue-soft: #1C2740; --blue-text: #B4CBF0; --on-blue: #0B0E14; --nav-selected: #1E2430;
-    --needs-text: #F3C46B; --needs-bg: #3A2F14; --needs-border: #6B5420;
-    --problem-text: #FF9B94; --problem-bg: #4A1F2A; --problem-border: #7A3441;
-    --done-text: #7DDBB0; --done-bg: #12392F; --done-border: #1F5A4A;
-    --sand-text: #F0C99A; --sand-bg: #2B2218; --sand-border: #E3B07A;
+    --page: #0F1115; --card: #171A20; --text: #D5DAE2; --text-quiet: #9AA3B2; --line: #262B35; --soft-blue: #1C2740; --blue-text: #B4CBF0; --button: #7EA9EE; --button-text: #0B0E14; --blue-border: #7EA9EE55;
+    --sidebar: #0A0C0F; --nav-selected: #1E2430;
+    --badge-blue-bg: #1C2740; --badge-blue-text: #B4CBF0; --badge-blue-border: #7EA9EE55;
+    --badge-amber-bg: #3A2F14; --badge-amber-text: #F3C46B; --badge-amber-border: #B7791F55;
+    --badge-red-bg: #4A1F2A; --badge-red-text: #FF9B94; --badge-red-border: #C2413A55;
+    --badge-green-bg: #12392F; --badge-green-text: #7DDBB0; --badge-green-border: #2E7D5B55;
+    --badge-quiet-text: #9AA3B2; --badge-quiet-border: #9AA3B255;
+    --sand-bg: #2B2218; --sand-text: #F0C99A; --sand-line: #E3B07A;
     --panel-2: var(--nav-selected);
     --danger: #FF9B94;
     --shadow-color: 0,0,0;
