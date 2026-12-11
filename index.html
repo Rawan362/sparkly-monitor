@@ -3795,6 +3795,28 @@
   .inbox-item-question { font-size: 14px; color: var(--text); }
   .inbox-item-time { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
   #inbox-empty-msg { text-align: center; color: var(--text-muted); padding: 40px 20px; font-size: 13.5px; }
+  /* w1-inbox-select:css:start */
+  #inbox-select-btn { border: none; background: none; color: var(--text); cursor: pointer; display: flex; padding: 4px; min-width: 32px; min-height: 32px; align-items: center; justify-content: center; }
+  #inbox-select-row { display: none; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  #inbox-select-all-label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); flex: 1; cursor: pointer; min-height: 32px; }
+  #inbox-select-all-checkbox, .inbox-item-checkbox { width: 17px; height: 17px; cursor: pointer; }
+  #inbox-delete-selected-btn { border: none; background: var(--danger); color: #fff; font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 8px; cursor: pointer; min-height: 32px; }
+  #inbox-delete-selected-btn:disabled { opacity: 0.4; cursor: default; }
+  #inbox-cancel-select-btn { border: none; background: none; color: var(--text-muted); font-size: 12.5px; padding: 6px 8px; cursor: pointer; min-height: 32px; }
+  .inbox-item-checkbox { display: none; margin-right: 10px; flex-shrink: 0; }
+  #seller-inbox-tab-content.select-mode .inbox-item-checkbox { display: inline-block; }
+  #seller-inbox-tab-content.select-mode .inbox-item { display: flex; align-items: flex-start; }
+  #seller-inbox-tab-content.select-mode .inbox-item .w1ib-body { flex: 1; min-width: 0; }
+  .inbox-item.w1ib-selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  #w1ib-confirm { position: fixed; inset: 0; z-index: 9500; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; padding: 16px; }
+  #w1ib-confirm .w1ib-box { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 18px; max-width: 360px; width: 100%; }
+  #w1ib-confirm .w1ib-title { font-weight: 600; font-size: 15px; margin-bottom: 8px; }
+  #w1ib-confirm .w1ib-text { font-size: 13.5px; color: var(--text-muted); margin-bottom: 14px; line-height: 1.45; }
+  #w1ib-confirm .w1ib-row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  #w1ib-confirm button { min-height: 44px; padding: 8px 16px; border-radius: 10px; font-size: 14px; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--text); }
+  #w1ib-confirm button.w1ib-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  #w1ib-confirm button:disabled { opacity: 0.5; cursor: default; }
+  /* w1-inbox-select:css:end */
 
   /* ═══ NOTIFICATIONS ═══ */
   #seller-notifications-tab-content { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -14174,6 +14196,7 @@ async function loadInboxList() {
       const item = document.createElement('div');
       item.className = 'inbox-item';
       item.onclick = () => openInboxDetail(q);
+      item.setAttribute('data-qid', String(q.id));
       const timeAgo = formatRelativeTime(new Date(q.created_at));
       item.innerHTML = `
         <div class="inbox-item-phone">${q.kind === 'rule_alert' ? '⚠️ ' + agentKindsLabel(q) + ' · ' : (q.kind === 'chat_needed' ? (q.status === 'lesson' ? '✅ You solved it — tell the AI how · ' : '💬 Needs you in the chat · ') : '')}From customer: ${q.phone_number}${q.department ? ' · for your ' + escapeHtml(q.department) : ''}</div>
@@ -20298,6 +20321,210 @@ async function w1NfUndo() {
 }
 </script>
 <!-- w1-notifications-door:js:end -->
+<!-- w1-inbox-select:js:start -->
+<script>
+// Inbox: select and delete, the same way as the Notifications window (trash icon in the header enters select mode, a row with Select all, Delete and
+// Cancel, a checkbox on every item). A delete asks first ("N items will be deleted. This cannot be undone.") and only the Confirm button sends it.
+// The delete goes to the seller's own login through the Seller Inbox Delete door (no older direct write exists for the Inbox, so a door that is off says so in plain words).
+// The switch W1_IB.flag is OFF until that door is live.
+// With the same switch on, a Notifications row about a question whose Inbox card was deleted is hidden (the Inbox read door says no_question).
+const SELLER_INBOX_DELETE_URL = 'https://sparklly.site/webhook/seller-inbox-delete';
+const W1_IB_TEXT = {
+  select: 'Select multiple to delete', selectAll: 'Select all', del: 'Delete', cancel: 'Cancel', confirm: 'Confirm', deleted: 'Inbox items deleted.',
+  confirmTitle: 'Delete from the Inbox?', cannotUndo: 'This cannot be undone.',
+  notReady: 'Deleting is not available yet. Nothing was deleted.', relogin: 'Please sign out and sign in again, then try once more.', busy: 'Too many tries. Please try again in a moment.',
+  network: 'Could not reach the server. Nothing was deleted.', unreadable: 'The server answered in a way we could not read. Nothing was deleted.', failed: 'We could not delete them. Nothing was deleted.',
+  gone: 'One of these items is no longer in your Inbox. Nothing was deleted. The list was refreshed.', tooMany: 'Too many at once. Select 500 or fewer and try again.',
+  noneLeft: 'Nothing here yet \u2014 updates from your AI (daily summaries, ad performance, strategy suggestions) will show up here.'
+};
+const W1_IB = { flag: false, mode: false, busy: false, pausedUntil: 0, goneIds: {}, dotCache: null };
+function w1IbEl(tag, text, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (id) e.id = id; return e; }
+function w1IbCountText(n) { return n === 1 ? '1 item will be deleted. ' + W1_IB_TEXT.cannotUndo : n + ' items will be deleted. ' + W1_IB_TEXT.cannotUndo; }
+function w1IbBoxes() { return Array.prototype.slice.call(document.querySelectorAll('#inbox-list .inbox-item-checkbox')); }
+function w1IbSelectedIds() { return w1IbBoxes().filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-qid'); }); }
+function w1IbSync() {
+  const boxes = w1IbBoxes(); const n = boxes.filter(function (c) { return c.checked; }).length;
+  boxes.forEach(function (c) { const it = c.closest('.inbox-item'); if (it) it.classList.toggle('w1ib-selected', c.checked); });
+  const del = document.getElementById('inbox-delete-selected-btn'); if (del) del.disabled = n === 0;
+  const all = document.getElementById('inbox-select-all-checkbox'); if (all) all.checked = boxes.length > 0 && n === boxes.length;
+}
+// Put a checkbox on every item the list just drew (the item keeps its own tap to open).
+function w1IbDecorate() {
+  document.querySelectorAll('#inbox-list .inbox-item').forEach(function (it) {
+    if (it.querySelector('.inbox-item-checkbox')) return;
+    const qid = it.getAttribute('data-qid'); if (!qid) return;
+    const body = w1IbEl('div'); body.className = 'w1ib-body';
+    while (it.firstChild) body.appendChild(it.firstChild);
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'inbox-item-checkbox'; cb.setAttribute('data-qid', qid);
+    cb.setAttribute('aria-label', W1_IB_TEXT.select);
+    cb.addEventListener('click', function (e) { e.stopPropagation(); w1IbSync(); });
+    it.appendChild(cb); it.appendChild(body); it.insertBefore(cb, body);
+  });
+  w1IbSync();
+}
+function w1IbBuild() {
+  const head = document.getElementById('inbox-header-row'); const panel = document.getElementById('seller-inbox-tab-content'); const list = document.getElementById('inbox-list');
+  if (!head || !panel || !list || document.getElementById('inbox-select-btn')) return;
+  const spacer = head.lastElementChild; // the empty span that keeps the title in the middle
+  const b = w1IbEl('button', '', 'inbox-select-btn'); b.type = 'button'; b.title = W1_IB_TEXT.select; b.setAttribute('aria-label', W1_IB_TEXT.select);
+  { const NS = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(NS, 'svg'); sv.setAttribute('viewBox', '0 0 24 24'); sv.setAttribute('width', '17'); sv.setAttribute('height', '17'); sv.setAttribute('fill', 'none'); sv.setAttribute('stroke', 'currentColor'); sv.setAttribute('stroke-width', '2'); sv.setAttribute('stroke-linecap', 'round'); sv.setAttribute('stroke-linejoin', 'round');
+    const add = function (tag, attrs) { const e = document.createElementNS(NS, tag); Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); }); sv.appendChild(e); };
+    add('polyline', { points: '3 6 5 6 21 6' }); add('path', { d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }); add('path', { d: 'M10 11v6' }); add('path', { d: 'M14 11v6' }); add('path', { d: 'M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2' }); b.appendChild(sv); }
+  b.onclick = function () { w1IbEnter(); };
+  if (spacer && spacer.tagName === 'SPAN') head.replaceChild(b, spacer); else head.appendChild(b);
+  const row = w1IbEl('div', '', 'inbox-select-row');
+  const lab = w1IbEl('label', '', 'inbox-select-all-label'); const all = document.createElement('input'); all.type = 'checkbox'; all.id = 'inbox-select-all-checkbox';
+  all.onchange = function () { w1IbBoxes().forEach(function (c) { c.checked = all.checked; }); w1IbSync(); };
+  lab.appendChild(all); lab.appendChild(document.createTextNode(W1_IB_TEXT.selectAll)); row.appendChild(lab);
+  const del = w1IbEl('button', W1_IB_TEXT.del, 'inbox-delete-selected-btn'); del.type = 'button'; del.disabled = true; del.onclick = function () { w1IbAsk(); }; row.appendChild(del);
+  const can = w1IbEl('button', W1_IB_TEXT.cancel, 'inbox-cancel-select-btn'); can.type = 'button'; can.onclick = function () { w1IbExit(); }; row.appendChild(can);
+  panel.insertBefore(row, list);
+  // In select mode a tap on an item selects it instead of opening it.
+  list.addEventListener('click', function (e) {
+    if (!W1_IB.mode) return; if (e.target && e.target.classList && e.target.classList.contains('inbox-item-checkbox')) return; const it = e.target && e.target.closest ? e.target.closest('.inbox-item') : null; if (!it) return;
+    e.stopPropagation(); e.preventDefault(); const cb = it.querySelector('.inbox-item-checkbox'); if (cb) { cb.checked = !cb.checked; w1IbSync(); }
+  }, true);
+}
+function w1IbEnter() {
+  w1IbBuild(); W1_IB.mode = true; document.getElementById('seller-inbox-tab-content').classList.add('select-mode');
+  document.getElementById('inbox-select-row').style.display = 'flex'; document.getElementById('inbox-select-all-checkbox').checked = false; w1IbDecorate(); w1IbSync();
+}
+function w1IbExit() {
+  W1_IB.mode = false; const p = document.getElementById('seller-inbox-tab-content'); if (p) p.classList.remove('select-mode');
+  const r = document.getElementById('inbox-select-row'); if (r) r.style.display = 'none';
+  w1IbBoxes().forEach(function (c) { c.checked = false; }); w1IbSync(); w1IbCloseAsk();
+}
+function w1IbCloseAsk() { const c = document.getElementById('w1ib-confirm'); if (c) c.style.display = 'none'; }
+// The confirm box: how many, that it cannot be undone, and nothing is sent until Confirm.
+function w1IbAsk() {
+  const ids = w1IbSelectedIds(); if (!ids.length || W1_IB.busy) return;
+  let c = document.getElementById('w1ib-confirm');
+  if (!c) {
+    c = w1IbEl('div', '', 'w1ib-confirm'); c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-modal', 'true'); c.setAttribute('aria-labelledby', 'w1ib-title');
+    const box = w1IbEl('div'); box.className = 'w1ib-box'; const t = w1IbEl('div', W1_IB_TEXT.confirmTitle, 'w1ib-title'); t.className = 'w1ib-title'; box.appendChild(t);
+    const tx = w1IbEl('div', '', 'w1ib-text'); tx.className = 'w1ib-text'; box.appendChild(tx);
+    const row = w1IbEl('div'); row.className = 'w1ib-row';
+    const no = w1IbEl('button', W1_IB_TEXT.cancel, 'w1ib-cancel'); no.type = 'button'; no.onclick = function () { w1IbCloseAsk(); }; row.appendChild(no);
+    const yes = w1IbEl('button', W1_IB_TEXT.confirm, 'w1ib-go'); yes.type = 'button'; yes.className = 'w1ib-danger'; yes.onclick = function () { w1IbDelete(); }; row.appendChild(yes);
+    box.appendChild(row); c.appendChild(box); document.body.appendChild(c);
+    c.addEventListener('click', function (e) { if (e.target === c && !W1_IB.busy) w1IbCloseAsk(); });
+  }
+  document.getElementById('w1ib-text').textContent = w1IbCountText(ids.length); document.getElementById('w1ib-go').disabled = false; document.getElementById('w1ib-cancel').disabled = false;
+  c.style.display = 'flex'; document.getElementById('w1ib-cancel').focus();
+}
+// The door call. Plain words for every outcome; nothing is ever sent the older direct way.
+async function w1IbCall(ids) {
+  if (Date.now() < W1_IB.pausedUntil) throw new Error(W1_IB_TEXT.notReady);
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) throw new Error(W1_IB_TEXT.relogin);
+  let r;
+  try {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null; const timer = ctl ? setTimeout(function () { ctl.abort(); }, 25000) : 0;
+    try { r = await fetch(SELLER_INBOX_DELETE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: 'deleteInbox', ids: ids }), signal: ctl ? ctl.signal : undefined }); } finally { if (timer) clearTimeout(timer); }
+  } catch (e) { throw new Error(W1_IB_TEXT.network); }
+  if (r.status === 429) { W1_IB.pausedUntil = Date.now() + 30000; throw new Error(W1_IB_TEXT.busy); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) { W1_IB.pausedUntil = Date.now() + 30000; throw new Error(W1_IB_TEXT.notReady); }
+  let j; try { j = await r.json(); } catch (e) { throw new Error(W1_IB_TEXT.unreadable); }
+  if (!j || j.ok !== true) {
+    const code = j && (j.error || j.code);
+    if (code === 'not_available') { W1_IB.pausedUntil = Date.now() + 30000; throw new Error(W1_IB_TEXT.notReady); }
+    const e = new Error(code === 'not_logged_in' ? W1_IB_TEXT.relogin : code === 'too_many' ? W1_IB_TEXT.tooMany : code === 'no_question' ? W1_IB_TEXT.gone : (j && typeof j.message === 'string' && j.message ? j.message.slice(0, 200) : W1_IB_TEXT.failed));
+    e.gone = code === 'no_question'; throw e;
+  }
+  return j;
+}
+async function w1IbDelete() {
+  if (W1_IB.busy) return; const ids = w1IbSelectedIds(); if (!ids.length) { w1IbCloseAsk(); return; }
+  W1_IB.busy = true; document.getElementById('w1ib-go').disabled = true; document.getElementById('w1ib-cancel').disabled = true;
+  let refresh = false;
+  try {
+    await w1IbCall(ids); w1NfNote(W1_IB_TEXT.deleted, false); w1IbCloseAsk(); w1IbExit(); refresh = true; W1_IB.dotCache = null; try { checkNotificationsDot(); } catch (e0) { /* the dot is checked again later */ }
+  } catch (e) { w1NfNote(e && e.message ? e.message : W1_IB_TEXT.failed, true); w1IbCloseAsk(); refresh = !!(e && e.gone); }
+  W1_IB.busy = false;
+  if (refresh) { try { await loadInboxList(); } catch (e2) { /* the list shows its own message */ } try { await checkInboxDot(); } catch (e3) { /* none */ } }
+}
+// Hook into the Inbox's own list and close, only when the switch is on; the Notifications window is not touched.
+(function () {
+  const origLoad = window.loadInboxList;
+  if (typeof origLoad === 'function') window.loadInboxList = async function () {
+    const r = await origLoad.apply(this, arguments);
+    if (W1_IB.flag) { w1IbBuild(); w1IbDecorate(); if (!W1_IB.mode) { const el = document.getElementById('inbox-select-row'); if (el) el.style.display = 'none'; } }
+    return r;
+  };
+  const origClose = window.closeSellerInbox;
+  if (typeof origClose === 'function') window.closeSellerInbox = function () { if (W1_IB.flag && W1_IB.mode) w1IbExit(); return origClose.apply(this, arguments); };
+  const origDetail = window.openInboxDetail;
+  if (typeof origDetail === 'function') window.openInboxDetail = function () { if (W1_IB.flag && W1_IB.mode) w1IbExit(); return origDetail.apply(this, arguments); };
+  // Notifications about a question whose Inbox card is gone (deleted) are hidden from the Notifications list, only when the switch is on. A card that was
+  // answered still exists and its notification stays. Anything unclear (door off, refused, odd answer, no login) hides nothing.
+  const origRender = window.renderNotificationItem;
+  if (typeof origRender === 'function') window.renderNotificationItem = function (n) {
+    const out = origRender.apply(this, arguments);
+    if (!W1_IB.flag || !n || n.type !== 'customer_question' || !/^[0-9]{1,18}$/.test(String(n.question_id || ''))) return out;
+    return String(out).replace('class="notification-item', 'data-w1qid="' + String(n.question_id) + '" class="notification-item');
+  };
+  const origNotifs = window.loadNotifications;
+  if (typeof origNotifs === 'function') window.loadNotifications = async function () {
+    const r = await origNotifs.apply(this, arguments);
+    if (W1_IB.flag) { try { await w1IbHideGone(); } catch (e) { /* hide nothing when unsure */ } }
+    return r;
+  };
+  // The bell dot follows the same filter: with the switch on, a dot that exists only because of unread notifications whose Inbox card is gone is turned off.
+  // Any doubt (door off or refused, list not fully read, a failed check) leaves the dot exactly as the older code set it.
+  const origDot = window.checkNotificationsDot;
+  if (typeof origDot === 'function') window.checkNotificationsDot = async function () {
+    const r = await origDot.apply(this, arguments);
+    if (W1_IB.flag) { try { await w1IbFixDot(); } catch (e) { /* leave the dot as it is */ } }
+    return r;
+  };
+})();
+async function w1IbFixDot() {
+  const dot = document.getElementById('bc-notifications-dot'); if (!dot || !dot.classList.contains('has-pending')) return;
+  const now = Date.now(); if (W1_IB.dotCache && now - W1_IB.dotCache.at < 60000) return;   // a recent check found real unread items: keep the dot
+  const d = await w3InboxRead('notifications'); if (!d || d.ok !== true || !Array.isArray(d.notifications)) return;
+  const unread = d.notifications.filter(function (n) { return n && !n.is_read; });
+  if (!unread.length) return;
+  const dl = await w3InboxRead('inboxList'); let open = null;
+  if (dl && dl.ok === true && Array.isArray(dl.questions)) { open = {}; dl.questions.forEach(function (q) { if (q && q.id !== undefined) open[String(q.id)] = true; }); }
+  let live = 0;
+  for (let i = 0; i < unread.length; i += 5) {
+    const part = unread.slice(i, i + 5);
+    const res = await Promise.all(part.map(async function (n) {
+      const q = String(n.question_id || '');
+      if (n.type !== 'customer_question' || !/^[0-9]{1,18}$/.test(q)) return true;
+      if (open && open[q]) return true;
+      try { return !(await w1IbIsGone(q)); } catch (e) { return true; }
+    }));
+    live += res.filter(Boolean).length;
+  }
+  const clear = live === 0 && d.notifications.length < 100;
+  if (clear) dot.classList.remove('has-pending'); else W1_IB.dotCache = { at: now };
+}
+async function w1IbIsGone(qid) {
+  if (W1_IB.goneIds[qid] === true) return true;
+  const d = await w3InboxRead('question', { id: qid });
+  const gone = !!(d && d.ok === false && d.code === 'no_question');
+  if (gone) W1_IB.goneIds[qid] = true;
+  return gone;
+}
+async function w1IbHideGone() {
+  const list = document.getElementById('notifications-list'); if (!list) return;
+  const items = Array.prototype.slice.call(list.querySelectorAll('[data-w1qid]')).slice(0, 40); if (!items.length) return;
+  let open = null; const dl = await w3InboxRead('inboxList');
+  if (dl && dl.ok === true && Array.isArray(dl.questions)) { open = {}; dl.questions.forEach(function (q) { if (q && q.id !== undefined) open[String(q.id)] = true; }); }
+  const todo = items.filter(function (el) { return !(open && open[el.getAttribute('data-w1qid')]); });
+  for (let i = 0; i < todo.length; i += 5) {
+    await Promise.all(todo.slice(i, i + 5).map(async function (el) {
+      let gone = false; try { gone = await w1IbIsGone(el.getAttribute('data-w1qid')); } catch (e) { gone = false; }
+      if (gone && el.isConnected) el.remove();
+    }));
+  }
+  if (!list.querySelector('.notification-item') && !document.getElementById('notifications-empty-msg')) {
+    const m = document.createElement('div'); m.id = 'notifications-empty-msg'; m.textContent = W1_IB_TEXT.noneLeft; list.appendChild(m);
+  }
+}
+</script>
+<!-- w1-inbox-select:js:end -->
 <!-- w1-delete-screen:js:start -->
 <script>
 // Delete my business screen (build chat W1, screen 3). Door: POST /webhook/seller-delete-business with { token, action, confirmText? }.
