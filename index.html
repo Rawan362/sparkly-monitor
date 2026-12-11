@@ -20364,11 +20364,13 @@ const W1_AT_TEXT = {
   noKey: 'Add your AI key first in the Engine screen.', keyRejected: 'Your AI key was not accepted. Check it in the Engine screen.', noCredit: 'Your AI account has no credit left.',
   stages: 'Stage: ', lastActivity: 'Last activity: ', to: 'To: ', tempExpired: 'This temporary chat expired. Please send your message again to start a new one.', wants: 'Wants: ', looked: 'Looked at: ', offered: 'Offered: ', orders: 'Orders: ', debt: 'Owes: ', next: 'Next step: '
 };
-const W1_AT = { flag: false, busy: false, pausedUntil: 0, tempId: null, shown: false };
+// Switched ON for the test seller only (Rawan, 10 Dec 2026): flag is true, and only the seller ids in `only` get the new Agent chat; every other seller keeps the older chat.
+// An empty list would mean everyone. The list is removed in the later PR that opens it to all sellers.
+const W1_AT = { flag: true, only: ['web_582dbf89-fdaa-4794-ab9b-8c1f1ec1bbea'], busy: false, pausedUntil: 0, tempId: null, shown: false };
 const W1_AT_SCREENS = { engine: 'openEnginePanel', products: 'openProductsPanel', orders: 'openOrdersPanel', customers: 'openCustomersPanel', chats: 'goToChats', inbox: 'openSellerInbox', notifications: 'openNotificationsPanel', settings: 'openSettings', ads: 'openAdsWindow', ads_connect: 'openAdsWindow', shipping_connect: 'openShippingWindow' };
 function w1AtEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1AtSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max || 500) : (typeof v === 'number' && isFinite(v) ? String(v) : ''); }
-function w1AtOn() { return !!W1_AT.flag; }
+function w1AtOn() { return !!W1_AT.flag && (!Array.isArray(W1_AT.only) || !W1_AT.only.length || (typeof SELLER_CHAT_ID === 'string' && W1_AT.only.indexOf(SELLER_CHAT_ID) >= 0)); }
 function w1AtScroll() { const m = document.getElementById('bc-messages'); if (m) m.scrollTop = m.scrollHeight; }
 function w1AtCodeText(code, message) {
   const map = { not_logged_in: W1_AT_TEXT.relogin, busy: W1_AT_TEXT.busy, expired: W1_AT_TEXT.expired, changed: W1_AT_TEXT.changed, no_key: W1_AT_TEXT.noKey, key_rejected: W1_AT_TEXT.keyRejected, no_credit: W1_AT_TEXT.noCredit };
@@ -20552,6 +20554,13 @@ function w1AtTurnOffNote() {
   const origShow = window.showBcTyping;
   if (typeof origShow === 'function') window.showBcTyping = function () { if (w1AtOn()) { w1AtShowTyping(); return; } return origShow.apply(this, arguments); };
   window.w1AtApply = w1AtApplyBody; w1AtApplyBody();
+  // The seller id is only known after sign-in, so the look is decided again every time the Agent chat panel opens.
+  const origPanel = window.openBusinessChatPanel;
+  if (typeof origPanel === 'function') window.openBusinessChatPanel = async function () {
+    const r = await origPanel.apply(this, arguments);
+    try { w1AtApplyBody(); if (typeof window.w1AvApply === 'function') window.w1AvApply(); } catch (e) { /* the screen stays as the older code left it */ }
+    return r;
+  };
 })();
 </script>
 <!-- w1-agent-chat:js:end -->
@@ -20570,7 +20579,7 @@ const W1_AV_TEXT = {
 };
 const W1_AV = { flag: false, state: 'idle', rec: null, stream: null, chunks: [], started: 0, timer: 0, cancelled: false };
 const W1_AV_MAX_MS = 60000; const W1_AV_MAX_BYTES = 5 * 1024 * 1024; const W1_AV_MIN_MS = 800;
-function w1AvOn() { return !!(W1_AV.flag && W1_AT.flag); }
+function w1AvOn() { return !!(W1_AV.flag && w1AtOn()); }
 function w1AvEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1AvStatus(text, bad) { const s = document.getElementById('w1av-status'); if (!s) return; s.textContent = text || ''; s.className = bad ? 'bad' : ''; s.style.display = text ? 'block' : 'none'; }
 function w1AvMime() { try { if (typeof MediaRecorder === 'undefined') return ''; const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']; for (let i = 0; i < list.length; i++) { if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(list[i])) return list[i]; } } catch (e) { /* none */ } return ''; }

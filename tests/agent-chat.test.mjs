@@ -19,14 +19,15 @@ const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sha = (a, b) => { const i = html.indexOf(a); const j = html.indexOf(b, i) + b.length; return crypto.createHash('sha256').update(html.slice(i, j)).digest('hex').slice(0, 16); };
 
-test('this file and the new blocks are ASCII; no innerHTML, storage or direct table write; the switch is OFF; only turn, apply, cancel and undo are asked; no voice', () => {
+test('this file and the new blocks are ASCII; no innerHTML, storage or direct table write; the switch is ON for the test seller only; only turn, apply, cancel and undo are asked; no voice', () => {
   assert.equal([...fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')].filter((c) => c.charCodeAt(0) > 127).length, 0);
   for (const k of ['js', 'css']) {
     const a = html.indexOf('w1-agent-chat:' + k + ':start'); const b = html.indexOf('w1-agent-chat:' + k + ':end');
     assert.ok(a > 0 && b > a, k); const block = html.slice(a, b); assert.ok(!/[^\x00-\x7f]/.test(block), k + ' ASCII');
     if (k === 'js') {
-      assert.ok(!/innerHTML|localStorage|sessionStorage|console\.|\/rest\/v1\/|SUPABASE_ANON_KEY|seller_id|SELLER_CHAT_ID/.test(block));
-      assert.match(block, /const W1_AT = \{ flag: false,/);
+      assert.ok(!/innerHTML|localStorage|sessionStorage|console\.|\/rest\/v1\/|SUPABASE_ANON_KEY|seller_id/.test(block));
+      assert.deepEqual(block.split('\n').filter((l) => l.includes('SELLER_CHAT_ID')).map((l) => l.slice(0, 20)), ['function w1AtOn() { '], 'the seller id is read only to decide who gets the new chat; it is never sent');
+      assert.match(block, /const W1_AT = \{ flag: true, only: \['web_582dbf89-fdaa-4794-ab9b-8c1f1ec1bbea'\],/);
       assert.deepEqual([...new Set((block.match(/w1AtCall\('[a-z]+'/g) || []))].sort(), ["w1AtCall('apply'", "w1AtCall('cancel'", "w1AtCall('turn'", "w1AtCall('undo'"]);
       assert.ok(!/transcribe|getUserMedia|MediaRecorder/.test(block), 'no voice');
       assert.ok(html.includes("const SELLER_AGENT_URL = 'https://sparklly.site/webhook/seller-agent';"));
@@ -92,7 +93,7 @@ async function open(ctl, size, theme) {
         document.getElementById('chats-tab-content').style.display = 'none'; document.getElementById('business-chat-tab-content').style.display = 'flex'; document.getElementById('app').classList.add('wide-panel-mode');
         window.__r = []; ['loadProducts', 'loadOrders', 'loadOrdersBox', 'loadInboxList', 'checkInboxDot', 'loadConversations', 'loadBizSettings', 'loadBusinessChatConversationList'].forEach((n) => { window[n] = async () => { window.__r.push(n); }; });
         window.goToChats = () => { window.__chat = ['goToChats']; }; window.selectConvo = (p) => { window.__chat.push(p); };
-        W1_AT.flag = !!fl; w1AtApply(); showBcEmptyState(false);
+        W1_AT.flag = !!fl; W1_AT.only = []; w1AtApply(); showBcEmptyState(false);
       }, [theme || '', ctl.flag]);
       break;
     } catch (e) { if (attempt === 5) throw e; await page.waitForTimeout(500); }
@@ -280,3 +281,14 @@ for (const theme of ['light', 'dark']) for (const size of [{ width: 360, height:
     await page.close();
   });
 }
+
+test('as shipped: ON for the test seller only; any other seller or nobody signed in keeps the older chat, and the look is decided when the panel opens', { skip }, async () => {
+  for (const [seller, expectNew] of [['web_582dbf89-fdaa-4794-ab9b-8c1f1ec1bbea', true], ['web_other', false], [null, false]]) {
+    const { page, door, old } = await open({ flag: true });
+    await page.evaluate((id) => { W1_AT.flag = true; W1_AT.only = ['web_582dbf89-fdaa-4794-ab9b-8c1f1ec1bbea']; SELLER_CHAT_ID = id; document.body.classList.remove('w1-at'); openBusinessChatPanel(); }, seller);
+    await page.waitForFunction((e) => document.body.classList.contains('w1-at') === e, expectNew);
+    await say(page, 'hello'); await waitWraps(page, 2);
+    assert.equal(door.length, expectNew ? 1 : 0, String(seller)); assert.equal(old.length, expectNew ? 0 : 1, String(seller));
+    await page.close();
+  }
+});

@@ -84,7 +84,7 @@ async function open(ctl, size, theme) {
         const l = document.getElementById('login-overlay'); if (l) l.remove(); document.querySelectorAll('[id*="land"], [class*="land-"]').forEach((el) => { el.style.display = 'none'; });
         document.getElementById('app').style.display = 'flex'; if (th) document.documentElement.setAttribute('data-theme', th);
         document.getElementById('chats-tab-content').style.display = 'none'; document.getElementById('business-chat-tab-content').style.display = 'flex'; document.getElementById('app').classList.add('wide-panel-mode');
-        W1_AT.flag = !!fl; W1_AV.flag = !!vo; w1AtApply(); showBcEmptyState(false);
+        W1_AT.flag = !!fl; W1_AT.only = []; W1_AV.flag = !!vo; w1AtApply(); showBcEmptyState(false);
       }, [theme || '', ctl.flag, ctl.voice]);
       break;
     } catch (e) { if (attempt === 5) throw e; await page.waitForTimeout(500); }
