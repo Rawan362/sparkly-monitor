@@ -4316,6 +4316,56 @@
   .w1sq-btn:focus-visible, .w1sq-input:focus-visible, .w1sq-choice:focus-visible, #w1sq-x:focus-visible { outline: var(--sq-focus) solid var(--sq-primary); outline-offset: var(--sq-focus-gap); }
   @media (min-width: 900px) { #w1sq-back { align-items: center; } #w1sq-sheet { border-radius: var(--sq-radius-sheet); } }
   /* w1-shipping-questions:css:end */
+  /* w1-shipping-onboard:tokens:start */
+  /* Every colour, size and spacing of the carrier connect flow lives here (Ice and Dark; the shared theme tokens win when they exist). */
+  :root {
+    --so-space-1: 4px; --so-space-2: 8px; --so-space-3: 12px; --so-space-4: 16px; --so-space-5: 24px;
+    --so-radius-card: 20px; --so-radius-bubble: 18px; --so-radius-pill: 999px; --so-border: 1px; --so-border-strong: 2px; --so-focus: 3px; --so-focus-gap: 2px;
+    --so-touch: 48px; --so-touch-min: 44px; --so-max-width: 640px; --so-chat-height: 260px; --so-bubble-max: 85%; --so-text-glyph: 22px;
+    --so-font: var(--font-ui, system-ui, sans-serif); --so-text-title: 18px; --so-text-body: 16px; --so-text-small: 14px; --so-weight-bold: 700; --so-weight-semi: 600; --so-line: 1.45;
+    --so-surface: var(--page, #EEF5FF); --so-card: var(--card, #FAFCFF); --so-edge: var(--line, #D3E3F7); --so-text: var(--text, #12263F); --so-muted: var(--quiet, #4D6180);
+    --so-primary: var(--blue, #2563D8); --so-on-primary: var(--on-blue, #FFFFFF); --so-link: var(--blue-text, #1D4FB0); --so-soft: var(--blue-soft, #E1ECFC);
+    --so-bad: var(--problem-text, #99312B); --so-good: var(--done-text, #1F6045);
+  }
+  html[data-theme="dark"] {
+    --so-surface: var(--page, #0F1115); --so-card: var(--card, #171A20); --so-edge: var(--line, #262B35); --so-text: var(--text, #D5DAE2); --so-muted: var(--quiet, #9AA3B2);
+    --so-primary: var(--blue, #7EA9EE); --so-on-primary: var(--on-blue, #0B0E14); --so-link: var(--blue-text, #B4CBF0); --so-soft: var(--blue-soft, #1C2740);
+    --so-bad: var(--problem-text, #FF9B94); --so-good: var(--done-text, #7DDBB0);
+  }
+  /* w1-shipping-onboard:tokens:end */
+  /* w1-shipping-onboard:css:start */
+  #w1so-back { position: fixed; inset: 0; z-index: 92; background: var(--so-surface); display: none; flex-direction: column; font-family: var(--so-font); color: var(--so-text); }
+  #w1so-back.open { display: flex; }
+  #w1so-head { display: flex; align-items: center; justify-content: space-between; gap: var(--so-space-3); padding: var(--so-space-3) var(--so-space-4); border-block-end: var(--so-border) solid var(--so-edge); flex-shrink: 0; }
+  #w1so-title { font-family: var(--font-display, Georgia, serif); font-size: var(--so-text-title); font-weight: var(--so-weight-bold); flex: 1; text-align: center; overflow-wrap: anywhere; }
+  #w1so-x, #w1so-back-btn { min-width: var(--so-touch-min); min-height: var(--so-touch-min); border: none; background: transparent; color: var(--so-text); font-size: var(--so-text-glyph); cursor: pointer; }
+  #w1so-body { flex: 1; overflow-y: auto; padding: var(--so-space-4); }
+  #w1so-wrap { max-width: var(--so-max-width); margin-inline: auto; width: 100%; }
+  #w1so-foot { padding: var(--so-space-3) var(--so-space-4); border-block-start: var(--so-border) solid var(--so-edge); flex-shrink: 0; }
+  #w1so-foot .w1so-actions { max-width: var(--so-max-width); margin-inline: auto; }
+  .w1so-note { font-size: var(--so-text-body); line-height: var(--so-line); color: var(--so-muted); padding-block: var(--so-space-3); overflow-wrap: anywhere; }
+  .w1so-note.bad { color: var(--so-bad); } .w1so-note.good { color: var(--so-good); }
+  .w1so-card { display: block; width: 100%; text-align: start; background: var(--so-card); color: var(--so-text); border: var(--so-border-strong) solid var(--so-edge); border-radius: var(--so-radius-card); padding: var(--so-space-4); margin-block-end: var(--so-space-3); font: inherit; cursor: pointer; min-height: var(--so-touch); }
+  .w1so-card .name { font-size: var(--so-text-title); font-weight: var(--so-weight-bold); overflow-wrap: anywhere; }
+  .w1so-card .hint { font-size: var(--so-text-small); color: var(--so-muted); margin-block-start: var(--so-space-1); overflow-wrap: anywhere; }
+  .w1so-row { display: flex; justify-content: space-between; gap: var(--so-space-4); padding-block: var(--so-space-3); border-block-end: var(--so-border) solid var(--so-edge); }
+  .w1so-row .k { color: var(--so-muted); font-size: var(--so-text-small); overflow-wrap: anywhere; } .w1so-row .v { font-size: var(--so-text-body); font-weight: var(--so-weight-semi); text-align: end; overflow-wrap: anywhere; }
+  .w1so-h { font-size: var(--so-text-title); font-weight: var(--so-weight-bold); margin-block: var(--so-space-4) var(--so-space-2); }
+  #w1so-log { display: flex; flex-direction: column; gap: var(--so-space-2); max-height: var(--so-chat-height); overflow-y: auto; padding-block: var(--so-space-2); }
+  .w1so-msg { max-width: var(--so-bubble-max); padding: var(--so-space-3) var(--so-space-4); border-radius: var(--so-radius-bubble); font-size: var(--so-text-body); line-height: var(--so-line); overflow-wrap: anywhere; }
+  .w1so-msg.me { align-self: flex-end; background: var(--so-primary); color: var(--so-on-primary); }
+  .w1so-msg.them { align-self: flex-start; background: var(--so-soft); color: var(--so-link); }
+  #w1so-chatrow { display: flex; gap: var(--so-space-2); margin-block-start: var(--so-space-2); }
+  #w1so-chat-input { flex: 1; min-width: 0; min-height: var(--so-touch); padding: var(--so-space-3); border-radius: var(--so-radius-pill); border: var(--so-border-strong) solid var(--so-edge); background: var(--so-card); color: var(--so-text); font: inherit; font-size: var(--so-text-body); }
+  .w1so-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--so-touch); padding-inline: var(--so-space-4); border-radius: var(--so-radius-pill); border: var(--so-border-strong) solid var(--so-edge); background: transparent; color: var(--so-text); font: inherit; font-size: var(--so-text-body); font-weight: var(--so-weight-bold); cursor: pointer; }
+  .w1so-btn.main { background: var(--so-primary); border-color: var(--so-primary); color: var(--so-on-primary); }
+  #w1so-chatrow .w1so-btn { width: auto; }
+  .w1so-btn + .w1so-btn { margin-block-start: var(--so-space-2); }
+  .w1so-btn:disabled { opacity: 0.55; cursor: default; }
+  #w1so-back button:focus-visible, #w1so-chat-input:focus-visible { outline: var(--so-focus) solid var(--so-primary); outline-offset: var(--so-focus-gap); }
+  .w1so-progress { font-size: var(--so-text-small); color: var(--so-muted); margin-block-end: var(--so-space-2); }
+  html[dir="rtl"] #w1so-back-btn { transform: scaleX(-1); }
+  /* w1-shipping-onboard:css:end */
   /* w1-model-picker:css:start */
   #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
   #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
@@ -26093,7 +26143,7 @@ const W1_SQ_TEXT = {
   failed: 'The answers could not be saved. Please try again.', nothing: 'There are no questions to answer.'
 };
 const W1_SQ = { flag: false, busy: false, ctx: null };
-const W1_SQ_TYPES = ['text', 'long_text', 'number', 'yes_no', 'choice'];
+const W1_SQ_TYPES = ['text', 'long_text', 'number', 'yes_no', 'choice', 'secret'];   // secret = the seller's own login or token: typed only by the seller, never shown back, never put in a list or a chat
 function w1SqEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
 // Turns the backend list into a clean list; entries without an id or a text are dropped, repeated ids keep the first.
 function w1SqNorm(list) {
@@ -26116,7 +26166,7 @@ function w1SqBuild(mount, questions, values) {
   const ctl = { questions: qs, fields: {} };
   if (!qs.length) { mount.appendChild(w1SqEl('div', W1_SQ_TEXT.nothing, 'w1sq-note')); return ctl; }
   qs.forEach(function (q, i) {
-    const start = vals[q.id] !== undefined && vals[q.id] !== null ? vals[q.id] : (q.def !== null ? q.def : '');
+    const start = q.type === 'secret' ? '' : (vals[q.id] !== undefined && vals[q.id] !== null ? vals[q.id] : (q.def !== null ? q.def : ''));
     const wrap = w1SqEl('div', '', 'w1sq-field'); wrap.setAttribute('data-w1sq-field', q.id);
     const inputId = 'w1sq-q-' + i;
     const lab = w1SqEl('label', q.text, 'w1sq-label'); lab.setAttribute('dir', 'auto'); lab.setAttribute('for', inputId); wrap.appendChild(lab);
@@ -26138,6 +26188,7 @@ function w1SqBuild(mount, questions, values) {
       const inp = document.createElement(q.type === 'long_text' ? 'textarea' : 'input'); inp.id = inputId; inp.className = 'w1sq-input'; inp.setAttribute('dir', 'auto');
       if (q.type === 'number') { inp.type = 'number'; inp.setAttribute('inputmode', 'decimal'); if (q.min !== null) inp.min = String(q.min); if (q.max !== null) inp.max = String(q.max); }
       else if (q.type === 'text') inp.type = 'text';
+      else if (q.type === 'secret') { inp.type = 'password'; inp.setAttribute('autocomplete', 'off'); inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('spellcheck', 'false'); inp.setAttribute('data-w1sq-secret', '1'); inp.setAttribute('dir', 'ltr'); }
       if (q.maxLength !== null) inp.maxLength = q.maxLength;
       inp.value = start === null || start === undefined ? '' : String(start);
       inp.addEventListener('input', function () { err.textContent = ''; inp.removeAttribute('aria-invalid'); });
@@ -26202,6 +26253,137 @@ async function w1SqSave() {
 }
 </script>
 <!-- w1-shipping-questions:js:end -->
+<!-- w1-shipping-onboard:js:start -->
+<script>
+// Connect a shipping company: the generic flow (build chat W1). Everything the seller reads about a company comes from data the backend defines: the list to choose from, the default answers, the questions. No company or market wording is in this code.
+// 1) The seller CHOOSES a company from the list (nothing can be added here). 2) For a company that is already known: a CONFIRM window shows all the default answers; the seller can change anything by talking back and forth in the chat inside the window, then taps Confirm.
+// 3) For a brand-new company the questions come one by one. 4) The seller's own login or token (a question of type secret) is typed only by the seller, in a hidden box: it is never shown, never put in the list or in the chat, never logged, and the box is emptied after Confirm.
+// The caller passes the doors as functions (opts.carriers, opts.prepare, opts.chat, opts.confirm), so this block is wired when the backend door is live. Switch: W1_SO.flag, OFF. While off nothing is drawn.
+const W1_SO_TEXT = {
+  loading: 'Loading...', retry: 'Try again', empty: 'There are no shipping companies to choose from yet.', failed: 'This could not be loaded. Please try again.', notYet: 'This is not available yet. Please try again later.',
+  confirm: 'Confirm', next: 'Next', back: 'Back', close: 'Close', send: 'Send', done: 'Done', saving: 'Please wait...', saved: 'Saved.',
+  chatHint: 'Want to change something? Tell me here, then tap Confirm.', chatPlaceholder: 'Type your change', secretWarn: 'Never type your password or token in this chat. Use the hidden box below.',
+  answersTitle: 'Your answers', secretTitle: 'Your own details', noAnswers: 'There is nothing to check here.', failedSend: 'That message could not be sent. Please try again.'
+};
+const W1_SO = { flag: false, busy: false, st: null };
+function w1SoEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
+function w1SoShell() {
+  let back = document.getElementById('w1so-back'); if (back) return back;
+  back = w1SoEl('div'); back.id = 'w1so-back'; back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-labelledby', 'w1so-title');
+  const head = w1SoEl('div'); head.id = 'w1so-head';
+  const bk = w1SoEl('button', '\u2039'); bk.type = 'button'; bk.id = 'w1so-back-btn'; bk.setAttribute('aria-label', W1_SO_TEXT.back); bk.addEventListener('click', w1SoBack);
+  const title = w1SoEl('div'); title.id = 'w1so-title'; title.setAttribute('dir', 'auto');
+  const x = w1SoEl('button', '\u00d7'); x.type = 'button'; x.id = 'w1so-x'; x.setAttribute('aria-label', W1_SO_TEXT.close); x.addEventListener('click', w1SoClose);
+  head.appendChild(bk); head.appendChild(title); head.appendChild(x); back.appendChild(head);
+  const body = w1SoEl('div'); body.id = 'w1so-body'; const wrap = w1SoEl('div'); wrap.id = 'w1so-wrap'; body.appendChild(wrap); back.appendChild(body);
+  const foot = w1SoEl('div'); foot.id = 'w1so-foot'; const act = w1SoEl('div', '', 'w1so-actions'); act.id = 'w1so-actions'; foot.appendChild(act); back.appendChild(foot);
+  document.body.appendChild(back); return back;
+}
+function w1SoWrap() { const w = document.getElementById('w1so-wrap'); while (w.firstChild) w.removeChild(w.firstChild); return w; }
+function w1SoActions(buttons) { const a = document.getElementById('w1so-actions'); while (a.firstChild) a.removeChild(a.firstChild); (buttons || []).forEach(function (b) { a.appendChild(b); }); document.getElementById('w1so-foot').style.display = buttons && buttons.length ? '' : 'none'; }
+function w1SoBtn(text, fn, main, id) { const b = w1SoEl('button', text, 'w1so-btn' + (main ? ' main' : '')); b.type = 'button'; if (id) b.id = id; b.addEventListener('click', fn); return b; }
+function w1SoNote(text, kind) { return w1SoEl('div', text, 'w1so-note' + (kind ? ' ' + kind : '')); }
+function w1SoErrText(r) { if (r && r.error === 'not_available') return W1_SO_TEXT.notYet; return r && typeof r.message === 'string' && r.message ? r.message : W1_SO_TEXT.failed; }
+function w1SoOpen(opts) {
+  if (!W1_SO.flag || !opts) return false;
+  const back = w1SoShell(); document.getElementById('w1so-title').textContent = typeof opts.title === 'string' ? opts.title : '';
+  W1_SO.st = { opts: opts, step: 'list', carrier: null, rows: [], history: [], secrets: null, wiz: null, seq: 0 };
+  back.classList.add('open'); w1SoList(); return true;
+}
+function w1SoClose() { const b = document.getElementById('w1so-back'); if (b) { const pw = b.querySelectorAll('input[type="password"]'); pw.forEach(function (i) { i.value = ''; }); b.classList.remove('open'); } W1_SO.st = null; }
+function w1SoBack() { const st = W1_SO.st; if (!st) return; if (st.step === 'wizard' && st.wiz && st.wiz.i > 0) { w1SoWizStep(st.wiz.i - 1); return; } if (st.step === 'list') { w1SoClose(); return; } w1SoList(); }
+async function w1SoList() {
+  const st = W1_SO.st; if (!st) return; st.step = 'list'; st.carrier = null; st.history = []; const seq = ++st.seq;
+  const w = w1SoWrap(); w1SoActions([]); w.appendChild(w1SoNote(W1_SO_TEXT.loading, ''));
+  let r = null; try { r = await st.opts.carriers(); } catch (e) { r = null; }
+  if (W1_SO.st !== st || seq !== st.seq) return;
+  const w2 = w1SoWrap();
+  if (!r || r.ok !== true || !Array.isArray(r.carriers)) { w2.appendChild(w1SoNote(w1SoErrText(r), 'bad')); w2.appendChild(w1SoBtn(W1_SO_TEXT.retry, w1SoList, false, 'w1so-retry')); return; }
+  const list = r.carriers.filter(function (c) { return c && c.id !== undefined && c.id !== null && typeof c.name === 'string' && c.name; });
+  if (!list.length) { w2.appendChild(w1SoNote(W1_SO_TEXT.empty, '')); return; }
+  list.forEach(function (c) {
+    const card = w1SoEl('button', '', 'w1so-card'); card.type = 'button'; card.setAttribute('data-w1so-carrier', String(c.id));
+    const n = w1SoEl('div', c.name, 'name'); n.setAttribute('dir', 'auto'); card.appendChild(n);
+    if (typeof c.hint === 'string' && c.hint) { const h = w1SoEl('div', c.hint, 'hint'); h.setAttribute('dir', 'auto'); card.appendChild(h); }
+    card.addEventListener('click', function () { w1SoPick(c); }); w2.appendChild(card);
+  });
+}
+async function w1SoPick(c) {
+  const st = W1_SO.st; if (!st || W1_SO.busy) return; st.carrier = c; const seq = ++st.seq;
+  const w = w1SoWrap(); w1SoActions([]); w.appendChild(w1SoNote(W1_SO_TEXT.loading, ''));
+  let r = null; try { r = await st.opts.prepare(c.id); } catch (e) { r = null; }
+  if (W1_SO.st !== st || seq !== st.seq) return;
+  if (!r || r.ok !== true) { const w2 = w1SoWrap(); w2.appendChild(w1SoNote(w1SoErrText(r), 'bad')); w2.appendChild(w1SoBtn(W1_SO_TEXT.retry, function () { w1SoPick(c); }, false, 'w1so-retry')); return; }
+  if (r.mode === 'new') { st.questions = w1SqNorm(r.questions); st.values = {}; st.wiz = { i: 0, answers: {}, secrets: {} }; w1SoWizStep(0); }
+  else w1SoConfirmWindow(r);
+}
+function w1SoRows(box, rows) {
+  while (box.firstChild) box.removeChild(box.firstChild);
+  if (!rows.length) { box.appendChild(w1SoNote(W1_SO_TEXT.noAnswers, '')); return; }
+  rows.forEach(function (r) { const row = w1SoEl('div', '', 'w1so-row'); row.setAttribute('data-w1so-row', String(r.id)); const k = w1SoEl('div', r.label, 'k'); k.setAttribute('dir', 'auto'); const v = w1SoEl('div', r.value, 'v'); v.setAttribute('dir', 'auto'); row.appendChild(k); row.appendChild(v); box.appendChild(row); });
+}
+function w1SoCleanRows(rows) { return (Array.isArray(rows) ? rows : []).filter(function (r) { return r && r.id !== undefined && r.id !== null && typeof r.label === 'string' && r.label; }).map(function (r) { return { id: String(r.id), label: r.label, value: r.value === undefined || r.value === null ? '' : String(r.value) }; }); }
+function w1SoConfirmWindow(r) {
+  const st = W1_SO.st; st.step = 'confirm'; st.rows = w1SoCleanRows(r.rows); st.history = [];
+  const w = w1SoWrap(); const h = w1SoEl('div', W1_SO_TEXT.answersTitle, 'w1so-h'); w.appendChild(h);
+  const rowsBox = w1SoEl('div'); rowsBox.id = 'w1so-rows'; w.appendChild(rowsBox); w1SoRows(rowsBox, st.rows);
+  const secretQs = w1SqNorm(r.questions).filter(function (q) { return q.type === 'secret'; });
+  st.secrets = null;
+  if (secretQs.length) { w.appendChild(w1SoEl('div', W1_SO_TEXT.secretTitle, 'w1so-h')); const sb = w1SoEl('div'); sb.id = 'w1so-secrets'; w.appendChild(sb); st.secrets = w1SqBuild(sb, secretQs, {}); }
+  if (typeof st.opts.chat === 'function') {
+    w.appendChild(w1SoNote(W1_SO_TEXT.chatHint, '')); w.appendChild(w1SoNote(W1_SO_TEXT.secretWarn, ''));
+    const log = w1SoEl('div'); log.id = 'w1so-log'; log.setAttribute('role', 'log'); w.appendChild(log);
+    const row = w1SoEl('div'); row.id = 'w1so-chatrow';
+    const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'w1so-chat-input'; inp.placeholder = W1_SO_TEXT.chatPlaceholder; inp.setAttribute('dir', 'auto'); inp.setAttribute('autocomplete', 'off');
+    const send = w1SoBtn(W1_SO_TEXT.send, w1SoSendChat, false, 'w1so-chat-send'); row.appendChild(inp); row.appendChild(send); w.appendChild(row);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); w1SoSendChat(); } });
+  }
+  w1SoMsg(''); w1SoActions([w1SoBtn(W1_SO_TEXT.confirm, w1SoConfirm, true, 'w1so-confirm')]);
+}
+function w1SoMsg(text, kind) { let m = document.getElementById('w1so-msg'); const w = document.getElementById('w1so-wrap'); if (!m) { m = w1SoNote('', ''); m.id = 'w1so-msg'; m.setAttribute('role', 'status'); w.appendChild(m); } m.textContent = text || ''; m.className = 'w1so-note' + (kind ? ' ' + kind : ''); }
+function w1SoBubble(text, who) { const log = document.getElementById('w1so-log'); if (!log) return; const b = w1SoEl('div', text, 'w1so-msg ' + who); b.setAttribute('dir', 'auto'); log.appendChild(b); log.scrollTop = log.scrollHeight; }
+async function w1SoSendChat() {
+  const st = W1_SO.st; const inp = document.getElementById('w1so-chat-input'); if (!st || !inp || W1_SO.busy) return;
+  const text = String(inp.value || '').trim(); if (!text) return;
+  inp.value = ''; w1SoBubble(text, 'me'); st.history.push({ role: 'seller', text: text }); W1_SO.busy = true; document.getElementById('w1so-chat-send').disabled = true;
+  let r = null; try { r = await st.opts.chat(st.carrier.id, text, st.history.slice(0, -1)); } catch (e) { r = null; }
+  W1_SO.busy = false; const sb = document.getElementById('w1so-chat-send'); if (sb) sb.disabled = false; if (W1_SO.st !== st) return;
+  if (!r || r.ok !== true) { w1SoMsg(w1SoErrText(r) === W1_SO_TEXT.failed ? W1_SO_TEXT.failedSend : w1SoErrText(r), 'bad'); return; }
+  w1SoMsg('', ''); if (typeof r.reply === 'string' && r.reply) { w1SoBubble(r.reply, 'them'); st.history.push({ role: 'assistant', text: r.reply }); }
+  if (Array.isArray(r.rows)) { st.rows = w1SoCleanRows(r.rows); const box = document.getElementById('w1so-rows'); if (box) w1SoRows(box, st.rows); }
+}
+async function w1SoConfirm() {
+  const st = W1_SO.st; if (!st || W1_SO.busy) return;
+  let secrets = {}; if (st.secrets) { const c = w1SqCollect(st.secrets); if (c.errors.length) return; secrets = c.answers; }
+  const answers = {}; st.rows.forEach(function (r) { answers[r.id] = r.value; });
+  await w1SoSubmit(answers, secrets);
+}
+async function w1SoSubmit(answers, secrets) {
+  const st = W1_SO.st; W1_SO.busy = true; const btn = document.getElementById('w1so-confirm'); if (btn) btn.disabled = true; w1SoMsg(W1_SO_TEXT.saving, '');
+  let r = null; try { r = await st.opts.confirm(st.carrier.id, { answers: answers, secrets: secrets }); } catch (e) { r = null; }
+  W1_SO.busy = false; if (W1_SO.st !== st) return; if (btn) btn.disabled = false;
+  secrets = null; document.querySelectorAll('#w1so-back input[type="password"]').forEach(function (i) { i.value = ''; });
+  if (r && r.ok === true) { st.step = 'done'; const w = w1SoWrap(); w.appendChild(w1SoNote(typeof r.message === 'string' && r.message ? r.message : W1_SO_TEXT.saved, 'good')); w1SoActions([w1SoBtn(W1_SO_TEXT.done, w1SoClose, true, 'w1so-done')]); }
+  else w1SoMsg(w1SoErrText(r), 'bad');
+}
+// A brand-new company: its questions come one by one.
+function w1SoWizStep(i) {
+  const st = W1_SO.st; const qs = st.questions; st.step = 'wizard'; st.wiz.i = i; const w = w1SoWrap();
+  if (!qs.length) { w.appendChild(w1SoNote(W1_SQ_TEXT.nothing, '')); w1SoActions([]); return; }
+  const last = i === qs.length - 1; const q = qs[i];
+  w.appendChild(w1SoEl('div', (i + 1) + ' / ' + qs.length, 'w1so-progress'));
+  const box = w1SoEl('div'); box.id = 'w1so-q'; w.appendChild(box); st.wiz.ctl = w1SqBuild(box, [q], q.type === 'secret' ? {} : (st.wiz.answers[q.id] !== undefined ? st.wiz.answers : {}));
+  w1SoMsg('');
+  w1SoActions([w1SoBtn(last ? W1_SO_TEXT.confirm : W1_SO_TEXT.next, function () { w1SoWizNext(last); }, true, 'w1so-next')]);
+}
+async function w1SoWizNext(last) {
+  const st = W1_SO.st; if (!st || W1_SO.busy) return; const q = st.questions[st.wiz.i]; const c = w1SqCollect(st.wiz.ctl); if (c.errors.length) return;
+  if (q.type === 'secret') st.wiz.secrets[q.id] = c.answers[q.id]; else st.wiz.answers[q.id] = c.answers[q.id];
+  if (!last) { w1SoWizStep(st.wiz.i + 1); return; }
+  const a = st.wiz.answers; const s = st.wiz.secrets; st.wiz.secrets = {}; await w1SoSubmit(a, s);
+}
+</script>
+<!-- w1-shipping-onboard:js:end -->
 <!-- w1-ads-advisor:js:start -->
 <script>
 // The Ads advisor screen (build chat W1). Door: POST /webhook/seller-ads-advisor with { token, action, ... }; the login decides the seller. It only READS and ADVISES.
