@@ -4271,6 +4271,51 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-shipping-questions:tokens:start */
+  /* Every colour, size and spacing of the carrier questions form lives here. Ice and Dark values; the shared theme tokens win when they exist. */
+  :root {
+    --sq-space-1: 4px; --sq-space-2: 8px; --sq-space-3: 12px; --sq-space-4: 16px; --sq-space-5: 24px;
+    --sq-radius-field: 14px; --sq-radius-sheet: 24px; --sq-radius-button: 999px; --sq-border: 1px; --sq-border-strong: 2px; --sq-focus: 3px; --sq-focus-gap: 2px;
+    --sq-touch: 48px; --sq-touch-min: 44px; --sq-max-width: 560px; --sq-sheet-max: 88vh; --sq-text-glyph: 22px;
+    --sq-font: var(--font-ui, system-ui, sans-serif); --sq-text-title: 18px; --sq-text-body: 16px; --sq-text-small: 14px; --sq-weight-bold: 700; --sq-weight-semi: 600; --sq-line: 1.45;
+    --sq-card: var(--card, #FAFCFF); --sq-surface: var(--page, #EEF5FF); --sq-line-color: var(--line, #D3E3F7); --sq-text: var(--text, #12263F); --sq-text-muted: var(--quiet, #4D6180);
+    --sq-primary: var(--blue, #2563D8); --sq-on-primary: var(--on-blue, #FFFFFF); --sq-link: var(--blue-text, #1D4FB0); --sq-overlay: rgba(18, 38, 63, 0.45);
+    --sq-problem-ink: var(--problem-text, #99312B); --sq-problem-tint: var(--problem-bg, #FBE6E4); --sq-problem-edge: var(--problem-border, #C2413A);
+    --sq-done-ink: var(--done-text, #1F6045); --sq-done-tint: var(--done-bg, #E4F1EA);
+  }
+  html[data-theme="dark"] {
+    --sq-card: var(--card, #171A20); --sq-surface: var(--page, #0F1115); --sq-line-color: var(--line, #262B35); --sq-text: var(--text, #D5DAE2); --sq-text-muted: var(--quiet, #9AA3B2);
+    --sq-primary: var(--blue, #7EA9EE); --sq-on-primary: var(--on-blue, #0B0E14); --sq-link: var(--blue-text, #B4CBF0); --sq-overlay: rgba(0, 0, 0, 0.62);
+    --sq-problem-ink: var(--problem-text, #FF9B94); --sq-problem-tint: var(--problem-bg, #4A1F2A); --sq-problem-edge: var(--problem-border, #7A3441);
+    --sq-done-ink: var(--done-text, #7DDBB0); --sq-done-tint: var(--done-bg, #12392F);
+  }
+  /* w1-shipping-questions:tokens:end */
+  /* w1-shipping-questions:css:start */
+  #w1sq-back { position: fixed; inset: 0; z-index: 91; background: var(--sq-overlay); display: none; align-items: flex-end; justify-content: center; }
+  #w1sq-back.open { display: flex; }
+  #w1sq-sheet { width: 100%; max-width: var(--sq-max-width); max-height: var(--sq-sheet-max); overflow-y: auto; background: var(--sq-card); color: var(--sq-text); border-radius: var(--sq-radius-sheet) var(--sq-radius-sheet) 0 0; padding: var(--sq-space-4); font-family: var(--sq-font); }
+  #w1sq-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sq-space-3); }
+  #w1sq-title { font-size: var(--sq-text-title); font-weight: var(--sq-weight-bold); overflow-wrap: anywhere; }
+  #w1sq-x { min-width: var(--sq-touch-min); min-height: var(--sq-touch-min); border: none; background: transparent; color: var(--sq-text); font-size: var(--sq-text-glyph); cursor: pointer; }
+  .w1sq-field { margin-block-start: var(--sq-space-4); }
+  .w1sq-label { display: block; font-size: var(--sq-text-body); font-weight: var(--sq-weight-semi); line-height: var(--sq-line); overflow-wrap: anywhere; }
+  .w1sq-help { font-size: var(--sq-text-small); color: var(--sq-text-muted); line-height: var(--sq-line); margin-block-start: var(--sq-space-1); overflow-wrap: anywhere; }
+  .w1sq-input { width: 100%; box-sizing: border-box; min-height: var(--sq-touch); margin-block-start: var(--sq-space-2); padding: var(--sq-space-3); border-radius: var(--sq-radius-field); border: var(--sq-border-strong) solid var(--sq-line-color); background: var(--sq-surface); color: var(--sq-text); font: inherit; font-size: var(--sq-text-body); }
+  textarea.w1sq-input { min-height: calc(var(--sq-touch) * 2); resize: vertical; }
+  .w1sq-input[aria-invalid="true"] { border-color: var(--sq-problem-edge); }
+  .w1sq-choices { display: flex; flex-wrap: wrap; gap: var(--sq-space-2); margin-block-start: var(--sq-space-2); }
+  .w1sq-choice { min-height: var(--sq-touch-min); padding-block: var(--sq-space-2); padding-inline: var(--sq-space-4); border-radius: var(--sq-radius-button); border: var(--sq-border-strong) solid var(--sq-line-color); background: transparent; color: var(--sq-text); font: inherit; font-size: var(--sq-text-body); cursor: pointer; }
+  .w1sq-choice[aria-pressed="true"] { border-color: var(--sq-primary); color: var(--sq-link); font-weight: var(--sq-weight-bold); }
+  .w1sq-err { font-size: var(--sq-text-small); color: var(--sq-problem-ink); margin-block-start: var(--sq-space-1); }
+  .w1sq-err:empty { display: none; }
+  .w1sq-note { font-size: var(--sq-text-body); line-height: var(--sq-line); padding-block: var(--sq-space-3); color: var(--sq-text-muted); }
+  .w1sq-note.bad { color: var(--sq-problem-ink); } .w1sq-note.good { color: var(--sq-done-ink); }
+  .w1sq-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--sq-touch); margin-block-start: var(--sq-space-3); padding-inline: var(--sq-space-4); border-radius: var(--sq-radius-button); border: var(--sq-border-strong) solid var(--sq-line-color); background: transparent; color: var(--sq-text); font: inherit; font-size: var(--sq-text-body); font-weight: var(--sq-weight-bold); cursor: pointer; }
+  .w1sq-btn.main { background: var(--sq-primary); border-color: var(--sq-primary); color: var(--sq-on-primary); }
+  .w1sq-btn:disabled, .w1sq-input:disabled { opacity: 0.55; cursor: default; }
+  .w1sq-btn:focus-visible, .w1sq-input:focus-visible, .w1sq-choice:focus-visible, #w1sq-x:focus-visible { outline: var(--sq-focus) solid var(--sq-primary); outline-offset: var(--sq-focus-gap); }
+  @media (min-width: 900px) { #w1sq-back { align-items: center; } #w1sq-sheet { border-radius: var(--sq-radius-sheet); } }
+  /* w1-shipping-questions:css:end */
   /* w1-model-picker:css:start */
   #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
   #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
@@ -26036,6 +26081,127 @@ window.closeShippingWindow = function () {
 })();
 </script>
 <!-- w1-shipping-window:js:end -->
+<!-- w1-shipping-questions:js:start -->
+<script>
+// Carrier questions form (build chat W1). A generic renderer: the shipping company's question list is DATA from the backend (each question: id, text, type, default, required, and for a choice its options).
+// The screen has no question and no company or market wording of its own: every seller-facing question word comes from the list. Only generic words (Save, Done, Yes, No, error lines) are fixed here.
+// It renders the list, checks the answers, hands them to the caller's save function (the door will be wired when the backend list format is final) and can be opened again with the saved answers to edit them.
+// Switch: W1_SQ.flag, OFF. While off nothing is drawn. Types understood: text, long_text, number, yes_no, choice; an unknown type is shown as plain text, so a new type never breaks the form.
+const W1_SQ_TEXT = {
+  save: 'Save', done: 'Done', close: 'Close', saving: 'Saving...', saved: 'Saved.', yes: 'Yes', no: 'No', choose: 'Choose one',
+  needed: 'This answer is needed.', number: 'Enter a number.', tooSmall: 'The number is too small.', tooBig: 'The number is too big.', tooLong: 'This answer is too long.', pick: 'Please choose one of the options.',
+  failed: 'The answers could not be saved. Please try again.', nothing: 'There are no questions to answer.'
+};
+const W1_SQ = { flag: false, busy: false, ctx: null };
+const W1_SQ_TYPES = ['text', 'long_text', 'number', 'yes_no', 'choice'];
+function w1SqEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
+// Turns the backend list into a clean list; entries without an id or a text are dropped, repeated ids keep the first.
+function w1SqNorm(list) {
+  const seen = {}; const out = [];
+  (Array.isArray(list) ? list : []).forEach(function (q) {
+    if (!q || typeof q !== 'object') return;
+    const id = q.id === undefined || q.id === null ? '' : String(q.id);
+    const text = typeof q.text === 'string' ? q.text : (typeof q.label === 'string' ? q.label : '');
+    if (!id || !text || seen[id]) return; seen[id] = true;
+    let type = typeof q.type === 'string' ? q.type : 'text'; if (W1_SQ_TYPES.indexOf(type) < 0) type = 'text';
+    const options = (Array.isArray(q.options) ? q.options : []).map(function (o) { return o && typeof o === 'object' ? { value: String(o.value), label: String(o.label !== undefined ? o.label : o.value) } : { value: String(o), label: String(o) }; });
+    out.push({ id: id, text: text, type: type, def: q.default === undefined ? null : q.default, required: q.required === true, options: options, help: typeof q.help === 'string' ? q.help : '', min: typeof q.min === 'number' ? q.min : null, max: typeof q.max === 'number' ? q.max : null, maxLength: typeof q.maxLength === 'number' ? q.maxLength : null });
+  });
+  return out;
+}
+// Builds the fields into `mount`. `values` are the saved answers by question id; a question with no saved answer starts at its default.
+function w1SqBuild(mount, questions, values) {
+  while (mount.firstChild) mount.removeChild(mount.firstChild);
+  const qs = w1SqNorm(questions); const vals = values && typeof values === 'object' ? values : {};
+  const ctl = { questions: qs, fields: {} };
+  if (!qs.length) { mount.appendChild(w1SqEl('div', W1_SQ_TEXT.nothing, 'w1sq-note')); return ctl; }
+  qs.forEach(function (q, i) {
+    const start = vals[q.id] !== undefined && vals[q.id] !== null ? vals[q.id] : (q.def !== null ? q.def : '');
+    const wrap = w1SqEl('div', '', 'w1sq-field'); wrap.setAttribute('data-w1sq-field', q.id);
+    const inputId = 'w1sq-q-' + i;
+    const lab = w1SqEl('label', q.text, 'w1sq-label'); lab.setAttribute('dir', 'auto'); lab.setAttribute('for', inputId); wrap.appendChild(lab);
+    if (q.help) { const h = w1SqEl('div', q.help, 'w1sq-help'); h.setAttribute('dir', 'auto'); wrap.appendChild(h); }
+    const err = w1SqEl('div', '', 'w1sq-err'); err.setAttribute('role', 'status');
+    const f = { q: q, err: err, input: null, value: null };
+    if (q.type === 'yes_no' || q.type === 'choice') {
+      const opts = q.type === 'yes_no' ? [{ value: 'yes', label: W1_SQ_TEXT.yes }, { value: 'no', label: W1_SQ_TEXT.no }] : q.options;
+      const row = w1SqEl('div', '', 'w1sq-choices'); row.id = inputId; row.setAttribute('role', 'group'); row.setAttribute('aria-label', q.text);
+      let cur = q.type === 'yes_no' ? (start === true || start === 'yes' || start === 'true' ? 'yes' : (start === false || start === 'no' || start === 'false' ? 'no' : '')) : (start === '' ? '' : String(start));
+      f.value = cur; f.buttons = {};
+      opts.forEach(function (o) {
+        const b = w1SqEl('button', o.label, 'w1sq-choice'); b.type = 'button'; b.setAttribute('data-w1sq-value', o.value); b.setAttribute('aria-pressed', o.value === cur ? 'true' : 'false'); b.setAttribute('dir', 'auto');
+        b.addEventListener('click', function () { f.value = o.value; Object.keys(f.buttons).forEach(function (k) { f.buttons[k].setAttribute('aria-pressed', k === o.value ? 'true' : 'false'); }); err.textContent = ''; });
+        f.buttons[o.value] = b; row.appendChild(b);
+      });
+      wrap.appendChild(row);
+    } else {
+      const inp = document.createElement(q.type === 'long_text' ? 'textarea' : 'input'); inp.id = inputId; inp.className = 'w1sq-input'; inp.setAttribute('dir', 'auto');
+      if (q.type === 'number') { inp.type = 'number'; inp.setAttribute('inputmode', 'decimal'); if (q.min !== null) inp.min = String(q.min); if (q.max !== null) inp.max = String(q.max); }
+      else if (q.type === 'text') inp.type = 'text';
+      if (q.maxLength !== null) inp.maxLength = q.maxLength;
+      inp.value = start === null || start === undefined ? '' : String(start);
+      inp.addEventListener('input', function () { err.textContent = ''; inp.removeAttribute('aria-invalid'); });
+      f.input = inp; wrap.appendChild(inp);
+    }
+    wrap.appendChild(err); mount.appendChild(wrap); ctl.fields[q.id] = f;
+  });
+  return ctl;
+}
+// Reads the answers. Returns { answers, errors } where errors lists the question ids that need attention (their message is shown under the field).
+function w1SqCollect(ctl) {
+  const answers = {}; const errors = [];
+  ctl.questions.forEach(function (q) {
+    const f = ctl.fields[q.id]; let v = null; let msg = '';
+    if (q.type === 'yes_no') { v = f.value === 'yes' ? true : (f.value === 'no' ? false : null); if (v === null && q.required) msg = W1_SQ_TEXT.needed; }
+    else if (q.type === 'choice') { v = f.value === '' ? null : f.value; if (v === null && q.required) msg = W1_SQ_TEXT.needed; else if (v !== null && !q.options.some(function (o) { return o.value === v; })) msg = W1_SQ_TEXT.pick; }
+    else {
+      const raw = String(f.input.value || '').trim();
+      if (!raw) { v = null; if (q.required) msg = W1_SQ_TEXT.needed; }
+      else if (q.type === 'number') { const n = Number(raw); if (!isFinite(n)) msg = W1_SQ_TEXT.number; else if (q.min !== null && n < q.min) msg = W1_SQ_TEXT.tooSmall; else if (q.max !== null && n > q.max) msg = W1_SQ_TEXT.tooBig; else v = n; }
+      else { if (q.maxLength !== null && raw.length > q.maxLength) msg = W1_SQ_TEXT.tooLong; else v = raw; }
+    }
+    f.err.textContent = msg; if (f.input) { if (msg) f.input.setAttribute('aria-invalid', 'true'); else f.input.removeAttribute('aria-invalid'); }
+    if (msg) errors.push(q.id); else answers[q.id] = v;
+  });
+  return { answers: answers, errors: errors };
+}
+function w1SqSheet() {
+  let back = document.getElementById('w1sq-back'); if (back) return back;
+  back = w1SqEl('div'); back.id = 'w1sq-back';
+  const sheet = w1SqEl('div'); sheet.id = 'w1sq-sheet'; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-labelledby', 'w1sq-title');
+  const head = w1SqEl('div'); head.id = 'w1sq-head'; const title = w1SqEl('div'); title.id = 'w1sq-title'; title.setAttribute('dir', 'auto'); head.appendChild(title);
+  const x = w1SqEl('button', '\u00d7'); x.type = 'button'; x.id = 'w1sq-x'; x.setAttribute('aria-label', W1_SQ_TEXT.close); x.addEventListener('click', w1SqClose); head.appendChild(x);
+  sheet.appendChild(head);
+  const form = w1SqEl('div'); form.id = 'w1sq-form'; sheet.appendChild(form);
+  const msg = w1SqEl('div', '', 'w1sq-note'); msg.id = 'w1sq-msg'; msg.setAttribute('role', 'status'); sheet.appendChild(msg);
+  const save = w1SqEl('button', W1_SQ_TEXT.save, 'w1sq-btn main'); save.type = 'button'; save.id = 'w1sq-save'; save.addEventListener('click', w1SqSave); sheet.appendChild(save);
+  const done = w1SqEl('button', W1_SQ_TEXT.done, 'w1sq-btn'); done.type = 'button'; done.id = 'w1sq-done'; done.addEventListener('click', w1SqClose); sheet.appendChild(done);
+  back.appendChild(sheet); back.addEventListener('click', function (e) { if (e.target === back) w1SqClose(); }); document.body.appendChild(back);
+  return back;
+}
+function w1SqMsg(text, kind) { const m = document.getElementById('w1sq-msg'); if (!m) return; m.textContent = text || ''; m.className = 'w1sq-note' + (kind ? ' ' + kind : ''); }
+// Opens the form. opts: { title, questions, values, onSave(answers) -> Promise<{ok, message?}> }. Returns false (and draws nothing) while the switch is off.
+function w1SqOpen(opts) {
+  if (!W1_SQ.flag || !opts) return false;
+  const back = w1SqSheet();
+  document.getElementById('w1sq-title').textContent = typeof opts.title === 'string' ? opts.title : '';
+  const ctl = w1SqBuild(document.getElementById('w1sq-form'), opts.questions, opts.values);
+  W1_SQ.ctx = { ctl: ctl, onSave: typeof opts.onSave === 'function' ? opts.onSave : null };
+  w1SqMsg('', ''); document.getElementById('w1sq-save').style.display = ctl.questions.length && W1_SQ.ctx.onSave ? '' : 'none';
+  back.classList.add('open'); return true;
+}
+function w1SqClose() { const b = document.getElementById('w1sq-back'); if (b) b.classList.remove('open'); W1_SQ.ctx = null; }
+async function w1SqSave() {
+  const c = W1_SQ.ctx; if (!c || !c.onSave || W1_SQ.busy) return;
+  const r = w1SqCollect(c.ctl); if (r.errors.length) { w1SqMsg('', ''); const first = c.ctl.fields[r.errors[0]]; if (first && first.input) first.input.focus(); return; }
+  W1_SQ.busy = true; const btn = document.getElementById('w1sq-save'); btn.disabled = true; w1SqMsg(W1_SQ_TEXT.saving, '');
+  let res = null; try { res = await c.onSave(r.answers); } catch (e) { res = { ok: false, message: '' }; }
+  W1_SQ.busy = false; btn.disabled = false;
+  if (res && res.ok === true) w1SqMsg(typeof res.message === 'string' && res.message ? res.message : W1_SQ_TEXT.saved, 'good');
+  else w1SqMsg(res && typeof res.message === 'string' && res.message ? res.message : W1_SQ_TEXT.failed, 'bad');
+}
+</script>
+<!-- w1-shipping-questions:js:end -->
 <!-- w1-ads-advisor:js:start -->
 <script>
 // The Ads advisor screen (build chat W1). Door: POST /webhook/seller-ads-advisor with { token, action, ... }; the login decides the seller. It only READS and ADVISES.
