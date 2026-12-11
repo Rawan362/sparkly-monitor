@@ -180,7 +180,7 @@ test('the AI typing dots turn into the reply: the dots row is replaced by the re
   await page.close();
 });
 
-test('the arrival animation: style A (spring + glow) uses transform and opacity only, is removed after it played, and a reduced-motion device gets a plain fade', { skip }, async () => {
+test('the arrival animation: style A (spring + glow) uses transform and opacity only, is removed after it played, and a reduced-motion device gets no animation at all', { skip }, async () => {
   const b = new Backend(); seed(b, 12);
   const { page } = await boot(browser, b, base);
   await openChat(page);
@@ -200,7 +200,7 @@ test('the arrival animation: style A (spring + glow) uses transform and opacity 
   b.row(PHONE, 'user', 'calm message', later(b));
   await rm.page.evaluate((p) => loadThread(p, true), PHONE);
   const anims = await rm.page.evaluate(() => (() => { const all = document.querySelectorAll('#messages .msg-row'); return all[all.length - 1].getAnimations({ subtree: true }).map((a) => a.animationName).join(','); })());
-  assert.equal(anims, 'msgRm-in');
+  assert.equal(anims, '', 'the new design turns every animation off for reduced motion (the older plain fade is gone by Rawan\'s rule)');
   await rm.page.close();
 });
 
