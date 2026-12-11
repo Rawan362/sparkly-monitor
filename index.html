@@ -4271,6 +4271,69 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-shipping-flow:tokens:start */
+  /* ALL colours, sizes and spacing of the Shipping orders screen live here and nowhere else. The shared design system can replace this block in one swap. */
+  :root {
+    --sf-space-1: 4px; --sf-space-2: 8px; --sf-space-3: 12px; --sf-space-4: 16px; --sf-space-5: 24px;
+    --sf-radius-card: 20px; --sf-radius-button: 14px; --sf-radius-pill: 999px; --sf-radius-sheet: 24px;
+    --sf-border: 1px; --sf-border-strong: 2px; --sf-focus: 3px; --sf-focus-gap: 2px; --sf-text-glyph: 22px; --sf-sheet-max: 88vh; --sf-grid-min: 320px; --sf-touch: 52px; --sf-touch-min: 44px; --sf-strip: 6px; --sf-dot: 10px; --sf-max-width: 760px;
+    --sf-font: var(--font-ui, system-ui, sans-serif);
+    --sf-text-status: 18px; --sf-text-title: 17px; --sf-text-body: 15px; --sf-text-small: 13px; --sf-weight-bold: 700; --sf-weight-semi: 600; --sf-line: 1.45;
+    --sf-surface: var(--bg, #F7F4ED); --sf-card: var(--panel, #FFFFFF); --sf-card-border: var(--border, #E5E0D5); --sf-card-shadow: 0 1px 2px rgba(20, 20, 30, 0.06), 0 6px 18px rgba(20, 20, 30, 0.05);
+    --sf-text: var(--text, #1B1A17); --sf-text-muted: var(--w1-subtle, #5F5B52); --sf-overlay: rgba(10, 12, 20, 0.45);
+    --sf-primary: var(--accent, #2E4A87); --sf-on-primary: var(--on-accent, #FFFFFF);
+    --sf-waiting-ink: #8A5A00; --sf-waiting-tint: #FFF1D6;
+    --sf-sent-ink: #1F4FB4; --sf-sent-tint: #E3ECFF;
+    --sf-way-ink: #5B2FB5; --sf-way-tint: #EEE6FF;
+    --sf-delivered-ink: #17663A; --sf-delivered-tint: #DDF3E4;
+    --sf-problem-ink: #B3261E; --sf-problem-tint: #FDE4E1; --sf-problem-solid: #C62F26; --sf-on-problem: #FFFFFF;
+  }
+  html[data-theme="dark"] {
+    --sf-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 22px rgba(0, 0, 0, 0.35); --sf-overlay: rgba(0, 0, 0, 0.62);
+    --sf-waiting-ink: #FFC76B; --sf-waiting-tint: #3A2A0A;
+    --sf-sent-ink: #9DB8FF; --sf-sent-tint: #16213D;
+    --sf-way-ink: #C7ADFF; --sf-way-tint: #2A1F47;
+    --sf-delivered-ink: #7FDCA0; --sf-delivered-tint: #112A1B;
+    --sf-problem-ink: #FF9B93; --sf-problem-tint: #3D1613; --sf-problem-solid: #E5584E; --sf-on-problem: #1A0907;
+  }
+  /* w1-shipping-flow:tokens:end */
+  /* w1-shipping-flow:css:start */
+  #w1sf-root { margin-block-end: var(--sf-space-5); font-family: var(--sf-font); color: var(--sf-text); }
+  #w1sf-root[hidden] { display: none; }
+  .w1sf-h { font-size: var(--sf-text-title); font-weight: var(--sf-weight-bold); margin: var(--sf-space-4) 0 var(--sf-space-2); text-align: start; }
+  .w1sf-h.problem { color: var(--sf-problem-ink); }
+  .w1sf-chips { display: flex; flex-wrap: wrap; gap: var(--sf-space-2); }
+  .w1sf-chip { width: auto; flex: 1 1 auto; justify-content: center; display: inline-flex; align-items: center; gap: var(--sf-space-2); min-height: var(--sf-touch-min); padding-block: var(--sf-space-2); padding-inline: var(--sf-space-3); border-radius: var(--sf-radius-pill); border: var(--sf-border-strong) solid transparent; font: inherit; font-size: var(--sf-text-body); font-weight: var(--sf-weight-semi); cursor: pointer; }
+  #w1sh-wrap .w1sf-chip { width: auto; margin-inline-end: 0 !important; }
+  #w1sh-wrap .w1sf-btn { width: 100%; margin-inline-end: 0 !important; }
+  .w1sf-chip[aria-pressed="true"] { border-color: currentColor; }
+  .w1sf-chip .n { font-weight: var(--sf-weight-bold); }
+  .w1sf-card { position: relative; background: var(--sf-card); border: var(--sf-border) solid var(--sf-card-border); border-radius: var(--sf-radius-card); box-shadow: var(--sf-card-shadow); padding: var(--sf-space-4); padding-inline-start: calc(var(--sf-space-4) + var(--sf-strip)); margin-block-end: var(--sf-space-3); overflow: hidden; }
+  .w1sf-card::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--sf-strip); background: currentColor; }
+  .w1sf-pill { display: inline-flex; align-items: center; gap: var(--sf-space-2); padding-block: var(--sf-space-1); padding-inline: var(--sf-space-3); border-radius: var(--sf-radius-pill); font-size: var(--sf-text-status); font-weight: var(--sf-weight-bold); }
+  .w1sf-pill::before { content: ""; width: var(--sf-dot); height: var(--sf-dot); border-radius: 50%; background: currentColor; }
+  .w1sf-s-waiting { color: var(--sf-waiting-ink); } .w1sf-s-sent { color: var(--sf-sent-ink); } .w1sf-s-on_the_way { color: var(--sf-way-ink); } .w1sf-s-delivered { color: var(--sf-delivered-ink); } .w1sf-s-problem { color: var(--sf-problem-ink); }
+  .w1sf-s-waiting .w1sf-pill, .w1sf-chip.w1sf-s-waiting { background: var(--sf-waiting-tint); } .w1sf-s-sent .w1sf-pill, .w1sf-chip.w1sf-s-sent { background: var(--sf-sent-tint); }
+  .w1sf-s-on_the_way .w1sf-pill, .w1sf-chip.w1sf-s-on_the_way { background: var(--sf-way-tint); } .w1sf-s-delivered .w1sf-pill, .w1sf-chip.w1sf-s-delivered { background: var(--sf-delivered-tint); }
+  .w1sf-s-problem .w1sf-pill, .w1sf-chip.w1sf-s-problem { background: var(--sf-problem-tint); }
+  .w1sf-title { font-size: var(--sf-text-title); font-weight: var(--sf-weight-semi); color: var(--sf-text); margin-block-start: var(--sf-space-3); overflow-wrap: anywhere; }
+  .w1sf-line { font-size: var(--sf-text-body); line-height: var(--sf-line); color: var(--sf-text-muted); margin-block-start: var(--sf-space-1); overflow-wrap: anywhere; }
+  .w1sf-why { font-size: var(--sf-text-body); line-height: var(--sf-line); color: var(--sf-text); margin-block-start: var(--sf-space-3); padding: var(--sf-space-3); border-radius: var(--sf-radius-button); background: var(--sf-problem-tint); }
+  .w1sf-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--sf-touch); margin-block-start: var(--sf-space-3); padding-inline: var(--sf-space-4); border-radius: var(--sf-radius-button); border: var(--sf-border-strong) solid transparent; font: inherit; font-size: var(--sf-text-body); font-weight: var(--sf-weight-bold); cursor: pointer; background: var(--sf-primary); color: var(--sf-on-primary); }
+  .w1sf-btn.fix { background: var(--sf-problem-solid); color: var(--sf-on-problem); }
+  .w1sf-btn.quiet { background: transparent; color: var(--sf-text); border-color: var(--sf-card-border); }
+  .w1sf-btn:disabled { opacity: 0.55; cursor: default; }
+  .w1sf-btn:focus-visible, .w1sf-chip:focus-visible { outline: var(--sf-focus) solid var(--sf-primary); outline-offset: var(--sf-focus-gap); }
+  .w1sf-note { font-size: var(--sf-text-body); line-height: var(--sf-line); color: var(--sf-text-muted); padding-block: var(--sf-space-3); }
+  .w1sf-note.bad { color: var(--sf-problem-ink); }
+  #w1sf-sheet-back { position: fixed; inset: 0; z-index: 90; background: var(--sf-overlay); display: none; align-items: flex-end; justify-content: center; }
+  #w1sf-sheet-back.open { display: flex; }
+  #w1sf-sheet { width: 100%; max-width: var(--sf-max-width); max-height: var(--sf-sheet-max); overflow-y: auto; background: var(--sf-card); color: var(--sf-text); border-radius: var(--sf-radius-sheet) var(--sf-radius-sheet) 0 0; padding: var(--sf-space-4); font-family: var(--sf-font); }
+  #w1sf-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sf-space-3); }
+  #w1sf-sheet-title { font-size: var(--sf-text-title); font-weight: var(--sf-weight-bold); }
+  #w1sf-sheet-x { min-width: var(--sf-touch-min); min-height: var(--sf-touch-min); border: none; background: transparent; color: var(--sf-text); font-size: var(--sf-text-glyph); cursor: pointer; }
+  @media (min-width: 900px) { #w1sf-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--sf-grid-min), 1fr)); column-gap: var(--sf-space-3); } #w1sf-list .w1sf-h { grid-column: 1 / -1; } #w1sf-sheet-back { align-items: center; } #w1sf-sheet { border-radius: var(--sf-radius-sheet); } }
+  /* w1-shipping-flow:css:end */
   /* w1-model-picker:css:start */
   #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
   #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
@@ -26036,6 +26099,204 @@ window.closeShippingWindow = function () {
 })();
 </script>
 <!-- w1-shipping-window:js:end -->
+<!-- w1-shipping-flow:js:start -->
+<script>
+// Shipping orders screen (build chat W1, design pilot for the whole app). It is drawn at the top of the Shipping window and only while its switch is on (OFF now: nothing is drawn, nothing is asked).
+// Doors (shapes from F3a, proposed): Door A POST /webhook/shipping-order-flow {token, action:'list'}; Door B POST /webhook/shipping-labels {token, action:'draft', orderId}.
+// The Fix steps use the existing actions door and the send-order door (two steps, the seller's Confirm in between). No seller id is ever sent. No customer name or phone is shown.
+// Every colour, size and spacing is a CSS variable in the w1-shipping-flow:tokens block. Text is plain English; the layout uses logical CSS properties so right-to-left languages work.
+const W1_SF_URL = 'https://sparklly.site/webhook/shipping-order-flow';
+const W1_SF_LABEL_URL = 'https://sparklly.site/webhook/shipping-labels';
+const W1_SF_ACTIONS_URL = 'https://sparklly.site/webhook/shipping-actions';   // to confirm with F3a before the switch is turned on
+const W1_SF_SEND_URL = 'https://sparklly.site/webhook/shipping-send-order';   // to confirm with F3a before the switch is turned on
+const W1_SF_STATUSES = ['problem', 'waiting', 'sent', 'on_the_way', 'delivered'];
+const W1_SF_TEXT = {
+  status: { waiting: 'Waiting', sent: 'Sent', on_the_way: 'On the way', delivered: 'Delivered', problem: 'Problem' },
+  loading: 'Loading your shipments...', empty: 'No shipments here yet.', relogin: 'Please sign out and sign in again, then try once more.',
+  notYet: 'This list is not available yet. Please try again later.', failed: 'The list could not be loaded. Please try again.', refresh: 'Refresh', all: 'All',
+  attention: 'Needs your attention', others: 'All shipments', order: 'Order ', tracking: 'Tracking number: ', updated: 'Updated: ', cod: 'Cash on delivery: ',
+  fix: 'Fix', print: 'Print label', printing: 'Preparing the label...', printFailed: 'The label could not be made. Please try again.', more: 'Only the newest shipments are shown.',
+  sheetTitle: 'Fix this order', done: 'Done', close: 'Close', confirm: 'Confirm', back: 'Back', working: 'Please wait...', noFix: 'There is nothing you can fix from here for now.', soon: ' (coming soon)',
+  sure: 'Please check, then confirm. Nothing happens until you tap Confirm.', finished: 'Done.', openMessage: 'Open the message',
+  fixText: { message_carrier: 'Message the shipping company', resend: 'Send it again', change_address: 'Change the address', change_phone: 'Change the phone number', cancel: 'Cancel this shipment', mark_returned: 'Mark as returned' },
+  why: {
+    refused: 'The customer refused the parcel.', not_reachable: 'The delivery person could not reach the customer.', wrong_address: 'The address looks wrong or incomplete.',
+    returned: 'The parcel is coming back to you.', failed_attempt: 'A delivery try did not work.', on_hold: 'The shipping company put this parcel on hold.',
+    stuck: 'The parcel has not moved for a while.', delayed: 'The parcel is late.', unknown: 'Something went wrong with this shipment.'
+  }
+};
+const W1_SF = { flag: false, filter: 'all', data: null, seq: 0, busy: false, sheet: null };
+function w1SfEl(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null && text !== '') e.textContent = String(text); if (cls) e.className = cls; return e; }
+async function w1SfCall(url, body) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) return { ok: false, error: 'relogin' };
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) });
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, error: 'not_available' };
+    const j = await r.json();
+    return j && typeof j === 'object' ? j : { ok: false, error: 'failed' };
+  } catch (e) { return { ok: false, error: 'network' }; }
+}
+function w1SfErr(r) {
+  if (!r) return W1_SF_TEXT.failed;
+  if (r.error === 'relogin' || r.error === 'not_logged_in') return W1_SF_TEXT.relogin;
+  if (r.error === 'not_available') return W1_SF_TEXT.notYet;
+  return (typeof r.message === 'string' && r.message) ? r.message : W1_SF_TEXT.failed;
+}
+function w1SfRoot() {
+  let root = document.getElementById('w1sf-root'); if (root) return root;
+  const wrap = document.getElementById('w1sh-wrap'); if (!wrap) return null;
+  root = w1SfEl('div'); root.id = 'w1sf-root'; wrap.insertBefore(root, wrap.firstChild); return root;
+}
+function w1SfRemove() { const r = document.getElementById('w1sf-root'); if (r) r.remove(); const s = document.getElementById('w1sf-sheet-back'); if (s) s.remove(); }
+function w1SfCount(s) { const c = W1_SF.data && W1_SF.data.counts; const n = c && Number(c[s]); return isFinite(n) ? n : (W1_SF.data ? W1_SF.data.orders.filter(function (o) { return o.status === s; }).length : 0); }
+function w1SfCard(o) {
+  const st = W1_SF_STATUSES.indexOf(o.status) >= 0 ? o.status : 'waiting';
+  const card = w1SfEl('div', '', 'w1sf-card w1sf-s-' + st); card.setAttribute('data-w1sf-order', String(o.orderId));
+  card.appendChild(w1SfEl('span', W1_SF_TEXT.status[st], 'w1sf-pill'));
+  const t = w1SfEl('div', W1_SF_TEXT.order + String(o.orderId).slice(0, 14), 'w1sf-title'); t.setAttribute('dir', 'auto'); card.appendChild(t);
+  if (o.trackingNumber) { const d = w1SfEl('div', W1_SF_TEXT.tracking + o.trackingNumber, 'w1sf-line'); d.setAttribute('dir', 'auto'); card.appendChild(d); }
+  if (o.cod && o.cod.amount !== undefined) { const d = w1SfEl('div', W1_SF_TEXT.cod + o.cod.amount + (o.cod.currency ? ' ' + o.cod.currency : ''), 'w1sf-line'); d.setAttribute('dir', 'auto'); card.appendChild(d); }
+  if (o.updatedAt) { let when = ''; try { when = new Date(o.updatedAt).toLocaleString(); } catch (e) { when = ''; } if (when && when !== 'Invalid Date') card.appendChild(w1SfEl('div', W1_SF_TEXT.updated + when, 'w1sf-line')); }
+  if (st === 'problem') {
+    const code = o.problem && o.problem.code && W1_SF_TEXT.why[o.problem.code] ? o.problem.code : 'unknown';
+    const why = w1SfEl('div', W1_SF_TEXT.why[code], 'w1sf-why');
+    if (o.problem && o.problem.reason) { const r = w1SfEl('div', o.problem.reason, 'w1sf-line'); r.setAttribute('dir', 'auto'); why.appendChild(r); }
+    card.appendChild(why);
+    const fix = w1SfEl('button', W1_SF_TEXT.fix, 'w1sf-btn fix'); fix.type = 'button'; fix.setAttribute('data-w1sf-fix', String(o.orderId));
+    fix.addEventListener('click', function () { w1SfOpenSheet(o); }); card.appendChild(fix);
+  }
+  if (o.label && (o.label.state === 'draft' || o.label.state === 'ready')) {
+    const p = w1SfEl('button', W1_SF_TEXT.print, 'w1sf-btn'); p.type = 'button'; p.setAttribute('data-w1sf-print', String(o.orderId));
+    p.addEventListener('click', function () { w1SfPrint(o, p); }); card.appendChild(p);
+  }
+  return card;
+}
+function w1SfDraw(note, bad) {
+  const root = w1SfRoot(); if (!root) return;
+  while (root.firstChild) root.removeChild(root.firstChild);
+  if (note) { const n = w1SfEl('div', note, 'w1sf-note' + (bad ? ' bad' : '')); n.setAttribute('role', 'status'); root.appendChild(n); }
+  if (!W1_SF.data) { if (bad) { const b = w1SfEl('button', W1_SF_TEXT.refresh, 'w1sf-btn quiet'); b.type = 'button'; b.id = 'w1sf-refresh'; b.addEventListener('click', function () { w1SfLoad(); }); root.appendChild(b); } return; }
+  const chips = w1SfEl('div', '', 'w1sf-chips'); chips.id = 'w1sf-chips';
+  W1_SF_STATUSES.forEach(function (s) {
+    const c = w1SfEl('button', '', 'w1sf-chip w1sf-s-' + s); c.type = 'button'; c.setAttribute('data-w1sf-chip', s); c.setAttribute('aria-pressed', W1_SF.filter === s ? 'true' : 'false');
+    c.appendChild(w1SfEl('span', W1_SF_TEXT.status[s])); c.appendChild(w1SfEl('span', w1SfCount(s), 'n'));
+    c.addEventListener('click', function () { W1_SF.filter = W1_SF.filter === s ? 'all' : s; w1SfDraw('', false); });
+    chips.appendChild(c);
+  });
+  root.appendChild(chips);
+  const list = w1SfEl('div'); list.id = 'w1sf-list'; root.appendChild(list);
+  const all = W1_SF.data.orders; const f = W1_SF.filter;
+  const show = all.filter(function (o) { return f === 'all' || o.status === f; });
+  if (!show.length) list.appendChild(w1SfEl('div', W1_SF_TEXT.empty, 'w1sf-note'));
+  const probs = show.filter(function (o) { return o.status === 'problem'; });
+  const rest = show.filter(function (o) { return o.status !== 'problem'; });
+  if (probs.length) { list.appendChild(w1SfEl('div', W1_SF_TEXT.attention, 'w1sf-h problem')); probs.forEach(function (o) { list.appendChild(w1SfCard(o)); }); }
+  if (rest.length) {
+    if (probs.length) list.appendChild(w1SfEl('div', W1_SF_TEXT.others, 'w1sf-h'));
+    W1_SF_STATUSES.slice(1).forEach(function (s) { rest.filter(function (o) { return o.status === s; }).forEach(function (o) { list.appendChild(w1SfCard(o)); }); });
+  }
+  if (W1_SF.data.truncated) root.appendChild(w1SfEl('div', W1_SF_TEXT.more, 'w1sf-note'));
+}
+async function w1SfLoad() {
+  if (!W1_SF.flag) { w1SfRemove(); return; }
+  const seq = ++W1_SF.seq; W1_SF.data = null; w1SfDraw(W1_SF_TEXT.loading, false);
+  const r = await w1SfCall(W1_SF_URL, { action: 'list', filter: 'all', limit: 50 });
+  if (seq !== W1_SF.seq) return;
+  if (!r || r.ok !== true || !Array.isArray(r.orders)) { w1SfDraw(w1SfErr(r), r && r.error !== 'not_available'); return; }
+  W1_SF.data = { counts: r.counts || null, truncated: r.truncated === true, orders: r.orders.filter(function (o) { return o && o.orderId !== undefined && o.orderId !== null; }) };
+  w1SfDraw('', false);
+}
+async function w1SfPrint(o, btn) {
+  if (btn.disabled) return; btn.disabled = true; const was = btn.textContent; btn.textContent = W1_SF_TEXT.printing;
+  const r = await w1SfCall(W1_SF_LABEL_URL, { action: 'draft', orderId: o.orderId });
+  btn.disabled = false; btn.textContent = was;
+  if (!r || r.ok !== true || !r.label || typeof r.label.pdfBase64 !== 'string') { w1SfNoteOn(btn, r && r.ok === false ? w1SfErr(r) : W1_SF_TEXT.printFailed); return; }
+  try {
+    const bin = atob(r.label.pdfBase64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: r.label.contentType || 'application/pdf' }));
+    const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  } catch (e) { w1SfNoteOn(btn, W1_SF_TEXT.printFailed); }
+}
+function w1SfNoteOn(btn, text) { const card = btn.closest('.w1sf-card'); if (!card) return; let n = card.querySelector('.w1sf-note'); if (!n) { n = w1SfEl('div', '', 'w1sf-note bad'); n.setAttribute('role', 'status'); card.appendChild(n); } n.textContent = text; }
+// ---- Fix sheet: lists the actions the door says are available; every action is two steps (prepare, then the seller's Confirm).
+function w1SfSheetEls() {
+  let back = document.getElementById('w1sf-sheet-back');
+  if (!back) {
+    back = w1SfEl('div'); back.id = 'w1sf-sheet-back';
+    const sheet = w1SfEl('div'); sheet.id = 'w1sf-sheet'; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-labelledby', 'w1sf-sheet-title');
+    const head = w1SfEl('div'); head.id = 'w1sf-sheet-head';
+    head.appendChild(w1SfEl('div', W1_SF_TEXT.sheetTitle)); head.firstChild.id = 'w1sf-sheet-title';
+    const x = w1SfEl('button', '\u00d7'); x.type = 'button'; x.id = 'w1sf-sheet-x'; x.setAttribute('aria-label', W1_SF_TEXT.close); x.addEventListener('click', w1SfCloseSheet); head.appendChild(x);
+    sheet.appendChild(head); const body = w1SfEl('div'); body.id = 'w1sf-sheet-body'; sheet.appendChild(body);
+    const done = w1SfEl('button', W1_SF_TEXT.done, 'w1sf-btn quiet'); done.type = 'button'; done.id = 'w1sf-sheet-done'; done.addEventListener('click', w1SfCloseSheet); sheet.appendChild(done);
+    back.appendChild(sheet); back.addEventListener('click', function (e) { if (e.target === back) w1SfCloseSheet(); }); document.body.appendChild(back);
+  }
+  return { back: back, body: document.getElementById('w1sf-sheet-body') };
+}
+function w1SfCloseSheet() { const b = document.getElementById('w1sf-sheet-back'); if (b) b.classList.remove('open'); W1_SF.sheet = null; }
+function w1SfSheetNote(text, bad) { const e = w1SfSheetEls(); const n = w1SfEl('div', text, 'w1sf-note' + (bad ? ' bad' : '')); n.setAttribute('role', 'status'); e.body.appendChild(n); }
+function w1SfOpenSheet(o) {
+  const e = w1SfSheetEls(); while (e.body.firstChild) e.body.removeChild(e.body.firstChild);
+  W1_SF.sheet = { order: o };
+  const code = o.problem && W1_SF_TEXT.why[o.problem.code] ? o.problem.code : 'unknown';
+  e.body.appendChild(w1SfEl('div', W1_SF_TEXT.why[code], 'w1sf-why'));
+  const acts = (o.problem && Array.isArray(o.problem.actions) ? o.problem.actions : []).filter(function (a) { return a && a.action && W1_SF_TEXT.fixText[a.action]; });
+  const usable = acts.filter(function (a) { return a.available === true; });
+  if (!usable.length) e.body.appendChild(w1SfEl('div', W1_SF_TEXT.noFix, 'w1sf-note'));
+  usable.forEach(function (a) {
+    const needsInput = a.action === 'change_address' || a.action === 'change_phone';
+    const b = w1SfEl('button', W1_SF_TEXT.fixText[a.action] + (needsInput ? W1_SF_TEXT.soon : ''), 'w1sf-btn quiet'); b.type = 'button'; b.setAttribute('data-w1sf-action', a.action);
+    if (needsInput) b.disabled = true; else b.addEventListener('click', function () { w1SfPrepare(o, a, b); });
+    e.body.appendChild(b);
+  });
+  e.back.classList.add('open');
+}
+function w1SfPrepareCall(o, a) {
+  if (a.action === 'cancel') return w1SfCall(W1_SF_ACTIONS_URL, { op: 'prepare', action: 'cancel', connectionId: o.connectionId, trackingNumber: o.trackingNumber });
+  if (a.action === 'resend') return w1SfCall(W1_SF_SEND_URL, { action: 'prepare', connectionId: o.connectionId, orderId: o.orderId });
+  return w1SfCall(W1_SF_URL, { action: 'prepare', fix: a.action, orderId: o.orderId });
+}
+function w1SfConfirmCall(o, a, confirmToken) {
+  if (a.action === 'cancel') return w1SfCall(W1_SF_ACTIONS_URL, { op: 'confirm', confirmToken: confirmToken });
+  if (a.action === 'resend') return w1SfCall(W1_SF_SEND_URL, { action: 'confirm', confirmToken: confirmToken });
+  return w1SfCall(W1_SF_URL, { action: 'confirm', fix: a.action, orderId: o.orderId, confirmToken: confirmToken });
+}
+async function w1SfPrepare(o, a, btn) {
+  if (W1_SF.busy) return; W1_SF.busy = true; btn.disabled = true;
+  const r = await w1SfPrepareCall(o, a);
+  W1_SF.busy = false;
+  const e = w1SfSheetEls(); while (e.body.firstChild) e.body.removeChild(e.body.firstChild);
+  if (!r || r.ok !== true) { w1SfSheetNote(w1SfErr(r), true); const back = w1SfEl('button', W1_SF_TEXT.back, 'w1sf-btn quiet'); back.type = 'button'; back.addEventListener('click', function () { w1SfOpenSheet(o); }); e.body.appendChild(back); return; }
+  if (typeof r.openUrl === 'string' && /^https:\/\//.test(r.openUrl)) {
+    if (typeof r.text === 'string') { const t = w1SfEl('div', r.text, 'w1sf-why'); t.setAttribute('dir', 'auto'); e.body.appendChild(t); }
+    const open = w1SfEl('a', W1_SF_TEXT.openMessage, 'w1sf-btn'); open.href = r.openUrl; open.target = '_blank'; open.rel = 'noopener'; e.body.appendChild(open); return;
+  }
+  w1SfSheetNote(W1_SF_TEXT.fixText[a.action] + '. ' + W1_SF_TEXT.sure, false);
+  if (typeof r.message === 'string' && r.message) { const m = w1SfEl('div', r.message, 'w1sf-why'); m.setAttribute('dir', 'auto'); e.body.appendChild(m); }
+  const ok = w1SfEl('button', W1_SF_TEXT.confirm, 'w1sf-btn fix'); ok.type = 'button'; ok.setAttribute('data-w1sf-confirm', a.action);
+  ok.addEventListener('click', async function () {
+    if (W1_SF.busy) return; W1_SF.busy = true; ok.disabled = true; ok.textContent = W1_SF_TEXT.working;
+    const c = await w1SfConfirmCall(o, a, r.confirmToken); W1_SF.busy = false;
+    while (e.body.firstChild) e.body.removeChild(e.body.firstChild);
+    if (c && c.ok === true) { w1SfSheetNote(W1_SF_TEXT.finished, false); w1SfLoad(); } else w1SfSheetNote(w1SfErr(c), true);
+  });
+  e.body.appendChild(ok);
+  const no = w1SfEl('button', W1_SF_TEXT.back, 'w1sf-btn quiet'); no.type = 'button'; no.addEventListener('click', function () { w1SfOpenSheet(o); }); e.body.appendChild(no);
+}
+(function () {
+  const prev = window.openShippingWindow;
+  if (typeof prev === 'function') window.openShippingWindow = async function () {
+    const out = await prev.apply(this, arguments);
+    try { await w1SfLoad(); } catch (e) { /* the window stays as it was */ }
+    return out;
+  };
+  const prevClose = window.closeShippingWindow;
+  if (typeof prevClose === 'function') window.closeShippingWindow = function () { w1SfCloseSheet(); return prevClose.apply(this, arguments); };
+})();
+</script>
+<!-- w1-shipping-flow:js:end -->
 <!-- w1-ads-advisor:js:start -->
 <script>
 // The Ads advisor screen (build chat W1). Door: POST /webhook/seller-ads-advisor with { token, action, ... }; the login decides the seller. It only READS and ADVISES.
