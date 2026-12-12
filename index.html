@@ -4458,6 +4458,9 @@
   /* w1-secret-trim:css:start */
   .w1trim-warn { display: block; margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--w1-danger-text); }
   /* w1-secret-trim:css:end */
+  /* w1-invoice-switch:css:start */
+  .w1-is-note { margin: -4px 0 10px; padding-inline: 4px; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+  /* w1-invoice-switch:css:end */
 </style>
 </head>
 <body>
@@ -5638,6 +5641,20 @@
         <div class="biz-row-label"><span class="biz-title">Auto invoices</span></div>
         <button class="biz-toggle" id="biz-toggle-pos_auto_invoice" data-key="auto_invoice_active" data-table="pos_settings" onclick="toggleBizSetting(this)"></button>
       </div>
+      <!-- w1-invoice-switch:js:start - with the switch ON the row reads "Send invoices to customers" and says in plain words what ON and OFF do; the toggle, its key and its save are the existing ones -->
+      <script>
+      const W1_IS = { flag: false };
+      (function () {
+        if (!W1_IS.flag) return;
+        const btn = document.getElementById('biz-toggle-pos_auto_invoice'); if (!btn) return;
+        const row = btn.closest('.biz-row'); if (!row) return;
+        const title = row.querySelector('.biz-title'); if (title) title.textContent = 'Send invoices to customers';
+        const note = document.createElement('div'); note.id = 'w1-is-note'; note.className = 'w1-is-note';
+        note.textContent = 'On: after a sale the invoice is sent to the customer. Off: the invoice is saved and you are told, and nothing is sent to the customer.';
+        row.parentNode.insertBefore(note, row.nextSibling);
+      })();
+      </script>
+      <!-- w1-invoice-switch:js:end -->
       <div class="biz-fields">
         <div class="biz-field"><label>Invoice number prefix</label><input type="text" id="biz-pos-invoice-prefix" data-key="invoice_prefix" data-table="pos_settings" placeholder="INV" onchange="saveBizField(this)"></div>
       </div>
