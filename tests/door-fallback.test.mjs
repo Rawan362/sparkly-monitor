@@ -64,3 +64,25 @@ for (const [name, call] of Object.entries(CALLS)) {
     });
   }
 }
+
+test('a real refusal from a live door is never hidden, even with the switch ON', { skip }, async () => {
+  for (const flag of [true, false]) {
+    const page = await browser.newPage();
+    await page.route('**/*', (route) => {
+      const u = route.request().url(); if (u.startsWith(base)) return route.continue();
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (u.includes('/webhook/')) return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ ok: false, error: 'bad_input', message: 'Refused by the door.' }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: '[]' });
+    });
+    await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(600);
+    const out = await page.evaluate(async (flag) => {
+      W1_DF.flag = flag; getValidAuthToken = async function() { return 'test-token'; };
+      let direct = 0; let msg = null;
+      try { await w1OrDelete('00000000-0000-0000-0000-000000000001', function() { direct++; return { ok: true, status: 204 }; }); } catch (e) { msg = String(e && e.message); }
+      return { direct, msg };
+    }, flag);
+    assert.equal(out.direct, 0, 'the older path must not run after a real refusal'); assert.equal(out.msg, 'Refused by the door.');
+    await page.close();
+  }
+});
