@@ -18793,6 +18793,9 @@ const W1_BOT_TEXT = {
 };
 const W1_BOT_UNDO_SHOW_MS = 10000;
 const W1_BOT = { loaded: null, value: {}, effective: {}, limits: {}, undo: null, timer: null, fallback: false };
+// w1-door-fallback:js:start - when a door cannot be reached at all (the browser blocks the answer, a wrong page comes back, or the answer is not JSON) the older direct path runs, as it already does for 404, 502 and 503. Switch OFF = the screens behave exactly as before.
+const W1_DF = { flag: false };
+// w1-door-fallback:js:end
 function w1BotNotAvailable() { const e = new Error(W1_BOT_TEXT.notAvailable); e.w1NotAvailable = true; return e; }
 
 function w1BotHandles(key) { return W1_BOT_KEYS.indexOf(key) >= 0; }
@@ -18804,10 +18807,10 @@ async function w1BotCall(action, extra) {
   let r;
   try {
     r = await fetch(SELLER_BOT_SETTINGS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
-  } catch (e) { throw new Error(W1_BOT_TEXT.noConnection); }
+  } catch (e) { if (W1_DF.flag) throw w1BotNotAvailable(); throw new Error(W1_BOT_TEXT.noConnection); }
   if (r.status === 503 || r.status === 404 || r.status === 502) throw w1BotNotAvailable();
   let j;
-  try { j = await r.json(); } catch (e) { throw new Error(W1_BOT_TEXT.failed); }
+  try { j = await r.json(); } catch (e) { if (W1_DF.flag) throw w1BotNotAvailable(); throw new Error(W1_BOT_TEXT.failed); }
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1BotNotAvailable();
@@ -22326,10 +22329,10 @@ async function w1CuCall(action, extra) {
   let r;
   try {
     r = await fetch(SELLER_CUSTOMERS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
-  } catch (e) { throw new Error(W1_CU_TEXT.noConnection); }
+  } catch (e) { if (W1_DF.flag) throw w1CuNotAvailable(); throw new Error(W1_CU_TEXT.noConnection); }
   if (r.status === 503 || r.status === 404 || r.status === 502) throw w1CuNotAvailable();
   let j;
-  try { j = await r.json(); } catch (e) { throw new Error(W1_CU_TEXT.failed); }
+  try { j = await r.json(); } catch (e) { if (W1_DF.flag) throw w1CuNotAvailable(); throw new Error(W1_CU_TEXT.failed); }
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1CuNotAvailable();
@@ -22419,10 +22422,10 @@ async function w1BsCall(action, extra) {
   let r;
   try {
     r = await fetch(SELLER_BOT_SETTINGS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
-  } catch (e) { throw new Error(W1_BS_TEXT.noConnection); }
+  } catch (e) { if (W1_DF.flag) throw w1BsNotAvailable(); throw new Error(W1_BS_TEXT.noConnection); }
   if (r.status === 503 || r.status === 404 || r.status === 502) throw w1BsNotAvailable();
   let j;
-  try { j = await r.json(); } catch (e) { throw new Error(W1_BS_TEXT.failed); }
+  try { j = await r.json(); } catch (e) { if (W1_DF.flag) throw w1BsNotAvailable(); throw new Error(W1_BS_TEXT.failed); }
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1BsNotAvailable();
@@ -22504,10 +22507,10 @@ async function w1OrCall(action, extra) {
   let r;
   try {
     r = await fetch(SELLER_ORDERS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
-  } catch (e) { throw new Error(W1_OR_TEXT.noConnection); }
+  } catch (e) { if (W1_DF.flag) throw w1OrNotAvailable(); throw new Error(W1_OR_TEXT.noConnection); }
   if (r.status === 503 || r.status === 404 || r.status === 502) throw w1OrNotAvailable();
   let j;
-  try { j = await r.json(); } catch (e) { throw new Error(W1_OR_TEXT.failed); }
+  try { j = await r.json(); } catch (e) { if (W1_DF.flag) throw w1OrNotAvailable(); throw new Error(W1_OR_TEXT.failed); }
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1OrNotAvailable();
@@ -23723,10 +23726,10 @@ async function w1ChCall(action, extra) {
   let r;
   try {
     r = await fetch(SELLER_CHATS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
-  } catch (e) { throw new Error(W1_CH_TEXT.noConnection); }
+  } catch (e) { if (W1_DF.flag) throw w1ChNotAvailable(); throw new Error(W1_CH_TEXT.noConnection); }
   if (r.status === 503 || r.status === 404 || r.status === 502) throw w1ChNotAvailable();
   let j;
-  try { j = await r.json(); } catch (e) { throw new Error(W1_CH_TEXT.failed); }
+  try { j = await r.json(); } catch (e) { if (W1_DF.flag) throw w1ChNotAvailable(); throw new Error(W1_CH_TEXT.failed); }
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1ChNotAvailable();
