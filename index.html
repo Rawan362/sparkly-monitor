@@ -7684,13 +7684,23 @@ window.clearChatConfirm = function(phone, event) {
   clearChatNow(phone);
 };
 
+// w1-delete-errors:js:start - a delete or cancel that did not happen says so on the screen (no silent failure); nothing is sent that was not sent before
+function w1DelCheck(res) {
+  if (res && res.ok === false) { const e = new Error('HTTP ' + (res.status || '')); e.w1Direct = true; throw e; }
+  return res;
+}
+function w1DelSay(e) {
+  const detail = e && e.message ? e.message : 'unknown error';
+  alert((typeof currentLang !== 'undefined' && currentLang === 'ar' ? '\u062a\u0639\u0630\u0631 \u0627\u0644\u062d\u0630\u0641: ' : 'Could not delete: ') + detail + (typeof currentLang !== 'undefined' && currentLang === 'ar' ? '' : '. Nothing was deleted.'));
+}
+// w1-delete-errors:js:end
 async function clearChatNow(phone) {
   try {
-    await fetch(SUPABASE_URL + '/rest/v1/conversations?phone_number=eq.' + encodeURIComponent(phone) + '&seller_id=eq.' + SELLER_CHAT_ID, {
+    w1DelCheck(await fetch(SUPABASE_URL + '/rest/v1/conversations?phone_number=eq.' + encodeURIComponent(phone) + '&seller_id=eq.' + SELLER_CHAT_ID, {
       method: 'DELETE',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
-    });
-  } catch (e) {}
+    }));
+  } catch (e) { w1DelSay(e); return; }
   if (activePhone === phone) { activePhone = null; goToChats(); }
   await loadConversations();
 }
@@ -8415,11 +8425,11 @@ window.deleteMessage = function(id, table) {
       danger: true,
       action: async () => {
         try {
-          await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
+          w1DelCheck(await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
             method: 'DELETE',
             headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
-          });
-        } catch (e) {}
+          }));
+        } catch (e) { w1DelSay(e); return; }
         if (ahmadChatOpen) renderAhmadChatPanel(true);
         else if (activePhone) loadThread(activePhone, true);
       }
@@ -14112,27 +14122,27 @@ function updateDeleteSelectedButtonState() {
 
 window.deleteOneNotification = async function(id) {
   try {
-    await w1NfRun('deleteOne', { id: w1NfId(id) }, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, {
+    w1DelCheck(await w1NfRun('deleteOne', { id: w1NfId(id) }, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, {
       method: 'DELETE',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, Prefer: 'return=minimal' }
-    }); }, 'Notification deleted.');
+    }); }, 'Notification deleted.'));
     await loadNotifications();
     await checkNotificationsDot();
-  } catch (e) {}
+  } catch (e) { if (e && e.w1Direct) w1DelSay(e); }
 };
 
 window.deleteSelectedNotifications = async function() {
   const ids = Array.from(document.querySelectorAll('.notification-item-checkbox:checked')).map((cb) => cb.dataset.id);
   if (ids.length === 0) return;
   try {
-    await w1NfRun('deleteSelected', { ids: ids.map(w1NfId) }, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=in.(' + ids.join(',') + ')', {
+    w1DelCheck(await w1NfRun('deleteSelected', { ids: ids.map(w1NfId) }, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=in.(' + ids.join(',') + ')', {
       method: 'DELETE',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, Prefer: 'return=minimal' }
-    }); }, 'Notifications deleted.');
+    }); }, 'Notifications deleted.'));
     exitNotificationsSelectMode();
     await loadNotifications();
     await checkNotificationsDot();
-  } catch (e) {}
+  } catch (e) { if (e && e.w1Direct) w1DelSay(e); }
 };
 
 let inboxOpenedFrom = 'business-chat';
@@ -15104,10 +15114,10 @@ window.openExistingBusinessConversation = async function(conversationId) {
 
 window.deleteBusinessConversation = async function(conversationId) {
   try {
-    await w1BcDelete(conversationId, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + conversationId, {
+    w1DelCheck(await w1BcDelete(conversationId, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + conversationId, {
       method: 'DELETE',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
-    }); });
+    }); }));
     if (activeConversationId === conversationId) {
       await loadBusinessChatConversationList();
       const list = document.querySelectorAll('.bc-conv-item');
@@ -15121,6 +15131,7 @@ window.deleteBusinessConversation = async function(conversationId) {
     }
   } catch (e) {
     debugLog('deleteBusinessConversation failed: ' + (e && e.message));
+    if (e && e.w1Direct) w1DelSay(e);
   }
 };
 
