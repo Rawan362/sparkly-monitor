@@ -4305,6 +4305,22 @@
   @keyframes screen-slide-in { from { opacity: 0; transform: translateX(var(--slide-x, 18px)); } to { opacity: 1; transform: translateX(0); } }
   .screen-transition-slide { animation: screen-slide-in var(--dur-push) var(--ease); }
   /* w1-design-shell:css:end */
+  /* w1-menu:css:start - the web left menu (240 px) of the final design; only drawn when W1_MENU.flag is ON and the window is wider than 720 px */
+  #w1-menu { display: none; }
+  @media (min-width: 721px) {
+    body.w1-menu-on #w1-menu { display: flex; flex-direction: column; gap: 4px; width: var(--sidebar-w); min-width: var(--sidebar-w); box-sizing: border-box; padding: 16px 12px; background: var(--sidebar); border-inline-end: 1px solid var(--line); overflow-y: auto; }
+    body.w1-menu-on #sidebar-bottom-nav { display: none !important; }
+    body.w1-menu-on #w1-menu .w1m-row { display: flex; align-items: center; gap: 12px; min-height: 42px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--text-quiet); font: inherit; font-size: var(--t-item); font-weight: 500; text-align: start; cursor: pointer; width: 100%; }
+    body.w1-menu-on #w1-menu .w1m-row svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    body.w1-menu-on #w1-menu .w1m-row:hover { background: var(--nav-selected); }
+    body.w1-menu-on #w1-menu .w1m-row.active { background: var(--soft-blue); color: var(--button); font-weight: 600; }
+    body.w1-menu-on #w1-menu .w1m-row.active svg { stroke-width: 2; }
+    body.w1-menu-on #w1-menu .w1m-row:focus-visible { outline: 3px solid var(--button); outline-offset: -3px; }
+    body.w1-menu-on #w1-menu .w1m-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    body.w1-menu-on #w1-menu .w1m-count { margin-inline-start: auto; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 999px; background: var(--button); color: var(--button-text); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+    [dir="rtl"] body.w1-menu-on #w1-menu .w1m-flip svg, body.w1-menu-on[dir="rtl"] #w1-menu .w1m-flip svg { transform: scaleX(-1); }
+  }
+  /* w1-menu:css:end */
   /* w1-model-picker:css:start */
   #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
   #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
@@ -28027,5 +28043,65 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-menu:js:start - the web left menu. Switch OFF = the app is exactly as before. The AI row is labelled with the name the seller gave their AI (AI_NAME, read by the existing loadAiName); with no name it reads "AI". -->
+<script>
+const W1_MENU = { flag: false, built: false };
+const W1_MENU_ICONS = {
+  ai: '<path d="M3.4 6.1A2.7 2.7 0 0 1 6.1 3.4h6.8a2.7 2.7 0 0 1 2.7 2.7v3.6a2.7 2.7 0 0 1-2.7 2.7H8.4l-2.6 2.2v-2.2A2.7 2.7 0 0 1 3.4 9.7z"/><circle cx="9.5" cy="6.2" r="1.3"/><path d="M7.1 10.1c.3-1.2 1.2-1.8 2.4-1.8s2.1.6 2.4 1.8"/><path d="M20.6 17.3a2.5 2.5 0 0 1-2.5 2.5h-.4v2l-2.4-2h-1.5a2.5 2.5 0 0 1-2.5-2.5v-.5a2.5 2.5 0 0 1 2.5-2.5h4.3a2.5 2.5 0 0 1 2.5 2.5z"/>',
+  chats: '<path d="M12 3.5A8.5 8.5 0 1 1 7.2 19.1L3.8 20.4l1.2-3.5A8.5 8.5 0 0 1 12 3.5z"/>',
+  orders: '<path d="M12 3.4l8 4.2v8.8l-8 4.2-8-4.2V7.6z"/><path d="M4 7.6l8 4.2 8-4.2M12 11.8V20.6"/>',
+  shipping: '<path d="M3 7h11v9H3zM14 9.6h4l3 3.2v3.4h-7"/><circle cx="7.5" cy="17.5" r="1.7"/><circle cx="17.5" cy="17.5" r="1.7"/>',
+  products: '<path d="M3.5 12.4V4.5h7.9l9.1 9.1-7.9 7.9z"/><circle cx="8" cy="9" r="1.3"/>',
+  ads: '<path d="M6 19V11M12 19V5M18 19v-6"/>',
+  settings: '<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>'
+};
+// The word shown when the seller has not named the AI: never a name.
+function w1MenuAiLabel() {
+  if (typeof AI_NAME === 'string' && AI_NAME.trim()) return AI_NAME.trim();
+  return (typeof currentLang !== 'undefined' && currentLang === 'ar') ? '\u0627\u0644\u0630\u0643\u0627\u0621' : 'AI';
+}
+function w1MenuGo(fn) {
+  try { if (typeof hideAllSidebarPanels === 'function') hideAllSidebarPanels(); } catch (e) {}
+  const f = window[fn]; if (typeof f === 'function') f();
+}
+const W1_MENU_ROWS = [
+  { id: 'ai', icon: 'ai', go: 'openSparklyAssistant' },
+  { id: 'chats', icon: 'chats', go: 'goToChats', flip: true },
+  { id: 'orders', icon: 'orders', go: 'openOrdersPanel' },
+  { id: 'shipping', icon: 'shipping', go: 'openShippingWindow', flip: true },
+  { id: 'products', icon: 'products', go: 'openProductsPanel' },
+  { id: 'ads', icon: 'ads', go: 'openAdsWindow' },
+  { id: 'settings', icon: 'settings', go: 'openSettings' }
+];
+function w1MenuLabel(id) {
+  const ar = typeof currentLang !== 'undefined' && currentLang === 'ar';
+  if (id === 'ai') return w1MenuAiLabel();
+  const en = { chats: 'Chats', orders: 'Orders', shipping: 'Shipping', products: 'Products', ads: 'Ads', settings: 'Settings' };
+  const arT = { chats: '\u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0627\u062a', orders: '\u0627\u0644\u0637\u0644\u0628\u0627\u062a', shipping: '\u0627\u0644\u0634\u062d\u0646', products: '\u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a', ads: '\u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062a', settings: '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a' };
+  return ar ? arT[id] : en[id];
+}
+function w1MenuSetActive(id) {
+  document.querySelectorAll('#w1-menu .w1m-row').forEach(function (r) { r.classList.toggle('active', r.dataset.id === id); r.setAttribute('aria-current', r.dataset.id === id ? 'page' : 'false'); });
+}
+function w1MenuRefresh() {
+  document.querySelectorAll('#w1-menu .w1m-row').forEach(function (r) { const l = r.querySelector('.w1m-label'); if (l) l.textContent = w1MenuLabel(r.dataset.id); });
+}
+function w1MenuBuild() {
+  if (W1_MENU.built || !W1_MENU.flag) return; const app = document.getElementById('app'); if (!app) return;
+  const nav = document.createElement('nav'); nav.id = 'w1-menu'; nav.setAttribute('aria-label', 'Main');
+  W1_MENU_ROWS.forEach(function (row) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'w1m-row' + (row.flip ? ' w1m-flip' : ''); b.dataset.id = row.id;
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + W1_MENU_ICONS[row.icon] + '</svg><span class="w1m-label"></span>';
+    b.addEventListener('click', function () { w1MenuSetActive(row.id); w1MenuGo(row.go); });
+    nav.appendChild(b);
+  });
+  app.insertBefore(nav, app.firstChild); document.body.classList.add('w1-menu-on'); W1_MENU.built = true; w1MenuRefresh(); w1MenuSetActive('chats');
+  // the old bottom items still change when the app opens Chats, the AI or Settings; the menu follows them
+  ['chats', 'ai', 'settings'].forEach(function (k) { const el = document.getElementById('nav-' + k); if (el) new MutationObserver(function () { if (el.classList.contains('active')) w1MenuSetActive(k); }).observe(el, { attributes: true, attributeFilter: ['class'] }); });
+  const prev = window.loadAiName; if (typeof prev === 'function') window.loadAiName = async function () { const r = await prev.apply(this, arguments); w1MenuRefresh(); return r; };
+}
+document.addEventListener('DOMContentLoaded', function () { try { w1MenuBuild(); } catch (e) {} });
+</script>
+<!-- w1-menu:js:end -->
 </body>
 </html>
