@@ -4321,6 +4321,23 @@
     [dir="rtl"] body.w1-menu-on #w1-menu .w1m-flip svg, body.w1-menu-on[dir="rtl"] #w1-menu .w1m-flip svg { transform: scaleX(-1); }
   }
   /* w1-menu:css:end */
+  /* w1-home:css:start - the web Home (Today) screen; only reachable when W1_HOME.flag is ON */
+  #w1-home-tab-content { flex: 1; min-height: 0; overflow-y: auto; flex-direction: column; background: var(--page); }
+  #w1-home-tab-content .w1h-wrap { max-width: 720px; width: 100%; margin-inline: auto; box-sizing: border-box; padding: 28px var(--margin) 40px; display: flex; flex-direction: column; gap: 16px; }
+  .w1h-greeting { margin: 0 0 4px; font-family: var(--font-display); font-size: var(--t-display); font-weight: 500; letter-spacing: -0.3px; color: var(--text); }
+  .w1h-card { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+  .w1h-title { margin: 0; font-size: var(--t-item); font-weight: 600; color: var(--text); }
+  .w1h-list { display: flex; flex-direction: column; }
+  .w1h-row { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; width: 100%; }
+  .w1h-row:last-child { border-bottom: 0; }
+  .w1h-row:focus-visible { outline: 3px solid var(--button); outline-offset: 2px; }
+  .w1h-row-main { flex: 1; min-width: 0; }
+  .w1h-row-title { font-size: var(--t-item); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .w1h-row-detail { font-size: var(--t-body); color: var(--text-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .w1h-row-end { font-size: var(--t-body); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .w1h-note { padding: 8px 0; font-size: var(--t-body); color: var(--text-quiet); }
+  .w1h-note.error { color: var(--accent-red); }
+  /* w1-home:css:end */
   /* w1-model-picker:css:start */
   #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
   #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
@@ -5825,6 +5842,19 @@
         <input id="lang-search" placeholder="Search languages" oninput="renderLanguageList(this.value)">
       </div>
       <div id="lang-list"></div>
+    </div>
+    <div id="w1-home-tab-content" style="display:none;">
+      <div class="w1h-wrap">
+        <h2 id="w1h-greeting" class="w1h-greeting"></h2>
+        <section class="w1h-card" aria-labelledby="w1h-needs-title">
+          <h3 id="w1h-needs-title" class="w1h-title">Needs you</h3>
+          <div id="w1h-needs" class="w1h-list"></div>
+        </section>
+        <section class="w1h-card" aria-labelledby="w1h-orders-title">
+          <h3 id="w1h-orders-title" class="w1h-title">Newest orders</h3>
+          <div id="w1h-orders" class="w1h-list"></div>
+        </section>
+      </div>
     </div>
     <div id="sidebar-bottom-nav">
       <div class="bottom-nav-item active" id="nav-chats" onclick="goToChats()">
@@ -28043,10 +28073,99 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-home:js:start - the web Home (Today): a greeting, what needs the seller (questions first, then chats the AI is not handling), the newest orders. Existing doors only (own row, inbox read, chats read, orders). Switch OFF = nothing is drawn and the menu has no Home row. -->
+<script>
+const W1_HOME = { flag: false, timer: 0, seq: 0 };
+const W1_HOME_TEXT = {
+  morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening',
+  loading: 'Loading...', needsEmpty: 'Nothing needs you right now.', ordersEmpty: 'No orders yet.',
+  failed: 'We could not read this right now. It will try again in a moment.',
+  question: 'Question', chat: 'Chat', unknown: 'Unknown'
+};
+function w1HomeGreeting(name) {
+  const h = new Date().getHours();
+  const g = h < 12 ? W1_HOME_TEXT.morning : (h < 18 ? W1_HOME_TEXT.afternoon : W1_HOME_TEXT.evening);
+  return name ? g + ', ' + name : g;
+}
+function w1HomeRow(title, detail, end, onclick) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'w1h-row';
+  const main = document.createElement('span'); main.className = 'w1h-row-main';
+  const t = document.createElement('div'); t.className = 'w1h-row-title'; t.textContent = title;
+  const d = document.createElement('div'); d.className = 'w1h-row-detail'; d.textContent = detail || '';
+  main.appendChild(t); main.appendChild(d); b.appendChild(main);
+  if (end) { const e = document.createElement('span'); e.className = 'w1h-row-end'; e.textContent = end; b.appendChild(e); }
+  b.addEventListener('click', onclick); return b;
+}
+function w1HomeFill(id, nodes, emptyText, errorText) {
+  const box = document.getElementById(id); if (!box) return; box.textContent = '';
+  if (errorText) { const n = document.createElement('div'); n.className = 'w1h-note error'; n.textContent = errorText; box.appendChild(n); return; }
+  if (!nodes.length) { const n = document.createElement('div'); n.className = 'w1h-note'; n.textContent = emptyText; box.appendChild(n); return; }
+  nodes.forEach(function (n) { box.appendChild(n); });
+}
+async function w1HomeLoad() {
+  const seq = ++W1_HOME.seq;
+  // greeting: the business name from the seller's own row (the greeting alone when it cannot be read)
+  let name = '';
+  try { const me = await w1MeGet(); name = (me && me.hasSeller === true && me.businessNameShort) || ''; } catch (e) { name = ''; }
+  if (seq !== W1_HOME.seq) return;
+  const g = document.getElementById('w1h-greeting'); if (g) g.textContent = w1HomeGreeting(name);
+  // needs you: questions (oldest first) then chats where the AI is off and the customer wrote last; at most 5
+  const rows = []; let okInbox = false; let okChats = false;
+  try {
+    const d = await w3InboxRead('inboxList');
+    if (d && d.ok === true && Array.isArray(d.questions)) {
+      okInbox = true;
+      d.questions.slice().sort(function (a, b) { return Date.parse(a.created_at) - Date.parse(b.created_at); }).forEach(function (q) {
+        rows.push(w1HomeRow(String(q.question || W1_HOME_TEXT.question).slice(0, 120), q.department || '', '', function () { try { openInboxDetail(q); } catch (e) {} }));
+      });
+    }
+  } catch (e) {}
+  try {
+    const c = await w3ChatsRead('chatList', {});
+    if (c && c.ok === true && Array.isArray(c.conversations)) {
+      okChats = true;
+      const last = {}; c.conversations.forEach(function (r) { if (!last[r.phone_number] || Date.parse(r.timestamp) > Date.parse(last[r.phone_number].timestamp)) last[r.phone_number] = r; });
+      const off = {}; (c.clientStatus || []).forEach(function (st) { off[st.phone_number] = st.ai_active === false; });
+      const names = {}; (c.customers || []).forEach(function (cu) { if (cu.name) names[cu.phone] = cu.name; });
+      Object.keys(last).filter(function (ph) { return off[ph] && last[ph].role === 'user'; }).sort(function (a, b) { return Date.parse(last[a].timestamp) - Date.parse(last[b].timestamp); }).forEach(function (ph) {
+        rows.push(w1HomeRow(names[ph] || ph, String(last[ph].message || '').slice(0, 120), '', function () { try { if (typeof selectConvo === 'function') selectConvo(ph); } catch (e) {} }));
+      });
+    }
+  } catch (e) {}
+  if (seq !== W1_HOME.seq) return;
+  w1HomeFill('w1h-needs', rows.slice(0, 5), W1_HOME_TEXT.needsEmpty, (!okInbox && !okChats) ? W1_HOME_TEXT.failed : '');
+  // newest orders (the same order read as the Orders screen)
+  try {
+    const orders = await w1SrSb('orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=*&order=created_at.desc&limit=5');
+    if (seq !== W1_HOME.seq) return;
+    const nodes = (Array.isArray(orders) ? orders : []).slice(0, 5).map(function (o) {
+      return w1HomeRow(o.phone || W1_HOME_TEXT.unknown, String(o.order_status || 'PENDING'), (o.order_total || 0).toLocaleString(), function () { try { openOrderDetail(o.id); } catch (e) {} });
+    });
+    w1HomeFill('w1h-orders', nodes, W1_HOME_TEXT.ordersEmpty, '');
+  } catch (e) { if (seq === W1_HOME.seq) w1HomeFill('w1h-orders', [], '', W1_HOME_TEXT.failed); }
+}
+window.openW1Home = function () {
+  if (!W1_HOME.flag) return;
+  try { saveCurrentDraft(); } catch (e) {}
+  activePhone = null;
+  document.querySelectorAll('#sidebar-bottom-nav .bottom-nav-item').forEach(function (el) { el.classList.remove('active'); });
+  hideAllSidebarPanels();
+  const panel = document.getElementById('w1-home-tab-content'); if (!panel) return;
+  panel.style.display = 'flex';
+  document.getElementById('app').classList.add('wide-panel-mode');
+  ['w1h-needs', 'w1h-orders'].forEach(function (id) { w1HomeFill(id, [], W1_HOME_TEXT.loading, ''); });
+  w1HomeLoad();
+  clearInterval(W1_HOME.timer); W1_HOME.timer = setInterval(function () { const p = document.getElementById('w1-home-tab-content'); if (p && p.style.display !== 'none' && !document.hidden) w1HomeLoad(); else if (!p || p.style.display === 'none') { clearInterval(W1_HOME.timer); } }, 15000);
+};
+// the panel closes with the other sidebar panels
+(function () { const prev = window.hideAllSidebarPanels; window.hideAllSidebarPanels = function () { const r = prev.apply(this, arguments); const p = document.getElementById('w1-home-tab-content'); if (p) p.style.display = 'none'; return r; }; })();
+</script>
+<!-- w1-home:js:end -->
 <!-- w1-menu:js:start - the web left menu. Switch OFF = the app is exactly as before. The AI row is labelled with the name the seller gave their AI (AI_NAME, read by the existing loadAiName); with no name it reads "AI". -->
 <script>
 const W1_MENU = { flag: false, built: false };
 const W1_MENU_ICONS = {
+  home: '<path d="M4 10.6L12 4l8 6.6V19a1 1 0 0 1-1 1h-4.4v-5.4H9.4V20H5a1 1 0 0 1-1-1z"/>',
   ai: '<path d="M3.4 6.1A2.7 2.7 0 0 1 6.1 3.4h6.8a2.7 2.7 0 0 1 2.7 2.7v3.6a2.7 2.7 0 0 1-2.7 2.7H8.4l-2.6 2.2v-2.2A2.7 2.7 0 0 1 3.4 9.7z"/><circle cx="9.5" cy="6.2" r="1.3"/><path d="M7.1 10.1c.3-1.2 1.2-1.8 2.4-1.8s2.1.6 2.4 1.8"/><path d="M20.6 17.3a2.5 2.5 0 0 1-2.5 2.5h-.4v2l-2.4-2h-1.5a2.5 2.5 0 0 1-2.5-2.5v-.5a2.5 2.5 0 0 1 2.5-2.5h4.3a2.5 2.5 0 0 1 2.5 2.5z"/>',
   chats: '<path d="M12 3.5A8.5 8.5 0 1 1 7.2 19.1L3.8 20.4l1.2-3.5A8.5 8.5 0 0 1 12 3.5z"/>',
   orders: '<path d="M12 3.4l8 4.2v8.8l-8 4.2-8-4.2V7.6z"/><path d="M4 7.6l8 4.2 8-4.2M12 11.8V20.6"/>',
@@ -28065,6 +28184,7 @@ function w1MenuGo(fn) {
   const f = window[fn]; if (typeof f === 'function') f();
 }
 const W1_MENU_ROWS = [
+  { id: 'home', icon: 'home', go: 'openW1Home' },
   { id: 'ai', icon: 'ai', go: 'openSparklyAssistant' },
   { id: 'chats', icon: 'chats', go: 'goToChats', flip: true },
   { id: 'orders', icon: 'orders', go: 'openOrdersPanel' },
@@ -28076,8 +28196,8 @@ const W1_MENU_ROWS = [
 function w1MenuLabel(id) {
   const ar = typeof currentLang !== 'undefined' && currentLang === 'ar';
   if (id === 'ai') return w1MenuAiLabel();
-  const en = { chats: 'Chats', orders: 'Orders', shipping: 'Shipping', products: 'Products', ads: 'Ads', settings: 'Settings' };
-  const arT = { chats: '\u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0627\u062a', orders: '\u0627\u0644\u0637\u0644\u0628\u0627\u062a', shipping: '\u0627\u0644\u0634\u062d\u0646', products: '\u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a', ads: '\u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062a', settings: '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a' };
+  const en = { home: 'Home', chats: 'Chats', orders: 'Orders', shipping: 'Shipping', products: 'Products', ads: 'Ads', settings: 'Settings' };
+  const arT = { home: '\u0627\u0644\u0631\u0626\u064a\u0633\u064a\u0629', chats: '\u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0627\u062a', orders: '\u0627\u0644\u0637\u0644\u0628\u0627\u062a', shipping: '\u0627\u0644\u0634\u062d\u0646', products: '\u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a', ads: '\u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062a', settings: '\u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a' };
   return ar ? arT[id] : en[id];
 }
 function w1MenuSetActive(id) {
@@ -28090,6 +28210,7 @@ function w1MenuBuild() {
   if (W1_MENU.built || !W1_MENU.flag) return; const app = document.getElementById('app'); if (!app) return;
   const nav = document.createElement('nav'); nav.id = 'w1-menu'; nav.setAttribute('aria-label', 'Main');
   W1_MENU_ROWS.forEach(function (row) {
+    if (row.id === 'home' && !(typeof W1_HOME !== 'undefined' && W1_HOME.flag)) return;
     const b = document.createElement('button'); b.type = 'button'; b.className = 'w1m-row' + (row.flip ? ' w1m-flip' : ''); b.dataset.id = row.id;
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + W1_MENU_ICONS[row.icon] + '</svg><span class="w1m-label"></span>';
     b.addEventListener('click', function () { w1MenuSetActive(row.id); w1MenuGo(row.go); });
