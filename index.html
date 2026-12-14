@@ -4458,6 +4458,24 @@
   /* w1-secret-trim:css:start */
   .w1trim-warn { display: block; margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--w1-danger-text); }
   /* w1-secret-trim:css:end */
+  /* w1-ads-thresholds:css:start - the advisor thresholds window (colours and sizes from the theme tokens) */
+  #w1th-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+  #w1th-overlay.open { display: flex; }
+  #w1th-box { width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 22px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+  #w1th-head { display: flex; align-items: center; gap: 8px; }
+  #w1th-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+  #w1th-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+  .w1th-intro, .w1th-help, .w1th-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); }
+  .w1th-note.error { color: var(--accent-red, var(--danger)); }
+  .w1th-field { display: flex; flex-direction: column; gap: 4px; }
+  .w1th-field label { font-size: 16px; font-weight: 600; }
+  .w1th-field input { min-height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--page, var(--bg)); color: var(--text); font: inherit; font-size: 16px; }
+  .w1th-field input:focus-visible, #w1th-close:focus-visible, #w1th-done:focus-visible, #w1th-reset:focus-visible { outline: 3px solid var(--button, var(--accent)); outline-offset: 2px; }
+  #w1th-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  #w1th-done { min-height: 48px; padding: 0 22px; border: 0; border-radius: 24px; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+  #w1th-done:disabled { opacity: 0.6; cursor: default; }
+  #w1th-reset { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  /* w1-ads-thresholds:css:end */
 </style>
 </head>
 <body>
@@ -28009,5 +28027,72 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-ads-thresholds:js:start - four advisor thresholds the seller can change (wait days, messages without a sale, scale up, scale down). Numbers only: nothing here knows a currency, a market or a language. The seller's saved values win; an empty box means "use the offered default". The door call is set in W1_TH.call when the backend names it; until then the window says it is not available. Switch OFF = nothing can open it. -->
+<script>
+const W1_TH = { flag: false, call: null, busy: false };
+const W1_TH_FIELDS = [
+  { key: 'waitDays', label: 'Days of budget to spend before judging an ad', help: 'An ad is judged only after it has spent this many days of its own daily budget.', def: 3, min: 0.5, integer: false },
+  { key: 'editMessages', label: 'Messages without a sale that mean "edit"', help: 'When an ad brings this many messages and no sale, the advisor says to edit it.', def: 10, min: 1, integer: true },
+  { key: 'scaleUpRoas', label: 'ROAS that means "scale up"', help: 'At or above this return, with a positive profit, the advisor says to scale up.', def: 3, min: 0.1, integer: false },
+  { key: 'scaleDownRoas', label: 'ROAS that means "scale down"', help: 'Below this return, with a positive profit, the advisor says to scale down.', def: 1.5, min: 0.1, integer: false }
+];
+const W1_TH_TEXT = { title: 'Advisor thresholds', intro: 'These numbers decide what the advisor tells you about each ad. Leave a box empty to use the offered value.', done: 'Done', reset: 'Use the offered values', loading: 'Loading...', saved: 'Saved.', notAvailable: 'This is not available yet.', failed: 'We could not save. Nothing was changed.', bad: 'Check the numbers: each one must be a positive number, the messages a whole number, and "scale down" must be lower than "scale up".', close: 'Close' };
+function w1ThEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1ThParse(raw, f) {
+  const t = String(raw == null ? '' : raw).trim(); if (t === '') return { ok: true, value: null };
+  const n = Number(t); if (!isFinite(n) || n < f.min) return { ok: false };
+  if (f.integer && Math.floor(n) !== n) return { ok: false };
+  return { ok: true, value: n };
+}
+function w1ThCollect() {
+  const out = {}; let ok = true;
+  W1_TH_FIELDS.forEach(function (f) { const r = w1ThParse(document.getElementById('w1th-' + f.key).value, f); if (!r.ok) ok = false; out[f.key] = r.value; });
+  const up = out.scaleUpRoas == null ? 3 : out.scaleUpRoas; const down = out.scaleDownRoas == null ? 1.5 : out.scaleDownRoas;
+  if (ok && !(down < up)) ok = false;
+  return ok ? out : null;
+}
+function w1ThNote(text, isError) { const n = document.getElementById('w1th-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1th-note' + (isError ? ' error' : ''); }
+function w1ThFill(values) { W1_TH_FIELDS.forEach(function (f) { const i = document.getElementById('w1th-' + f.key); if (i) i.value = values && values[f.key] != null ? String(values[f.key]) : ''; }); }
+async function w1ThSave() {
+  if (W1_TH.busy) return; const v = w1ThCollect(); if (!v) { w1ThNote(W1_TH_TEXT.bad, true); return; }
+  if (typeof W1_TH.call !== 'function') { w1ThClose(); return; }
+  W1_TH.busy = true; document.getElementById('w1th-done').disabled = true;
+  try { await W1_TH.call('save_thresholds', { thresholds: v }); w1ThClose(); }
+  catch (e) { w1ThNote(e && e.message ? e.message : W1_TH_TEXT.failed, true); }
+  finally { W1_TH.busy = false; const d = document.getElementById('w1th-done'); if (d) d.disabled = false; }
+}
+function w1ThClose() { const o = document.getElementById('w1th-overlay'); if (o) o.classList.remove('open'); }
+function w1ThBuild() {
+  if (document.getElementById('w1th-overlay')) return;
+  const o = w1ThEl('div', '', '', 'w1th-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1th-title');
+  const box = w1ThEl('div', '', '', 'w1th-box'); const head = w1ThEl('div', '', '', 'w1th-head');
+  head.appendChild(w1ThEl('h2', W1_TH_TEXT.title, '', 'w1th-title'));
+  const x = w1ThEl('button', '', '', 'w1th-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_TH_TEXT.close); x.addEventListener('click', w1ThClose); head.appendChild(x);
+  box.appendChild(head); box.appendChild(w1ThEl('p', W1_TH_TEXT.intro, 'w1th-intro'));
+  W1_TH_FIELDS.forEach(function (f) {
+    const w = w1ThEl('div', '', 'w1th-field'); const l = w1ThEl('label', f.label); l.htmlFor = 'w1th-' + f.key;
+    const i = document.createElement('input'); i.id = 'w1th-' + f.key; i.type = 'text'; i.inputMode = 'decimal'; i.autocomplete = 'off'; i.placeholder = String(f.def);
+    w.appendChild(l); w.appendChild(i); w.appendChild(w1ThEl('p', f.help, 'w1th-help')); box.appendChild(w);
+  });
+  box.appendChild(w1ThEl('p', '', 'w1th-note', 'w1th-note'));
+  const a = w1ThEl('div', '', '', 'w1th-actions');
+  const d = w1ThEl('button', W1_TH_TEXT.done, '', 'w1th-done'); d.type = 'button'; d.addEventListener('click', w1ThSave);
+  const r = w1ThEl('button', W1_TH_TEXT.reset, '', 'w1th-reset'); r.type = 'button'; r.addEventListener('click', function () { w1ThFill(null); w1ThNote('', false); });
+  a.appendChild(d); a.appendChild(r); box.appendChild(a); o.appendChild(box);
+  o.addEventListener('click', function (ev) { if (ev.target === o) w1ThClose(); });
+  o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1ThClose(); });
+  document.body.appendChild(o);
+}
+async function w1ThOpen() {
+  if (!W1_TH.flag) return; w1ThBuild(); w1ThFill(null);
+  const o = document.getElementById('w1th-overlay'); o.classList.add('open'); w1ThNote('', false);
+  if (typeof W1_TH.call !== 'function') { w1ThNote(W1_TH_TEXT.notAvailable, false); return; }
+  w1ThNote(W1_TH_TEXT.loading, false);
+  try { const r = await W1_TH.call('get_thresholds', {}); w1ThFill(r && r.thresholds); w1ThNote('', false); }
+  catch (e) { w1ThNote(e && e.message ? e.message : W1_TH_TEXT.failed, true); }
+}
+window.w1ThOpen = w1ThOpen;
+</script>
+<!-- w1-ads-thresholds:js:end -->
 </body>
 </html>
