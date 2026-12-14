@@ -4475,6 +4475,7 @@
   #w1th-done { min-height: 48px; padding: 0 22px; border: 0; border-radius: 24px; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
   #w1th-done:disabled { opacity: 0.6; cursor: default; }
   #w1th-reset { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  #w1th-entry { min-height: 44px; padding: 0 16px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   /* w1-ads-thresholds:css:end */
 </style>
 </head>
@@ -28029,14 +28030,26 @@ async function w1AdmOpenSeller() {
 <!-- w1-admin-view:js:end -->
 <!-- w1-ads-thresholds:js:start - four advisor thresholds the seller can change (wait days, messages without a sale, scale up, scale down). Numbers only: nothing here knows a currency, a market or a language. The seller's saved values win; an empty box means "use the offered default". The door call is set in W1_TH.call when the backend names it; until then the window says it is not available. Switch OFF = nothing can open it. -->
 <script>
-const W1_TH = { flag: false, call: null, busy: false };
+const W1_TH_URL = 'https://sparklly.site/webhook/seller-ads-advisor-tracking';
+const W1_TH = { flag: false, call: null, busy: false, defaults: { waitDays: 3, editMessages: 10, scaleUpRoas: 3, scaleDownRoas: 1.5 } };
 const W1_TH_FIELDS = [
   { key: 'waitDays', label: 'Days of budget to spend before judging an ad', help: 'An ad is judged only after it has spent this many days of its own daily budget.', def: 3, min: 0.5, integer: false },
   { key: 'editMessages', label: 'Messages without a sale that mean "edit"', help: 'When an ad brings this many messages and no sale, the advisor says to edit it.', def: 10, min: 1, integer: true },
   { key: 'scaleUpRoas', label: 'ROAS that means "scale up"', help: 'At or above this return, with a positive profit, the advisor says to scale up.', def: 3, min: 0.1, integer: false },
   { key: 'scaleDownRoas', label: 'ROAS that means "scale down"', help: 'Below this return, with a positive profit, the advisor says to scale down.', def: 1.5, min: 0.1, integer: false }
 ];
-const W1_TH_TEXT = { title: 'Advisor thresholds', intro: 'These numbers decide what the advisor tells you about each ad. Leave a box empty to use the offered value.', done: 'Done', reset: 'Use the offered values', loading: 'Loading...', saved: 'Saved.', notAvailable: 'This is not available yet.', failed: 'We could not save. Nothing was changed.', bad: 'Check the numbers: each one must be a positive number, the messages a whole number, and "scale down" must be lower than "scale up".', close: 'Close' };
+const W1_TH_TEXT = { title: 'Advisor thresholds', intro: 'These numbers decide what the advisor tells you about each ad. A box left empty keeps what is saved.', done: 'Done', reset: 'Fill in the offered values', loading: 'Loading...', saved: 'Saved.', notAvailable: 'This is not available yet.', failed: 'We could not save. Nothing was changed.', bad: 'Check the numbers: each one must be a positive number, the messages a whole number, and "scale down" must be lower than "scale up".', close: 'Close' };
+// The one call to the advisor door (login only, no seller id). A 404, 502 or 503 means the door is not live: the window says so.
+W1_TH.call = async function (action, extra) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) throw new Error('Please sign out and sign in again, then try once more.');
+  let r; try { r = await fetch(W1_TH_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error('Could not reach the server. Check your internet connection and try again.'); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_TH_TEXT.notAvailable);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const e = new Error(j && j.code === 'not_available' ? W1_TH_TEXT.notAvailable : (j && typeof j.message === 'string' && j.message ? j.message : W1_TH_TEXT.failed)); e.code = j && j.code; throw e; }
+  if (j.defaults && typeof j.defaults === 'object') W1_TH.defaults = Object.assign({}, W1_TH.defaults, j.defaults);
+  return j;
+};
 function w1ThEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
 function w1ThParse(raw, f) {
   const t = String(raw == null ? '' : raw).trim(); if (t === '') return { ok: true, value: null };
@@ -28047,7 +28060,7 @@ function w1ThParse(raw, f) {
 function w1ThCollect() {
   const out = {}; let ok = true;
   W1_TH_FIELDS.forEach(function (f) { const r = w1ThParse(document.getElementById('w1th-' + f.key).value, f); if (!r.ok) ok = false; out[f.key] = r.value; });
-  const up = out.scaleUpRoas == null ? 3 : out.scaleUpRoas; const down = out.scaleDownRoas == null ? 1.5 : out.scaleDownRoas;
+  const up = out.scaleUpRoas == null ? W1_TH.defaults.scaleUpRoas : out.scaleUpRoas; const down = out.scaleDownRoas == null ? W1_TH.defaults.scaleDownRoas : out.scaleDownRoas;
   if (ok && !(down < up)) ok = false;
   return ok ? out : null;
 }
@@ -28057,7 +28070,9 @@ async function w1ThSave() {
   if (W1_TH.busy) return; const v = w1ThCollect(); if (!v) { w1ThNote(W1_TH_TEXT.bad, true); return; }
   if (typeof W1_TH.call !== 'function') { w1ThClose(); return; }
   W1_TH.busy = true; document.getElementById('w1th-done').disabled = true;
-  try { await W1_TH.call('save_thresholds', { thresholds: v }); w1ThClose(); }
+  const values = {}; Object.keys(v).forEach(function (k) { if (v[k] != null) values[k] = v[k]; });
+  if (!Object.keys(values).length) { w1ThClose(); W1_TH.busy = false; document.getElementById('w1th-done').disabled = false; return; }
+  try { await W1_TH.call('save_thresholds', { values: values }); w1ThClose(); }
   catch (e) { w1ThNote(e && e.message ? e.message : W1_TH_TEXT.failed, true); }
   finally { W1_TH.busy = false; const d = document.getElementById('w1th-done'); if (d) d.disabled = false; }
 }
@@ -28077,7 +28092,7 @@ function w1ThBuild() {
   box.appendChild(w1ThEl('p', '', 'w1th-note', 'w1th-note'));
   const a = w1ThEl('div', '', '', 'w1th-actions');
   const d = w1ThEl('button', W1_TH_TEXT.done, '', 'w1th-done'); d.type = 'button'; d.addEventListener('click', w1ThSave);
-  const r = w1ThEl('button', W1_TH_TEXT.reset, '', 'w1th-reset'); r.type = 'button'; r.addEventListener('click', function () { w1ThFill(null); w1ThNote('', false); });
+  const r = w1ThEl('button', W1_TH_TEXT.reset, '', 'w1th-reset'); r.type = 'button'; r.addEventListener('click', function () { w1ThFill(W1_TH.defaults); w1ThNote('', false); });
   a.appendChild(d); a.appendChild(r); box.appendChild(a); o.appendChild(box);
   o.addEventListener('click', function (ev) { if (ev.target === o) w1ThClose(); });
   o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1ThClose(); });
@@ -28088,10 +28103,14 @@ async function w1ThOpen() {
   const o = document.getElementById('w1th-overlay'); o.classList.add('open'); w1ThNote('', false);
   if (typeof W1_TH.call !== 'function') { w1ThNote(W1_TH_TEXT.notAvailable, false); return; }
   w1ThNote(W1_TH_TEXT.loading, false);
-  try { const r = await W1_TH.call('get_thresholds', {}); w1ThFill(r && r.thresholds); w1ThNote('', false); }
+  try { const r = await W1_TH.call('get_thresholds', {}); w1ThFill(r && r.settings); W1_TH_FIELDS.forEach(function (f) { document.getElementById('w1th-' + f.key).placeholder = String(W1_TH.defaults[f.key]); }); w1ThNote('', false); }
   catch (e) { w1ThNote(e && e.message ? e.message : W1_TH_TEXT.failed, true); }
 }
 window.w1ThOpen = w1ThOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_TH.flag) return; const row = document.getElementById('w1adv-header-row'); if (!row) return; const sp = row.querySelector('span[style]'); if (!sp) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1th-entry'; b.textContent = 'Thresholds'; b.addEventListener('click', w1ThOpen); row.replaceChild(b, sp);
+});
 </script>
 <!-- w1-ads-thresholds:js:end -->
 </body>
