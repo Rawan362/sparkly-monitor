@@ -4458,6 +4458,30 @@
   /* w1-secret-trim:css:start */
   .w1trim-warn { display: block; margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--w1-danger-text); }
   /* w1-secret-trim:css:end */
+  /* w1-ads-numbers:css:start - the ad numbers window (theme tokens only) */
+  #w1num-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+  #w1num-overlay.open { display: flex; }
+  #w1num-box { width: 100%; max-width: 760px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 22px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+  #w1num-head { display: flex; align-items: center; gap: 8px; }
+  #w1num-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+  #w1num-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+  #w1num-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .w1num-tab { min-height: 44px; padding: 0 16px; border: 1px solid var(--line, var(--border)); border-radius: 22px; background: transparent; color: var(--text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .w1num-tab.active { background: var(--button, var(--accent)); border-color: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); }
+  #w1num-range { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #w1num-range input { min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--page, var(--bg)); color: var(--text); font: inherit; font-size: 16px; }
+  .w1num-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  #w1num-done { min-height: 48px; padding: 0 22px; border: 0; border-radius: 24px; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; align-self: flex-start; }
+  #w1num-close:focus-visible, .w1num-tab:focus-visible, .w1num-btn:focus-visible, #w1num-done:focus-visible, #w1num-range input:focus-visible { outline: 3px solid var(--button, var(--accent)); outline-offset: 2px; }
+  .w1num-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); }
+  .w1num-note.warn { color: var(--badge-amber-text, var(--text)); }
+  .w1num-note.error { color: var(--accent-red, var(--danger)); }
+  #w1num-table-wrap { overflow-x: auto; }
+  #w1num-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  #w1num-table th, #w1num-table td { padding: 10px 8px; border-bottom: 1px solid var(--line, var(--border)); text-align: end; white-space: nowrap; }
+  #w1num-table th:first-child, #w1num-table td:first-child { text-align: start; white-space: normal; min-width: 140px; font-weight: 600; }
+  #w1num-table th { font-size: 12px; font-weight: 600; color: var(--text-quiet, var(--text-muted)); }
+  /* w1-ads-numbers:css:end */
 </style>
 </head>
 <body>
@@ -28009,5 +28033,92 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-ads-numbers:js:start - the ad numbers window: spend, messages, customers, orders, sales, profit and ROAS for each ad, ad set, campaign and account, from the tracking advisor door (action numbers). Amounts use the currency the door names; nothing here knows a currency or a market. Switch OFF = nothing can open it. -->
+<script>
+const W1_NUM_URL = 'https://sparklly.site/webhook/seller-ads-advisor-tracking';
+const W1_NUM = { flag: false, level: 'ad', data: null, busy: false, seq: 0 };
+const W1_NUM_LEVELS = [{ key: 'ad', label: 'Ads' }, { key: 'adset', label: 'Ad sets' }, { key: 'campaign', label: 'Campaigns' }, { key: 'account', label: 'Accounts' }];
+const W1_NUM_COLS = [{ key: 'spend', label: 'Spend', money: true }, { key: 'messages', label: 'Messages' }, { key: 'customers', label: 'Customers' }, { key: 'orders', label: 'Orders' }, { key: 'sales', label: 'Sales', money: true }, { key: 'profit', label: 'Profit', money: true }, { key: 'roas', label: 'ROAS', ratio: true }];
+const W1_NUM_TEXT = { title: 'Ad numbers', loading: 'Loading...', empty: 'No numbers for these dates yet.', notAvailable: 'This is not available yet.', noNumbers: 'The numbers are not ready yet.', failed: 'We could not read the numbers. Try again in a moment.', show: 'Show', done: 'Done', close: 'Close', from: 'From', to: 'To', truncated: 'Only the biggest rows are shown.', mixed: 'Some orders were saved in another currency, so the amounts may be mixed.', costMissing: 'Some costs are missing, so profit may look higher than it is.', badDates: 'Use dates like 2026-01-31, with the first date not after the last.', relogin: 'Please sign out and sign in again, then try once more.', offline: 'Could not reach the server. Check your internet connection and try again.' };
+function w1NumEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+async function w1NumCall(extra) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) throw new Error(W1_NUM_TEXT.relogin);
+  let r; try { r = await fetch(W1_NUM_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: 'numbers' }, extra || {})) }); } catch (e) { throw new Error(W1_NUM_TEXT.offline); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_NUM_TEXT.notAvailable);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) {
+    const code = j && j.code; const e = new Error(code === 'not_available' ? W1_NUM_TEXT.notAvailable : (code === 'noNumbers' ? W1_NUM_TEXT.noNumbers : (code === 'login' ? W1_NUM_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_NUM_TEXT.failed)))); e.code = code; throw e;
+  }
+  return j;
+}
+function w1NumFmt(v, col, currency) {
+  if (v == null || !isFinite(Number(v))) return '-';
+  const n = Number(v);
+  if (col.ratio) return n.toFixed(2);
+  const t = Math.abs(n) >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 100) / 100).toLocaleString();
+  return col.money && currency ? t + ' ' + currency : t;
+}
+function w1NumNote(text, kind) { const n = document.getElementById('w1num-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1num-note' + (kind ? ' ' + kind : ''); }
+function w1NumRender() {
+  const d = W1_NUM.data; const body = document.getElementById('w1num-tbody'); if (!body) return; body.textContent = '';
+  document.querySelectorAll('.w1num-tab').forEach(function (t) { t.classList.toggle('active', t.dataset.level === W1_NUM.level); t.setAttribute('aria-pressed', t.dataset.level === W1_NUM.level ? 'true' : 'false'); });
+  const warns = [];
+  if (d && d.truncated) warns.push(W1_NUM_TEXT.truncated);
+  if (d && Number(d.mixedCurrency) > 0) warns.push(W1_NUM_TEXT.mixed);
+  if (d && Number(d.costMissing) > 0) warns.push(W1_NUM_TEXT.costMissing);
+  const wn = document.getElementById('w1num-warn'); if (wn) { wn.textContent = warns.join(' '); wn.style.display = warns.length ? '' : 'none'; }
+  const rows = d && d.levels && Array.isArray(d.levels[W1_NUM.level]) ? d.levels[W1_NUM.level] : [];
+  if (!rows.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = W1_NUM_COLS.length + 1; td.style.textAlign = 'start'; td.textContent = W1_NUM_TEXT.empty; tr.appendChild(td); body.appendChild(tr); return; }
+  rows.forEach(function (row) {
+    const tr = document.createElement('tr'); const nm = document.createElement('td'); nm.textContent = row.name || row.id || '-'; tr.appendChild(nm);
+    W1_NUM_COLS.forEach(function (c) { const td = document.createElement('td'); td.textContent = w1NumFmt(row.numbers ? row.numbers[c.key] : null, c, d.currency); tr.appendChild(td); });
+    body.appendChild(tr);
+  });
+}
+function w1NumDates() {
+  const re = /^\d{4}-\d{2}-\d{2}$/; const from = document.getElementById('w1num-from').value.trim(); const to = document.getElementById('w1num-to').value.trim();
+  if (!from && !to) return {};
+  if (!re.test(from) || !re.test(to) || from > to) return null;
+  return { from: from, to: to };
+}
+async function w1NumLoad() {
+  const dates = w1NumDates(); if (dates === null) { w1NumNote(W1_NUM_TEXT.badDates, 'error'); return; }
+  const seq = ++W1_NUM.seq; w1NumNote(W1_NUM_TEXT.loading, ''); W1_NUM.busy = true;
+  try { const j = await w1NumCall(dates); if (seq !== W1_NUM.seq) return; W1_NUM.data = j; w1NumNote('', ''); w1NumRender(); }
+  catch (e) { if (seq !== W1_NUM.seq) return; W1_NUM.data = null; w1NumRender(); w1NumNote(e && e.message ? e.message : W1_NUM_TEXT.failed, e && e.code === 'noNumbers' ? '' : 'error'); }
+  finally { if (seq === W1_NUM.seq) W1_NUM.busy = false; }
+}
+function w1NumClose() { W1_NUM.seq++; const o = document.getElementById('w1num-overlay'); if (o) o.classList.remove('open'); }
+function w1NumBuild() {
+  if (document.getElementById('w1num-overlay')) return;
+  const o = w1NumEl('div', '', '', 'w1num-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1num-title');
+  const box = w1NumEl('div', '', '', 'w1num-box'); const head = w1NumEl('div', '', '', 'w1num-head');
+  head.appendChild(w1NumEl('h2', W1_NUM_TEXT.title, '', 'w1num-title'));
+  const x = w1NumEl('button', '', '', 'w1num-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_NUM_TEXT.close); x.addEventListener('click', w1NumClose); head.appendChild(x);
+  box.appendChild(head);
+  const tabs = w1NumEl('div', '', '', 'w1num-tabs');
+  W1_NUM_LEVELS.forEach(function (l) { const b = w1NumEl('button', l.label, 'w1num-tab'); b.type = 'button'; b.dataset.level = l.key; b.addEventListener('click', function () { W1_NUM.level = l.key; w1NumRender(); }); tabs.appendChild(b); });
+  box.appendChild(tabs);
+  const range = w1NumEl('div', '', '', 'w1num-range');
+  [['from', W1_NUM_TEXT.from], ['to', W1_NUM_TEXT.to]].forEach(function (p) { const i = document.createElement('input'); i.id = 'w1num-' + p[0]; i.type = 'text'; i.inputMode = 'numeric'; i.autocomplete = 'off'; i.placeholder = 'YYYY-MM-DD'; i.setAttribute('aria-label', p[1]); range.appendChild(i); });
+  const go = w1NumEl('button', W1_NUM_TEXT.show, 'w1num-btn'); go.type = 'button'; go.addEventListener('click', w1NumLoad); range.appendChild(go); box.appendChild(range);
+  box.appendChild(w1NumEl('p', '', 'w1num-note', 'w1num-note')); box.appendChild(w1NumEl('p', '', 'w1num-note warn', 'w1num-warn'));
+  const wrap = w1NumEl('div', '', '', 'w1num-table-wrap'); const table = document.createElement('table'); table.id = 'w1num-table';
+  const thead = document.createElement('thead'); const hr = document.createElement('tr'); hr.appendChild(w1NumEl('th', ''));
+  W1_NUM_COLS.forEach(function (c) { hr.appendChild(w1NumEl('th', c.label)); }); thead.appendChild(hr); table.appendChild(thead); table.appendChild(document.createElement('tbody')).id = 'w1num-tbody'; wrap.appendChild(table); box.appendChild(wrap);
+  const d = w1NumEl('button', W1_NUM_TEXT.done, '', 'w1num-done'); d.type = 'button'; d.addEventListener('click', w1NumClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1NumClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1NumClose(); });
+  document.body.appendChild(o);
+}
+function w1NumOpen() { if (!W1_NUM.flag) return; w1NumBuild(); W1_NUM.data = null; w1NumRender(); document.getElementById('w1num-overlay').classList.add('open'); w1NumLoad(); }
+window.w1NumOpen = w1NumOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_NUM.flag) return; const row = document.getElementById('w1adv-header-row'); if (!row) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1num-entry'; b.className = 'w1num-btn'; b.textContent = 'Numbers'; b.addEventListener('click', w1NumOpen);
+  row.insertBefore(b, row.lastElementChild);
+});
+</script>
+<!-- w1-ads-numbers:js:end -->
 </body>
 </html>
