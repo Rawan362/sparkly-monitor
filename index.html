@@ -4458,6 +4458,21 @@
   /* w1-secret-trim:css:start */
   .w1trim-warn { display: block; margin-top: 6px; font-size: 14px; line-height: 1.4; color: var(--w1-danger-text); }
   /* w1-secret-trim:css:end */
+  /* w1-ask-defaults:css:start - the admin window for the platform "when to ask" defaults (theme tokens only) */
+  #w1ask-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+  #w1ask-overlay.open { display: flex; }
+  #w1ask-box { width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 22px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+  #w1ask-head { display: flex; align-items: center; gap: 8px; }
+  #w1ask-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+  #w1ask-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+  .w1ask-intro, .w1ask-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); }
+  .w1ask-note.error { color: var(--accent-red, var(--danger)); }
+  .w1ask-field { display: flex; flex-direction: column; gap: 4px; }
+  .w1ask-field label { font-size: 16px; font-weight: 600; }
+  .w1ask-field select { min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--page, var(--bg)); color: var(--text); font: inherit; font-size: 16px; }
+  #w1ask-done { min-height: 48px; padding: 0 22px; border: 0; border-radius: 24px; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; align-self: flex-start; }
+  #w1ask-close:focus-visible, #w1ask-done:focus-visible, .w1ask-field select:focus-visible { outline: 3px solid var(--button, var(--accent)); outline-offset: 2px; }
+  /* w1-ask-defaults:css:end */
 </style>
 </head>
 <body>
@@ -28009,5 +28024,71 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-ask-defaults:js:start - admin only: the four platform "when to ask" defaults (name, phone, city, other): start, order, never, or empty to clear. The admin door is ADMIN-ASK-DEFAULTS (get, set). Switch OFF = no row, nothing can open it. -->
+<script>
+const W1_ASK_URL = 'https://sparklly.site/webhook/admin-ask-defaults';
+const W1_ASK = { flag: false, busy: false, values: null };
+const W1_ASK_FIELDS = [{ key: 'name', label: 'Name' }, { key: 'phone', label: 'Phone number' }, { key: 'city', label: 'City' }, { key: 'other', label: 'Other details' }];
+const W1_ASK_CHOICES = [{ value: '', label: 'Not set' }, { value: 'start', label: 'Ask at the start of the chat' }, { value: 'order', label: 'Ask when an order is made' }, { value: 'never', label: 'Never ask' }];
+const W1_ASK_TEXT = { row: 'When the AI asks customers', rowHelp: 'The platform defaults for what the AI collects from customers and when.', title: 'When the AI asks', intro: 'These are the platform defaults. Each seller can change their own. Choose when the AI should ask, or leave it not set.', done: 'Done', close: 'Close', loading: 'Loading...', saved: 'Saved.', notAvailable: 'This is not available yet.', failed: 'We could not save. Nothing was changed.', readFailed: 'We could not read the defaults. Try again in a moment.', relogin: 'Please sign out and sign in again, then try once more.', offline: 'Could not reach the server. Check your internet connection and try again.', notAdmin: 'Only an admin can change these.' };
+function w1AskEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1AskNote(text, isError) { const n = document.getElementById('w1ask-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1ask-note' + (isError ? ' error' : ''); }
+async function w1AskCall(action, extra) {
+  let token = null; try { token = await loadValidAuthToken(); } catch (e) { token = null; }
+  if (!token) throw new Error(W1_ASK_TEXT.relogin);
+  let r; try { r = await fetch(W1_ASK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_ASK_TEXT.offline); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_ASK_TEXT.notAvailable);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const code = j && j.error; throw new Error(code === 'not_available' || code === 'not_ready' ? W1_ASK_TEXT.notAvailable : (code === 'not_logged_in' ? W1_ASK_TEXT.relogin : (code === 'not_admin' ? W1_ASK_TEXT.notAdmin : (j && typeof j.message === 'string' && j.message ? j.message : W1_ASK_TEXT.failed)))); }
+  return j;
+}
+function w1AskFill(values) { W1_ASK_FIELDS.forEach(function (f) { const sel = document.getElementById('w1ask-' + f.key); if (sel) sel.value = values && typeof values[f.key] === 'string' ? values[f.key] : ''; }); }
+async function w1AskLoad() {
+  w1AskNote(W1_ASK_TEXT.loading, false);
+  try { const j = await w1AskCall('get', {}); W1_ASK.values = j.values || {}; w1AskFill(W1_ASK.values); w1AskNote('', false); }
+  catch (e) { w1AskNote(e && e.message ? e.message : W1_ASK_TEXT.readFailed, true); }
+}
+async function w1AskChange(field, sel) {
+  if (W1_ASK.busy) { sel.value = W1_ASK.values && typeof W1_ASK.values[field] === 'string' ? W1_ASK.values[field] : ''; return; }
+  const value = sel.value; W1_ASK.busy = true; w1AskNote(W1_ASK_TEXT.loading, false);
+  try { await w1AskCall('set', { field: field, value: value }); if (!W1_ASK.values) W1_ASK.values = {}; W1_ASK.values[field] = value === '' ? null : value; w1AskNote(W1_ASK_TEXT.saved, false); }
+  catch (e) { sel.value = W1_ASK.values && typeof W1_ASK.values[field] === 'string' ? W1_ASK.values[field] : ''; w1AskNote(e && e.message ? e.message : W1_ASK_TEXT.failed, true); }
+  finally { W1_ASK.busy = false; }
+}
+function w1AskClose() { const o = document.getElementById('w1ask-overlay'); if (o) o.classList.remove('open'); }
+function w1AskBuild() {
+  if (document.getElementById('w1ask-overlay')) return;
+  const o = w1AskEl('div', '', '', 'w1ask-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1ask-title');
+  const box = w1AskEl('div', '', '', 'w1ask-box'); const head = w1AskEl('div', '', '', 'w1ask-head');
+  head.appendChild(w1AskEl('h2', W1_ASK_TEXT.title, '', 'w1ask-title'));
+  const x = w1AskEl('button', '', '', 'w1ask-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_ASK_TEXT.close); x.addEventListener('click', w1AskClose); head.appendChild(x);
+  box.appendChild(head); box.appendChild(w1AskEl('p', W1_ASK_TEXT.intro, 'w1ask-intro'));
+  W1_ASK_FIELDS.forEach(function (f) {
+    const w = w1AskEl('div', '', 'w1ask-field'); const l = w1AskEl('label', f.label); l.htmlFor = 'w1ask-' + f.key;
+    const sel = document.createElement('select'); sel.id = 'w1ask-' + f.key;
+    W1_ASK_CHOICES.forEach(function (c) { const op = document.createElement('option'); op.value = c.value; op.textContent = c.label; sel.appendChild(op); });
+    sel.addEventListener('change', function () { w1AskChange(f.key, sel); }); w.appendChild(l); w.appendChild(sel); box.appendChild(w);
+  });
+  box.appendChild(w1AskEl('p', '', 'w1ask-note', 'w1ask-note'));
+  const d = w1AskEl('button', W1_ASK_TEXT.done, '', 'w1ask-done'); d.type = 'button'; d.addEventListener('click', w1AskClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1AskClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1AskClose(); });
+  document.body.appendChild(o);
+}
+window.w1AskOpen = function () {
+  if (!W1_ASK.flag || typeof W1_ADM === 'undefined' || !W1_ADM.on) return false;
+  w1AskBuild(); w1AskFill(null); document.getElementById('w1ask-overlay').classList.add('open'); w1AskLoad(); return true;
+};
+window.addEventListener('load', function () {
+  const prev = window.w1AdmDrawRows; if (typeof prev !== 'function') return;
+  window.w1AdmDrawRows = function () {
+    prev.apply(this, arguments);
+    if (!W1_ASK.flag || typeof W1_ADM === 'undefined' || !W1_ADM.on) return;
+    const box = document.getElementById('w1adm-rows'); if (!box || document.getElementById('w1adm-askwhen')) return;
+    const b = w1AskEl('button', W1_ASK_TEXT.row, 'w1adm-row'); b.type = 'button'; b.id = 'w1adm-askwhen'; b.appendChild(w1AskEl('small', W1_ASK_TEXT.rowHelp)); b.onclick = function () { window.w1AskOpen(); };
+    const seller = document.getElementById('w1adm-seller'); box.insertBefore(b, seller || null);
+  };
+});
+</script>
+<!-- w1-ask-defaults:js:end -->
 </body>
 </html>
