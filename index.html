@@ -4305,6 +4305,31 @@
   @keyframes screen-slide-in { from { opacity: 0; transform: translateX(var(--slide-x, 18px)); } to { opacity: 1; transform: translateX(0); } }
   .screen-transition-slide { animation: screen-slide-in var(--dur-push) var(--ease); }
   /* w1-design-shell:css:end */
+  /* w1-design-lists:css:start - Conversations and Orders lists in the final design (colours, sizes and badge look only; what is listed, the order and the taps are unchanged) */
+  .convo-item { background: transparent; border-bottom: 1px solid var(--line); padding: 14px 10px; min-height: var(--tap); gap: 12px; }
+  .convo-item:hover { background: var(--nav-selected); }
+  .convo-avatar { width: 44px; height: 44px; min-width: 44px; background: var(--soft-blue) !important; color: var(--blue-text); font-size: var(--t-item); font-weight: 600; }
+  .convo-phone { font-size: var(--t-item); font-weight: 600; color: var(--text); }
+  .convo-time { font-size: var(--t-small); color: var(--text-quiet); }
+  .convo-preview { font-size: var(--t-body); color: var(--text-quiet); }
+  .unread-badge { width: 10px; height: 10px; background: var(--button); }
+  .order-card { padding: 14px var(--margin); border-bottom: 1px solid var(--line); min-height: var(--tap); }
+  .order-card:hover { background: var(--nav-selected); }
+  .order-card-phone { font-size: var(--t-item); font-weight: 600; }
+  .order-card-meta { font-size: var(--t-body); color: var(--text-quiet); }
+  .order-card-right { text-align: end; }
+  .order-card-total { font-size: var(--t-item); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .order-status-pill { display: inline-flex; align-items: center; height: var(--badge-h); box-sizing: border-box; margin-top: 4px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--r-pill); font-size: var(--t-small); font-weight: 600; text-transform: none; letter-spacing: 0; }
+  .order-status-PENDING { background: var(--badge-amber-bg); color: var(--badge-amber-text); border-color: var(--badge-amber-border); }
+  .order-status-SHIPPED { background: transparent; color: var(--blue-text); border-color: var(--blue-border); }
+  .order-status-DELIVERED { background: var(--badge-green-bg); color: var(--badge-green-text); border-color: var(--badge-green-border); }
+  .order-status-CANCELLED, .order-status-RETURN { background: var(--badge-red-bg); color: var(--badge-red-text); border-color: var(--badge-red-border); }
+  #orders-title, #orders-box-title { font-family: var(--font-display); font-size: var(--t-title); font-weight: 500; }
+  .order-filter-pill { position: relative; height: var(--h-chip); box-sizing: border-box; padding: 0 16px; border-radius: var(--r-pill); background: transparent; color: var(--text); border: 1px solid var(--line); font-size: var(--t-body); font-weight: 600; }
+  .order-filter-pill::after { content: ""; position: absolute; inset-block: -4px; inset-inline: 0; }
+  .order-filter-pill.active { background: var(--button); color: var(--button-text); border-color: var(--button); }
+  #orders-loading, #orders-empty { color: var(--text-quiet); font-size: var(--t-item); }
+  /* w1-design-lists:css:end */
   /* w1-model-picker:css:start */
   #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
   #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
