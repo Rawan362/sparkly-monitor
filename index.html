@@ -4287,6 +4287,24 @@
     #w1sh-wrap button { width: 100%; margin-right: 0 !important; }
   }
   /* w1-shipping-window:css:end */
+  /* w1-design-shell:css:start - the app shell in the final design (colours, sizes and motion only; the layout and what each button does are unchanged) */
+  #sidebar { background: var(--sidebar); border-inline-end: 1px solid var(--line); border-right: 0; }
+  #sidebar-header h1 { font-family: var(--font-display); font-size: var(--t-title); font-weight: 500; letter-spacing: -0.2px; line-height: 1.15; }
+  #sidebar-header p { font-size: var(--t-small); color: var(--text-quiet); }
+  #sidebar-bottom-nav { background: var(--card); border-top: 1px solid var(--line); min-height: var(--nav-h); box-sizing: border-box; padding: 6px 6px calc(10px + env(safe-area-inset-bottom)); }
+  .bottom-nav-item { min-width: 62px; min-height: var(--tap); gap: 4px; padding: 6px 0; border-radius: 14px; color: var(--text-quiet); }
+  .bottom-nav-item svg { width: 26px; height: 26px; stroke-width: 1.6; fill: none; }
+  .bottom-nav-item span { font-size: var(--t-small); font-weight: 500; }
+  .bottom-nav-item.active { color: var(--button); }
+  .bottom-nav-item.active svg { stroke-width: 2; fill: none; }
+  .bottom-nav-item.active span { font-weight: 600; }
+  .bottom-nav-item:hover { background: var(--nav-selected); }
+  .bottom-nav-item:focus-visible { outline: 3px solid var(--button); outline-offset: -3px; }
+  @keyframes screen-fade-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  #main.screen-transition, #chats-tab-content.screen-transition, #settings-tab-content.screen-transition, #language-tab-content.screen-transition, #devices-tab-content.screen-transition, #appearance-tab-content.screen-transition { animation: screen-fade-in var(--dur-screen) var(--ease); }
+  @keyframes screen-slide-in { from { opacity: 0; transform: translateX(var(--slide-x, 18px)); } to { opacity: 1; transform: translateX(0); } }
+  .screen-transition-slide { animation: screen-slide-in var(--dur-push) var(--ease); }
+  /* w1-design-shell:css:end */
   /* w1-model-picker:css:start */
   #w1mp { margin: 16px 0; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
   #w1mp h3, #w1mp2 h3 { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
