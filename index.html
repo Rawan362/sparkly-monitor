@@ -4457,6 +4457,31 @@
   .w1adv-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   #w1adv-wrap input[type="text"], #w1adv-wrap textarea { width: 100%; min-height: 44px; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); }
   #w1adv-wrap ::placeholder { color: var(--w1-subtle); opacity: 1; }
+  /* w1-reply-timing:css:start - the reply timing test window (theme tokens only) */
+  #w1ab-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+  #w1ab-overlay.open { display: flex; }
+  #w1ab-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  #w1ab-head { display: flex; align-items: center; gap: 8px; }
+  #w1ab-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+  #w1ab-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+  .w1ab-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font-size: 15px; font-weight: 600; cursor: pointer; }
+  .w1ab-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  #w1ab-save, #w1ab-done { min-height: 48px; padding: 0 22px; border: 0; border-radius: 24px; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); font-size: 16px; font-weight: 600; cursor: pointer; }
+  #w1ab-save:disabled { opacity: 0.55; cursor: not-allowed; }
+  #w1ab-done { background: transparent; color: var(--text); border: 1px solid var(--line, var(--border)); }
+  #w1ab-close:focus-visible, .w1ab-btn:focus-visible, #w1ab-save:focus-visible, #w1ab-done:focus-visible, .w1ab-var input:focus-visible { outline: 3px solid var(--blue-border, var(--accent)); outline-offset: 2px; }
+  .w1ab-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); }
+  .w1ab-note.warn { color: var(--badge-amber-text, var(--text)); }
+  .w1ab-note.error { color: var(--accent-red, var(--danger)); }
+  .w1ab-var { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .w1ab-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-quiet, var(--text-muted)); }
+  .w1ab-var input { min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--card, var(--panel)); color: var(--text); font-size: 16px; width: 100%; }
+  .w1ab-var input[readonly] { background: var(--soft-blue, transparent); }
+  .w1ab-var-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+  .w1ab-var-name { flex: 1; font-weight: 600; }
+  #w1ab-total { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .w1ab-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  /* w1-reply-timing:css:end */
   .w1adv-btn:focus-visible, .w1adv-ad:focus-visible, #w1adv-wrap input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .w1adv-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 4px 0; border-top: 1px solid var(--border); }
   .w1adv-row:first-of-type { border-top: none; }
@@ -28027,5 +28052,131 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-reply-timing:js:start - the reply timing test: variants with a wait time and a share of customers (the last share is calculated) -->
+<script>
+const W1_AB_URL = 'https://sparklly.site/webhook/seller-reply-timing';
+const W1_AB = { flag: false, variants: [], previous: null, seq: 0, busy: false, enabled: true };
+const W1_AB_MAX = 6;
+const W1_AB_KEYS = ['a', 'b', 'c', 'd', 'e', 'f'];
+const W1_AB_FIELDS = [{ key: 'firstWaitSeconds', label: 'First reply wait (seconds)', max: 3600 }, { key: 'fastWaitSeconds', label: 'Fast reply wait (seconds)', max: 3600 }, { key: 'windowSeconds', label: 'Open chat window (seconds)', max: 86400 }];
+const W1_AB_TEXT = { title: 'Reply timing test', loading: 'Loading...', notAvailable: 'This is not available yet.', relogin: 'Please sign in again.', failed: 'Could not load the reply timing.', saveFailed: 'Could not save. Nothing was changed.', saved: 'Saved.', undone: 'Undone.', close: 'Close', done: 'Done', save: 'Save', undo: 'Undo', add: 'Add a variant', remove: 'Remove', share: 'Share of customers (%)', calc: 'Calculated', hint: 'Each customer keeps the same timing for 24 hours, then it is picked again. The old Reply delay setting is used when this is off or has no variants.', off: 'The test is not switched on yet. You can prepare the variants now.', badShare: 'Each share must be a whole number from 1 to 99 (one variant alone is 100), and the shares must add up to 100.', over: 'The shares add up to more than 100.', badTiming: 'Each wait must be a whole number of seconds: up to 3600 for the waits and up to 86400 for the chat window.', open: 'Reply timing test...', errors: { not_logged_in: 'Please sign in again.', bad_variants: 'Please check the variants.', share_over_100: 'The shares add up to more than 100.', bad_timing: 'Each wait must be a whole number of seconds: up to 3600 for the waits and up to 86400 for the chat window.', too_many_variants: 'There can be at most 6 variants.', not_available: 'This is not available yet.', not_saved: 'Could not save. Nothing was changed.', unconfirmed: 'The change could not be confirmed. Please check and try again.' } };
+function w1AbEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+async function w1AbCall(body) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) throw new Error(W1_AB_TEXT.relogin);
+  let r; try { r = await fetch(W1_AB_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) }); } catch (e) { throw new Error(W1_AB_TEXT.notAvailable); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_AB_TEXT.notAvailable);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const code = j && (j.error || j.code); throw new Error((code && W1_AB_TEXT.errors[code]) || (body.action === 'set' ? W1_AB_TEXT.saveFailed : W1_AB_TEXT.failed)); }
+  return j;
+}
+function w1AbNote(text, kind) { const n = document.getElementById('w1ab-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1ab-note' + (kind ? ' ' + kind : ''); }
+function w1AbClone(v) { return { key: v.key, label: v.label, firstWaitSeconds: v.firstWaitSeconds, windowSeconds: v.windowSeconds, fastWaitSeconds: v.fastWaitSeconds, sharePercent: v.sharePercent }; }
+function w1AbInt(v) { const s = String(v == null ? '' : v).trim(); return /^\d+$/.test(s) ? Number(s) : null; }
+function w1AbLastShare() {
+  const vs = W1_AB.variants; if (vs.length === 1) return 100;
+  let sum = 0; for (let i = 0; i < vs.length - 1; i++) { const n = w1AbInt(vs[i].sharePercent); if (n == null) return null; sum += n; }
+  return 100 - sum;
+}
+function w1AbCheck() {
+  const vs = W1_AB.variants;
+  if (!vs.length) return W1_AB_TEXT.badShare;
+  for (let i = 0; i < vs.length; i++) {
+    const v = vs[i];
+    if (w1AbInt(v.firstWaitSeconds) == null || w1AbInt(v.fastWaitSeconds) == null || w1AbInt(v.windowSeconds) == null || w1AbInt(v.firstWaitSeconds) > 3600 || w1AbInt(v.fastWaitSeconds) > 3600 || w1AbInt(v.windowSeconds) > 86400) return W1_AB_TEXT.badTiming;
+  }
+  if (vs.length === 1) return '';
+  let sum = 0;
+  for (let i = 0; i < vs.length - 1; i++) { const n = w1AbInt(vs[i].sharePercent); if (n == null || n < 1 || n > 99) return W1_AB_TEXT.badShare; sum += n; }
+  if (sum > 99) return sum >= 100 ? W1_AB_TEXT.over : W1_AB_TEXT.badShare;
+  return '';
+}
+function w1AbRefresh() {
+  const last = w1AbLastShare(); const vs = W1_AB.variants;
+  if (vs.length) { vs[vs.length - 1].sharePercent = last == null ? '' : last; const li = document.querySelector('.w1ab-var[data-index="' + (vs.length - 1) + '"] input[data-field="sharePercent"]'); if (li) li.value = last == null ? '' : String(last); }
+  const t = document.getElementById('w1ab-total'); const bad = w1AbCheck();
+  if (t) { let sum = 0; vs.forEach(function (v) { const n = w1AbInt(v.sharePercent); if (n != null) sum += n; }); t.textContent = 'Total: ' + sum + '%'; }
+  const s = document.getElementById('w1ab-save'); if (s) s.disabled = !!bad || W1_AB.busy;
+  const m = document.getElementById('w1ab-msg'); if (m) { m.textContent = bad; m.style.display = bad ? '' : 'none'; }
+  const a = document.getElementById('w1ab-add'); if (a) a.disabled = vs.length >= W1_AB_MAX;
+  const u = document.getElementById('w1ab-undo'); if (u) u.style.display = W1_AB.previous ? '' : 'none';
+}
+function w1AbDraw() {
+  const list = document.getElementById('w1ab-list'); if (!list) return; list.textContent = '';
+  const vs = W1_AB.variants;
+  vs.forEach(function (v, i) {
+    const card = w1AbEl('div', '', 'w1ab-var'); card.dataset.index = String(i);
+    const head = w1AbEl('div', '', 'w1ab-var-head'); head.appendChild(w1AbEl('span', 'Variant ' + (v.label || v.key || String(i + 1)), 'w1ab-var-name'));
+    if (vs.length > 1) { const rm = w1AbEl('button', W1_AB_TEXT.remove, 'w1ab-btn'); rm.type = 'button'; rm.addEventListener('click', function () { vs.splice(i, 1); w1AbDraw(); }); head.appendChild(rm); }
+    card.appendChild(head);
+    W1_AB_FIELDS.forEach(function (f) {
+      const lab = w1AbEl('label', f.label, 'w1ab-field'); const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.dataset.field = f.key; inp.value = v[f.key] == null ? '' : String(v[f.key]);
+      inp.addEventListener('input', function () { v[f.key] = inp.value.trim(); w1AbRefresh(); }); lab.appendChild(inp); card.appendChild(lab);
+    });
+    const isLast = i === vs.length - 1; const lab = w1AbEl('label', isLast ? W1_AB_TEXT.share + ' - ' + W1_AB_TEXT.calc : W1_AB_TEXT.share, 'w1ab-field'); const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.dataset.field = 'sharePercent'; inp.value = v.sharePercent == null ? '' : String(v.sharePercent);
+    if (isLast) { inp.readOnly = true; inp.setAttribute('aria-readonly', 'true'); } else { inp.addEventListener('input', function () { v.sharePercent = inp.value.trim(); w1AbRefresh(); }); }
+    lab.appendChild(inp); card.appendChild(lab); list.appendChild(card);
+  });
+  w1AbRefresh();
+}
+function w1AbSet(j) { W1_AB.variants = (Array.isArray(j.variants) ? j.variants : []).map(w1AbClone); }
+async function w1AbLoad() {
+  const seq = ++W1_AB.seq; w1AbNote(W1_AB_TEXT.loading, ''); W1_AB.busy = true;
+  try {
+    const j = await w1AbCall({ action: 'get' }); if (seq !== W1_AB.seq) return;
+    if (j.columnsReady === false) throw new Error(W1_AB_TEXT.notAvailable);
+    w1AbSet(j); W1_AB.enabled = j.enabled !== false; W1_AB.previous = null;
+    if (!W1_AB.variants.length) W1_AB.variants = [{ key: 'a', label: 'A', firstWaitSeconds: 30, windowSeconds: 0, fastWaitSeconds: 10, sharePercent: 100 }];
+    w1AbNote(W1_AB.enabled ? W1_AB_TEXT.hint : W1_AB_TEXT.off + ' ' + W1_AB_TEXT.hint, ''); W1_AB.busy = false; w1AbDraw();
+  } catch (e) { if (seq !== W1_AB.seq) return; W1_AB.busy = false; W1_AB.variants = []; w1AbDraw(); w1AbNote(e && e.message ? e.message : W1_AB_TEXT.failed, 'error'); const s = document.getElementById('w1ab-save'); if (s) s.disabled = true; const a = document.getElementById('w1ab-add'); if (a) a.disabled = true; }
+}
+async function w1AbSave() {
+  if (W1_AB.busy || w1AbCheck()) return;
+  const vs = W1_AB.variants.map(function (v, i) { return { key: v.key, label: v.label, firstWaitSeconds: w1AbInt(v.firstWaitSeconds), windowSeconds: w1AbInt(v.windowSeconds), fastWaitSeconds: w1AbInt(v.fastWaitSeconds), sharePercent: i === W1_AB.variants.length - 1 ? (W1_AB.variants.length === 1 ? 100 : w1AbLastShare()) : w1AbInt(v.sharePercent) }; });
+  W1_AB.busy = true; w1AbRefresh(); w1AbNote('', '');
+  try { const j = await w1AbCall({ action: 'set', variants: vs }); w1AbSet(j); W1_AB.previous = Array.isArray(j.previous) ? j.previous : null; W1_AB.busy = false; w1AbDraw(); w1AbNote(W1_AB_TEXT.saved, ''); }
+  catch (e) { W1_AB.busy = false; w1AbRefresh(); w1AbNote(e && e.message ? e.message : W1_AB_TEXT.saveFailed, 'error'); }
+}
+async function w1AbUndo() {
+  if (W1_AB.busy || !W1_AB.previous) return;
+  W1_AB.busy = true; w1AbRefresh();
+  try { const j = await w1AbCall({ action: 'set', variants: W1_AB.previous }); w1AbSet(j); W1_AB.previous = null; W1_AB.busy = false; w1AbDraw(); w1AbNote(W1_AB_TEXT.undone, ''); }
+  catch (e) { W1_AB.busy = false; w1AbRefresh(); w1AbNote(e && e.message ? e.message : W1_AB_TEXT.saveFailed, 'error'); }
+}
+function w1AbAdd() {
+  const vs = W1_AB.variants; if (vs.length >= W1_AB_MAX) return;
+  const key = W1_AB_KEYS.find(function (k) { return !vs.some(function (v) { return v.key === k; }); }) || String(vs.length + 1);
+  const base = vs[vs.length - 1] || { firstWaitSeconds: 30, windowSeconds: 0, fastWaitSeconds: 10 };
+  const prev = vs[vs.length - 1]; const nv = { key: key, label: key.toUpperCase(), firstWaitSeconds: base.firstWaitSeconds, windowSeconds: base.windowSeconds, fastWaitSeconds: base.fastWaitSeconds, sharePercent: '' };
+  if (prev && vs.length === 1) prev.sharePercent = '';
+  vs.push(nv); w1AbDraw();
+}
+function w1AbClose() { W1_AB.seq++; const o = document.getElementById('w1ab-overlay'); if (o) o.classList.remove('open'); }
+function w1AbBuild() {
+  if (document.getElementById('w1ab-overlay')) return;
+  const o = w1AbEl('div', '', '', 'w1ab-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1ab-title');
+  const box = w1AbEl('div', '', '', 'w1ab-box'); const head = w1AbEl('div', '', '', 'w1ab-head');
+  head.appendChild(w1AbEl('h2', W1_AB_TEXT.title, '', 'w1ab-title'));
+  const x = w1AbEl('button', '', '', 'w1ab-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_AB_TEXT.close); x.addEventListener('click', w1AbClose); head.appendChild(x);
+  box.appendChild(head); box.appendChild(w1AbEl('p', '', 'w1ab-note', 'w1ab-note')); box.appendChild(w1AbEl('div', '', '', 'w1ab-list'));
+  box.appendChild(w1AbEl('p', '', 'w1ab-note error', 'w1ab-msg')); box.appendChild(w1AbEl('div', '', '', 'w1ab-total'));
+  const acts = w1AbEl('div', '', 'w1ab-actions');
+  const add = w1AbEl('button', W1_AB_TEXT.add, 'w1ab-btn', 'w1ab-add'); add.type = 'button'; add.addEventListener('click', w1AbAdd); acts.appendChild(add);
+  const sv = w1AbEl('button', W1_AB_TEXT.save, '', 'w1ab-save'); sv.type = 'button'; sv.addEventListener('click', w1AbSave); acts.appendChild(sv);
+  const un = w1AbEl('button', W1_AB_TEXT.undo, 'w1ab-btn', 'w1ab-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1AbUndo); acts.appendChild(un);
+  box.appendChild(acts);
+  const d = w1AbEl('button', W1_AB_TEXT.done, '', 'w1ab-done'); d.type = 'button'; d.addEventListener('click', w1AbClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1AbClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1AbClose(); });
+  document.body.appendChild(o);
+}
+function w1AbOpen() { if (!W1_AB.flag) return; w1AbBuild(); W1_AB.variants = []; W1_AB.previous = null; w1AbDraw(); document.getElementById('w1ab-overlay').classList.add('open'); w1AbLoad(); }
+window.w1AbOpen = w1AbOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_AB.flag) return; const sel = document.getElementById('biz-reply-delay'); if (!sel || !sel.parentNode) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1ab-entry'; b.className = 'w1ab-btn'; b.textContent = W1_AB_TEXT.open; b.style.marginTop = '8px'; b.addEventListener('click', w1AbOpen);
+  sel.parentNode.appendChild(b);
+});
+</script>
+<!-- w1-reply-timing:js:end -->
 </body>
 </html>
