@@ -4481,6 +4481,16 @@
   .w1ab-var-name { flex: 1; font-weight: 600; }
   #w1ab-total { font-weight: 600; font-variant-numeric: tabular-nums; }
   .w1ab-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #w1ab-results { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line, var(--border)); padding-top: 12px; }
+  #w1ab-results h3 { margin: 0; font-size: 16px; font-weight: 600; }
+  #w1ab-res-range { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #w1ab-res-range input { min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--card, var(--panel)); color: var(--text); font-size: 16px; width: 150px; }
+  #w1ab-res-range input:focus-visible { outline: 3px solid var(--blue-border, var(--accent)); outline-offset: 2px; }
+  #w1ab-res-wrap { overflow-x: auto; }
+  #w1ab-res-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  #w1ab-res-table th, #w1ab-res-table td { padding: 8px; border-bottom: 1px solid var(--line, var(--border)); text-align: end; white-space: nowrap; }
+  #w1ab-res-table th:first-child, #w1ab-res-table td:first-child { text-align: start; font-weight: 600; }
+  #w1ab-res-table th { font-size: 12px; font-weight: 600; color: var(--text-quiet, var(--text-muted)); }
   /* w1-reply-timing:css:end */
   .w1adv-btn:focus-visible, .w1adv-ad:focus-visible, #w1adv-wrap input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .w1adv-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 4px 0; border-top: 1px solid var(--border); }
@@ -28151,7 +28161,50 @@ function w1AbAdd() {
   if (prev && vs.length === 1) prev.sharePercent = '';
   vs.push(nv); w1AbDraw();
 }
-function w1AbClose() { W1_AB.seq++; const o = document.getElementById('w1ab-overlay'); if (o) o.classList.remove('open'); }
+const W1_AB_RES = { seq: 0, busy: false };
+const W1_AB_RES_COLS = [{ key: 'setSharePercent', label: 'Set share (%)' }, { key: 'actualSharePercent', label: 'Actual share (%)' }, { key: 'chats', label: 'Chats' }, { key: 'wroteBack', label: 'Wrote back' }, { key: 'orders', label: 'Orders' }];
+const W1_AB_RES_TEXT = { title: 'Results', from: 'From (YYYY-MM-DD)', to: 'To (YYYY-MM-DD)', show: 'Show results', loading: 'Loading...', badDates: 'Use dates like 2026-12-01, with the first date not after the last, and at most 92 days apart.', notAvailable: 'Results are not available yet.', failed: 'Could not load the results.', none: 'No variants in these dates yet.', truncated: 'Only part of the data is shown.', total: 'Chats counted: ' };
+function w1AbResDays(from, to) { const a = Date.parse(from + 'T00:00:00Z'); const b = Date.parse(to + 'T00:00:00Z'); return isNaN(a) || isNaN(b) ? null : Math.round((b - a) / 86400000); }
+function w1AbResDates() {
+  const re = /^\d{4}-\d{2}-\d{2}$/; const from = document.getElementById('w1ab-res-from').value.trim(); const to = document.getElementById('w1ab-res-to').value.trim();
+  if (!re.test(from) || !re.test(to)) return null; const d = w1AbResDays(from, to); if (d == null || d < 0 || d > 92) return null;
+  return { from: from, to: to };
+}
+function w1AbResNote(text, kind) { const n = document.getElementById('w1ab-res-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1ab-note' + (kind ? ' ' + kind : ''); }
+function w1AbResNum(v) { if (v == null || !isFinite(Number(v))) return '-'; const n = Number(v); return (Math.round(n * 100) / 100).toLocaleString(); }
+function w1AbResClear() { W1_AB_RES.seq++; const b = document.getElementById('w1ab-res-body'); if (b) b.textContent = ''; w1AbResNote('', ''); }
+function w1AbResRender(j) {
+  const body = document.getElementById('w1ab-res-body'); if (!body) return; body.textContent = '';
+  const vs = Array.isArray(j.variants) ? j.variants : [];
+  vs.forEach(function (v) {
+    const tr = document.createElement('tr'); const nm = document.createElement('td'); nm.textContent = 'Variant ' + (v.label || v.key || '-'); tr.appendChild(nm);
+    W1_AB_RES_COLS.forEach(function (c) { const td = document.createElement('td'); td.textContent = w1AbResNum(v[c.key]); tr.appendChild(td); });
+    body.appendChild(tr);
+  });
+  const parts = [];
+  if (j.enough === false && typeof j.message === 'string' && j.message) parts.push(j.message.slice(0, 200));
+  else if (!vs.length) parts.push(W1_AB_RES_TEXT.none);
+  if (j.truncated) parts.push(W1_AB_RES_TEXT.truncated);
+  if (j.totalChats != null && isFinite(Number(j.totalChats))) parts.push(W1_AB_RES_TEXT.total + w1AbResNum(j.totalChats));
+  w1AbResNote(parts.join(' '), j.enough === false ? 'warn' : '');
+}
+async function w1AbResLoad() {
+  const dates = w1AbResDates(); if (!dates) { w1AbResNote(W1_AB_RES_TEXT.badDates, 'error'); return; }
+  const seq = ++W1_AB_RES.seq; w1AbResNote(W1_AB_RES_TEXT.loading, '');
+  try { const j = await w1AbCall({ action: 'results', from: dates.from, to: dates.to }); if (seq !== W1_AB_RES.seq) return; w1AbResRender(j); }
+  catch (e) { if (seq !== W1_AB_RES.seq) return; const b = document.getElementById('w1ab-res-body'); if (b) b.textContent = ''; w1AbResNote(e && e.message ? e.message : W1_AB_RES_TEXT.failed, 'error'); }
+}
+function w1AbResBuild(box) {
+  const sec = w1AbEl('div', '', '', 'w1ab-results'); sec.appendChild(w1AbEl('h3', W1_AB_RES_TEXT.title));
+  const range = w1AbEl('div', '', '', 'w1ab-res-range'); const now = new Date(); const toD = now.toISOString().slice(0, 10); const fromD = new Date(now.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+  [['from', W1_AB_RES_TEXT.from, fromD], ['to', W1_AB_RES_TEXT.to, toD]].forEach(function (p) { const i = document.createElement('input'); i.id = 'w1ab-res-' + p[0]; i.type = 'text'; i.inputMode = 'numeric'; i.value = p[2]; i.setAttribute('aria-label', p[1]); i.placeholder = p[1]; range.appendChild(i); });
+  const go = w1AbEl('button', W1_AB_RES_TEXT.show, 'w1ab-btn', 'w1ab-res-go'); go.type = 'button'; go.addEventListener('click', w1AbResLoad); range.appendChild(go); sec.appendChild(range);
+  sec.appendChild(w1AbEl('p', '', 'w1ab-note', 'w1ab-res-note'));
+  const wrap = w1AbEl('div', '', '', 'w1ab-res-wrap'); const table = document.createElement('table'); table.id = 'w1ab-res-table';
+  const thead = document.createElement('thead'); const hr = document.createElement('tr'); hr.appendChild(w1AbEl('th', '')); W1_AB_RES_COLS.forEach(function (c) { hr.appendChild(w1AbEl('th', c.label)); }); thead.appendChild(hr); table.appendChild(thead);
+  const tb = document.createElement('tbody'); tb.id = 'w1ab-res-body'; table.appendChild(tb); wrap.appendChild(table); sec.appendChild(wrap); box.appendChild(sec);
+}
+function w1AbClose() { W1_AB.seq++; W1_AB_RES.seq++; const o = document.getElementById('w1ab-overlay'); if (o) o.classList.remove('open'); }
 function w1AbBuild() {
   if (document.getElementById('w1ab-overlay')) return;
   const o = w1AbEl('div', '', '', 'w1ab-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1ab-title');
@@ -28165,11 +28218,12 @@ function w1AbBuild() {
   const sv = w1AbEl('button', W1_AB_TEXT.save, '', 'w1ab-save'); sv.type = 'button'; sv.addEventListener('click', w1AbSave); acts.appendChild(sv);
   const un = w1AbEl('button', W1_AB_TEXT.undo, 'w1ab-btn', 'w1ab-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1AbUndo); acts.appendChild(un);
   box.appendChild(acts);
+  w1AbResBuild(box);
   const d = w1AbEl('button', W1_AB_TEXT.done, '', 'w1ab-done'); d.type = 'button'; d.addEventListener('click', w1AbClose); box.appendChild(d);
   o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1AbClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1AbClose(); });
   document.body.appendChild(o);
 }
-function w1AbOpen() { if (!W1_AB.flag) return; w1AbBuild(); W1_AB.variants = []; W1_AB.previous = null; w1AbDraw(); document.getElementById('w1ab-overlay').classList.add('open'); w1AbLoad(); }
+function w1AbOpen() { if (!W1_AB.flag) return; w1AbBuild(); W1_AB.variants = []; W1_AB.previous = null; w1AbResClear(); w1AbDraw(); document.getElementById('w1ab-overlay').classList.add('open'); w1AbLoad(); }
 window.w1AbOpen = w1AbOpen;
 document.addEventListener('DOMContentLoaded', function () {
   if (!W1_AB.flag) return; const sel = document.getElementById('biz-reply-delay'); if (!sel || !sel.parentNode) return;

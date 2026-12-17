@@ -97,3 +97,22 @@ test('ON: door not live, not ready and a refused save give a plain note and chan
   assert.match(await page.textContent('#w1ab-note'), /Could not save/); assert.equal(await page.evaluate(() => document.getElementById('w1ab-undo').style.display), 'none');
   on = false; await page.close();
 });
+
+test('ON: Results part shows counts per variant with the door words, "Not enough data yet" as given, dates up to 92 days, nothing customer-specific', { skip }, async () => {
+  const ROWS = [{ key: 'a', label: 'A', setSharePercent: 60, actualSharePercent: 58.5, chats: 12, wroteBack: 9, orders: 2 }, { key: 'b', label: 'B', setSharePercent: 40, actualSharePercent: 41.5, chats: 8, wroteBack: 5, orders: null }];
+  const { page, seen } = await open(true, (b) => b.action === 'get' ? { json: { ok: true, columnsReady: true, enabled: true, variants: [V('a', 60), V('b', 40)] } } : { json: { ok: true, from: b.from, to: b.to, truncated: true, totalChats: 20, enough: false, message: 'Not enough data yet', variants: ROWS } });
+  await page.evaluate(() => w1AbOpen()); await page.waitForTimeout(400);
+  const ths = await page.evaluate(() => [...document.querySelectorAll('#w1ab-res-table th')].map((t) => t.textContent)); assert.deepEqual(ths, ['', 'Set share (%)', 'Actual share (%)', 'Chats', 'Wrote back', 'Orders']);
+  await page.fill('#w1ab-res-from', '2026-01-01'); await page.fill('#w1ab-res-to', '2026-06-01'); await page.click('#w1ab-res-go');
+  assert.match(await page.textContent('#w1ab-res-note'), /at most 92 days/); assert.equal(seen.bodies.filter((b) => b.action === 'results').length, 0, 'bad range sends nothing');
+  await page.fill('#w1ab-res-from', '2026-12-01'); await page.fill('#w1ab-res-to', '2026-12-07'); await page.click('#w1ab-res-go'); await page.waitForTimeout(300);
+  assert.deepEqual(seen.bodies.filter((b) => b.action === 'results')[0], { token: 'test-token', action: 'results', from: '2026-12-01', to: '2026-12-07' });
+  const rows = await page.evaluate(() => [...document.querySelectorAll('#w1ab-res-body tr')].map((tr) => [...tr.children].map((td) => td.textContent)));
+  assert.deepEqual(rows, [['Variant A', '60', '58.5', '12', '9', '2'], ['Variant B', '40', '41.5', '8', '5', '-']]);
+  const note = await page.textContent('#w1ab-res-note'); assert.match(note, /Not enough data yet/); assert.match(note, /Only part/); assert.match(note, /Chats counted: 20/);
+  assert.ok((await page.evaluate(() => [...document.querySelectorAll('#w1ab-res-range input, #w1ab-res-go')].map((e) => Math.round(e.getBoundingClientRect().height)))).every((x) => x >= 44));
+  await page.close();
+  const p2 = await open(true, (b) => b.action === 'get' ? { json: { ok: true, columnsReady: true, enabled: true, variants: [V('a', 100)] } } : { status: 503, json: { ok: false, error: 'not_available' } });
+  await p2.page.evaluate(() => w1AbOpen()); await p2.page.waitForTimeout(400); await p2.page.click('#w1ab-res-go'); await p2.page.waitForTimeout(300);
+  assert.match(await p2.page.textContent('#w1ab-res-note'), /not available yet/); on = false; await p2.page.close();
+});
