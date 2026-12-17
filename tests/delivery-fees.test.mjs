@@ -45,7 +45,7 @@ test('ON: list with the door currency; add, edit, remove and undo send exactly w
   let fees = [{ id: 'f1', parcelType: 'Normal parcel', carrier: 'co1', amount: 1500, currency: 'TST' }, { id: 'f2', parcelType: 'Big parcel', carrier: null, amount: 40, currency: 'TST' }]; let n = 3;
   const { page, seen } = await open(true, (b) => {
     if (b.action === 'list') return { json: { ok: true, fees, currency: 'TST', carriers: [{ key: 'co1', name: 'Test Express' }] } };
-    if (b.action === 'add') { if (fees.some((f) => f.parcelType === b.parcelType && f.carrier === b.carrier)) return { json: { ok: false, error: 'duplicate', message: 'x' } }; const f = { id: 'f' + n++, parcelType: b.parcelType, carrier: b.carrier, amount: b.amount, currency: 'TST' }; fees = [...fees, f]; return { json: { ok: true, fee: f } }; }
+    if (b.action === 'add') { if (fees.some((f) => f.parcelType === b.parcelType && f.carrier === b.carrier)) return { json: { ok: false, error: 'duplicate', message: 'x' } }; const f = { id: b.id || 'f' + n++, parcelType: b.parcelType, carrier: b.carrier, amount: b.amount, currency: 'TST' }; fees = [...fees, f]; return { json: { ok: true, fee: f } }; }
     if (b.action === 'edit') { const i = fees.findIndex((f) => f.id === b.id); const prev = fees[i]; fees = fees.map((f) => f.id === b.id ? { ...f, parcelType: b.parcelType, carrier: b.carrier, amount: b.amount } : f); return { json: { ok: true, fee: fees[i], previous: prev } }; }
     if (b.action === 'remove') { const prev = fees.find((f) => f.id === b.id); fees = fees.filter((f) => f.id !== b.id); return { json: { ok: true, previous: prev } }; }
   });
@@ -63,7 +63,7 @@ test('ON: list with the door currency; add, edit, remove and undo send exactly w
   await page.click('#w1fe-undo'); await page.waitForTimeout(300); const un = seen.bodies.filter((b) => b.action === 'edit')[1]; assert.equal(un.amount, 1500); assert.equal(un.id, 'f1');
   await page.click('.w1fe-item:nth-child(2) .w1fe-btn:nth-of-type(2)'); await page.click('.w1fe-confirm .w1fe-btn:nth-of-type(1)'); await page.waitForTimeout(300);
   assert.deepEqual(seen.bodies.find((b) => b.action === 'remove'), { token: 'test-token', action: 'remove', id: 'f2' }); assert.equal((await items()).length, 2);
-  await page.click('#w1fe-undo'); await page.waitForTimeout(300); assert.deepEqual(seen.bodies.filter((b) => b.action === 'add')[1], { token: 'test-token', action: 'add', parcelType: 'Big parcel', amount: 40, carrier: null }); assert.equal((await items()).length, 3);
+  await page.click('#w1fe-undo'); await page.waitForTimeout(300); assert.deepEqual(seen.bodies.filter((b) => b.action === 'add')[1], { token: 'test-token', action: 'add', id: 'f2', parcelType: 'Big parcel', amount: 40, carrier: null }); assert.equal((await items()).length, 3);
   await page.click('#w1fe-addbtn'); await page.fill('#w1fe-parcel', 'Small parcel'); await page.fill('#w1fe-amount', '3'); await page.selectOption('#w1fe-company', 'co1'); await page.click('#w1fe-save'); await page.waitForTimeout(300);
   assert.match(await page.textContent('#w1fe-note'), /already have a fee/);
   assert.ok(seen.bodies.every((b) => !('currency' in b)), 'the web never sends a currency');
@@ -74,4 +74,13 @@ test('ON: list with the door currency; add, edit, remove and undo send exactly w
 test('ON: door not live gives a plain note and no Add', { skip }, async () => {
   const { page } = await open(true); await page.evaluate(() => w1FeOpen()); await page.waitForTimeout(400);
   assert.match(await page.textContent('#w1fe-note'), /not available yet/); assert.equal(await page.evaluate(() => document.getElementById('w1fe-addbtn').disabled), true); on = false; await page.close();
+});
+
+test('ON: no currency set and other door words give plain sentences', { skip }, async () => {
+  for (const [err, re] of [['no_currency', /Set your currency first/], ['too_many', /most delivery fees/]]) {
+    const { page } = await open(true, (b) => b.action === 'list' ? { json: { ok: true, fees: [], currency: '', carriers: [] } } : { json: { ok: false, error: err, message: 'x' } });
+    await page.evaluate(() => w1FeOpen()); await page.waitForTimeout(400); await page.click('#w1fe-addbtn'); await page.fill('#w1fe-parcel', 'A'); await page.fill('#w1fe-amount', '5'); await page.click('#w1fe-save'); await page.waitForTimeout(300);
+    assert.match(await page.textContent('#w1fe-note'), re); await page.close();
+  }
+  on = false;
 });
