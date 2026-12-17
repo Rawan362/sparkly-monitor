@@ -4457,6 +4457,31 @@
   .w1adv-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   #w1adv-wrap input[type="text"], #w1adv-wrap textarea { width: 100%; min-height: 44px; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--w1-edge); background: var(--panel); color: var(--text); }
   #w1adv-wrap ::placeholder { color: var(--w1-subtle); opacity: 1; }
+  /* w1-delivery-fees:css:start - the delivery fees window (theme tokens only) */
+  #w1fe-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+  #w1fe-overlay.open { display: flex; }
+  #w1fe-box { width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  #w1fe-head { display: flex; align-items: center; gap: 8px; }
+  #w1fe-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+  #w1fe-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+  .w1fe-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font-size: 15px; font-weight: 600; cursor: pointer; }
+  .w1fe-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  #w1fe-save, #w1fe-done { min-height: 48px; padding: 0 22px; border-radius: 24px; font-size: 16px; font-weight: 600; cursor: pointer; }
+  #w1fe-save { border: 0; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); }
+  #w1fe-save:disabled { opacity: 0.55; cursor: not-allowed; }
+  #w1fe-done { background: transparent; color: var(--text); border: 1px solid var(--line, var(--border)); }
+  #w1fe-close:focus-visible, .w1fe-btn:focus-visible, #w1fe-save:focus-visible, #w1fe-done:focus-visible, #w1fe-form input:focus-visible, #w1fe-form select:focus-visible { outline: 3px solid var(--blue-border, var(--accent)); outline-offset: 2px; }
+  .w1fe-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); }
+  .w1fe-note.error { color: var(--accent-red, var(--danger)); }
+  .w1fe-item { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .w1fe-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .w1fe-name { font-weight: 600; flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+  .w1fe-amount { font-variant-numeric: tabular-nums; font-weight: 600; }
+  #w1fe-form { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; display: none; flex-direction: column; gap: 10px; }
+  #w1fe-form.open { display: flex; }
+  .w1fe-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-quiet, var(--text-muted)); }
+  #w1fe-form input, #w1fe-form select { min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--card, var(--panel)); color: var(--text); font-size: 16px; width: 100%; }
+  /* w1-delivery-fees:css:end */
   .w1adv-btn:focus-visible, .w1adv-ad:focus-visible, #w1adv-wrap input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .w1adv-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 4px 0; border-top: 1px solid var(--border); }
   .w1adv-row:first-of-type { border-top: none; }
@@ -28027,5 +28052,111 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-delivery-fees:js:start - the seller's own delivery fees by parcel type and shipping company (add, edit, remove, undo) -->
+<script>
+// Every door name and field name is in the ONE block below; if F3a renames something only this block changes.
+const W1_FE_DOOR = { url: 'https://sparklly.site/webhook/shipping-fees', actions: { list: 'list', add: 'add', edit: 'edit', remove: 'remove' }, fields: { fees: 'fees', fee: 'fee', carriers: 'carriers', id: 'id', parcelType: 'parcelType', carrier: 'carrier', amount: 'amount', currency: 'currency', previous: 'previous' } };
+const W1_FE = { flag: false, fees: [], carriers: [], currency: '', editing: null, undo: null, busy: false, seq: 0 };
+const W1_FE_TEXT = { title: 'Delivery fees', intro: 'Set your own delivery fee for each parcel type and shipping company. The amounts are in your own currency.', loading: 'Loading...', empty: 'No delivery fees yet.', notAvailable: 'This is not available yet.', relogin: 'Please sign in again.', failed: 'Could not load the delivery fees.', saveFailed: 'Could not save. Nothing was changed.', close: 'Close', done: 'Done', add: 'Add a fee', edit: 'Edit', remove: 'Remove', save: 'Save', cancel: 'Cancel', undo: 'Undo', sure: 'Remove this fee?', yes: 'Remove', parcel: 'Parcel type (for example Normal parcel)', company: 'Shipping company', any: 'Any company', amount: 'Delivery fee (a number above zero)', saved: 'Saved.', removed: 'Removed.', undone: 'Undone.', badParcel: 'Type a parcel type.', badAmount: 'Type a fee above zero.', open: 'Delivery fees...', errors: { not_logged_in: 'Please sign in again.', bad_amount: 'The fee must be a number above zero.', bad_parcel_type: 'Please type a parcel type.', duplicate: 'You already have a fee for this parcel type and company.', not_found: 'That fee was not found. Please refresh.', not_available: 'This is not available yet.', not_saved: 'Could not save. Nothing was changed.', unconfirmed: 'The change could not be confirmed. Please check the list and try again.', no_seller: 'Please sign out and sign in again.', bad_input: 'Please check what you typed.', bad_carrier: 'Please choose a shipping company from the list.', unknown_carrier: 'That shipping company is not connected.', no_currency: 'Set your currency first.', too_many: 'You have reached the most delivery fees you can keep. Remove one first.', failed: 'Something went wrong. Nothing was changed.' } };
+function w1FeEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+async function w1FeCall(action, extra) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) throw new Error(W1_FE_TEXT.relogin);
+  let r; try { r = await fetch(W1_FE_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_FE_TEXT.notAvailable); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_FE_TEXT.notAvailable);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const code = j && (j.error || j.code); throw new Error((code && W1_FE_TEXT.errors[code]) || (action === W1_FE_DOOR.actions.list ? W1_FE_TEXT.failed : W1_FE_TEXT.saveFailed)); }
+  return j;
+}
+function w1FeNote(text, kind) { const n = document.getElementById('w1fe-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1fe-note' + (kind ? ' ' + kind : ''); }
+function w1FeMoney(f) { const F = W1_FE_DOOR.fields; const n = Number(f[F.amount]); const t = isFinite(n) ? (Math.round(n * 100) / 100).toLocaleString() : '-'; const c = typeof f[F.currency] === 'string' && f[F.currency] ? f[F.currency] : W1_FE.currency; return c ? t + ' ' + c : t; }
+function w1FeCarrierName(key) { const F = W1_FE_DOOR.fields; if (key == null || key === '') return W1_FE_TEXT.any; const c = W1_FE.carriers.find(function (x) { return x.key === key; }); return c && c.name ? c.name : String(key); }
+function w1FeDraw() {
+  const list = document.getElementById('w1fe-list'); if (!list) return; list.textContent = ''; const F = W1_FE_DOOR.fields;
+  W1_FE.fees.forEach(function (f) {
+    const box = w1FeEl('div', '', 'w1fe-item'); const row = w1FeEl('div', '', 'w1fe-row');
+    row.appendChild(w1FeEl('span', f[F.parcelType] || '-', 'w1fe-name')); row.appendChild(w1FeEl('span', w1FeMoney(f), 'w1fe-amount')); box.appendChild(row);
+    box.appendChild(w1FeEl('div', w1FeCarrierName(f[F.carrier]), 'w1fe-note'));
+    const acts = w1FeEl('div', '', 'w1fe-row');
+    const e = w1FeEl('button', W1_FE_TEXT.edit, 'w1fe-btn'); e.type = 'button'; e.addEventListener('click', function () { w1FeForm(f); }); acts.appendChild(e);
+    const r = w1FeEl('button', W1_FE_TEXT.remove, 'w1fe-btn'); r.type = 'button'; r.addEventListener('click', function () { w1FeAsk(box, f); }); acts.appendChild(r);
+    box.appendChild(acts); list.appendChild(box);
+  });
+  if (!W1_FE.fees.length) w1FeNote(W1_FE_TEXT.empty, '');
+  const u = document.getElementById('w1fe-undo'); if (u) u.style.display = W1_FE.undo ? '' : 'none';
+}
+function w1FeAsk(box, f) {
+  const old = box.querySelector('.w1fe-confirm'); if (old) return; const F = W1_FE_DOOR.fields;
+  const row = w1FeEl('div', '', 'w1fe-row w1fe-confirm'); row.appendChild(w1FeEl('span', W1_FE_TEXT.sure, 'w1fe-note'));
+  const y = w1FeEl('button', W1_FE_TEXT.yes, 'w1fe-btn'); y.type = 'button'; y.addEventListener('click', function () { w1FeRemove(f[F.id]); }); row.appendChild(y);
+  const n = w1FeEl('button', W1_FE_TEXT.cancel, 'w1fe-btn'); n.type = 'button'; n.addEventListener('click', function () { row.remove(); }); row.appendChild(n); box.appendChild(row);
+}
+function w1FeForm(f) {
+  const F = W1_FE_DOOR.fields; W1_FE.editing = f ? f[F.id] : null; const form = document.getElementById('w1fe-form'); if (!form) return; form.classList.add('open');
+  document.getElementById('w1fe-parcel').value = f ? (f[F.parcelType] || '') : ''; document.getElementById('w1fe-amount').value = f && f[F.amount] != null ? String(f[F.amount]) : '';
+  const sel = document.getElementById('w1fe-company'); sel.textContent = ''; const any = document.createElement('option'); any.value = ''; any.textContent = W1_FE_TEXT.any; sel.appendChild(any);
+  W1_FE.carriers.forEach(function (c) { const o = document.createElement('option'); o.value = c.key; o.textContent = c.name || c.key; sel.appendChild(o); });
+  sel.value = f && f[F.carrier] != null ? String(f[F.carrier]) : ''; w1FeNote('', ''); document.getElementById('w1fe-parcel').focus();
+}
+function w1FeSet(j) { const F = W1_FE_DOOR.fields; W1_FE.fees = Array.isArray(j[F.fees]) ? j[F.fees] : []; if (Array.isArray(j[F.carriers])) W1_FE.carriers = j[F.carriers]; if (typeof j[F.currency] === 'string') W1_FE.currency = j[F.currency]; }
+async function w1FeLoad() {
+  const seq = ++W1_FE.seq; w1FeNote(W1_FE_TEXT.loading, ''); W1_FE.busy = true;
+  try { const j = await w1FeCall(W1_FE_DOOR.actions.list); if (seq !== W1_FE.seq) return; w1FeSet(j); W1_FE.busy = false; w1FeNote('', ''); w1FeDraw(); const a = document.getElementById('w1fe-addbtn'); if (a) a.disabled = false; }
+  catch (e) { if (seq !== W1_FE.seq) return; W1_FE.busy = false; W1_FE.fees = []; w1FeDraw(); w1FeNote(e && e.message ? e.message : W1_FE_TEXT.failed, 'error'); }
+}
+async function w1FeReload() { try { const j = await w1FeCall(W1_FE_DOOR.actions.list); w1FeSet(j); } catch (e) { /* the list stays as it is */ } w1FeDraw(); }
+function w1FeValues() {
+  const parcel = document.getElementById('w1fe-parcel').value.trim(); const raw = document.getElementById('w1fe-amount').value.trim().replace(/,/g, ''); const amount = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : NaN; const company = document.getElementById('w1fe-company').value;
+  if (!parcel) return { error: W1_FE_TEXT.badParcel }; if (!isFinite(amount) || amount <= 0) return { error: W1_FE_TEXT.badAmount };
+  const F = W1_FE_DOOR.fields; const v = {}; v[F.parcelType] = parcel; v[F.amount] = amount; v[F.carrier] = company === '' ? null : company; return { values: v };
+}
+async function w1FeSave() {
+  if (W1_FE.busy) return; const p = w1FeValues(); if (p.error) { w1FeNote(p.error, 'error'); return; }
+  const F = W1_FE_DOOR.fields; const A = W1_FE_DOOR.actions; const editing = W1_FE.editing; W1_FE.busy = true; w1FeNote('', '');
+  try {
+    const body = editing != null ? Object.assign({ [F.id]: editing }, p.values) : p.values; const j = await w1FeCall(editing != null ? A.edit : A.add, body);
+    W1_FE.undo = null; const prev = j[F.previous];
+    if (editing != null && prev && typeof prev === 'object') { const u = {}; u[F.id] = editing; u[F.parcelType] = prev[F.parcelType]; u[F.amount] = prev[F.amount]; u[F.carrier] = prev[F.carrier] == null ? null : prev[F.carrier]; W1_FE.undo = { action: A.edit, body: u }; }
+    document.getElementById('w1fe-form').classList.remove('open'); W1_FE.editing = null; W1_FE.busy = false; await w1FeReload(); w1FeNote(W1_FE_TEXT.saved, '');
+  } catch (e) { W1_FE.busy = false; w1FeNote(e && e.message ? e.message : W1_FE_TEXT.saveFailed, 'error'); }
+}
+async function w1FeRemove(id) {
+  if (W1_FE.busy) return; const F = W1_FE_DOOR.fields; const A = W1_FE_DOOR.actions; W1_FE.busy = true; w1FeNote('', '');
+  try {
+    const j = await w1FeCall(A.remove, { [F.id]: id }); const prev = j[F.previous]; W1_FE.undo = null;
+    if (prev && typeof prev === 'object') { const u = {}; u[F.id] = prev[F.id]; u[F.parcelType] = prev[F.parcelType]; u[F.amount] = prev[F.amount]; u[F.carrier] = prev[F.carrier] == null ? null : prev[F.carrier]; W1_FE.undo = { action: A.add, body: u }; }
+    W1_FE.busy = false; await w1FeReload(); w1FeNote(W1_FE_TEXT.removed, '');
+  } catch (e) { W1_FE.busy = false; w1FeNote(e && e.message ? e.message : W1_FE_TEXT.saveFailed, 'error'); }
+}
+async function w1FeUndo() {
+  if (W1_FE.busy || !W1_FE.undo) return; const u = W1_FE.undo; W1_FE.busy = true; w1FeNote('', '');
+  try { await w1FeCall(u.action, u.body); W1_FE.undo = null; W1_FE.busy = false; await w1FeReload(); w1FeNote(W1_FE_TEXT.undone, ''); }
+  catch (e) { W1_FE.busy = false; w1FeNote(e && e.message ? e.message : W1_FE_TEXT.saveFailed, 'error'); }
+}
+function w1FeClose() { W1_FE.seq++; const o = document.getElementById('w1fe-overlay'); if (o) o.classList.remove('open'); }
+function w1FeBuild() {
+  if (document.getElementById('w1fe-overlay')) return;
+  const o = w1FeEl('div', '', '', 'w1fe-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1fe-title');
+  const box = w1FeEl('div', '', '', 'w1fe-box'); const head = w1FeEl('div', '', '', 'w1fe-head'); head.appendChild(w1FeEl('h2', W1_FE_TEXT.title, '', 'w1fe-title'));
+  const x = w1FeEl('button', '', '', 'w1fe-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_FE_TEXT.close); x.addEventListener('click', w1FeClose); head.appendChild(x); box.appendChild(head);
+  box.appendChild(w1FeEl('p', W1_FE_TEXT.intro, 'w1fe-note')); box.appendChild(w1FeEl('p', '', 'w1fe-note', 'w1fe-note')); box.appendChild(w1FeEl('div', '', '', 'w1fe-list'));
+  const form = w1FeEl('div', '', '', 'w1fe-form');
+  [['w1fe-parcel', W1_FE_TEXT.parcel, 'input'], ['w1fe-company', W1_FE_TEXT.company, 'select'], ['w1fe-amount', W1_FE_TEXT.amount, 'input']].forEach(function (p) { const lab = w1FeEl('label', p[1], 'w1fe-field'); const c = document.createElement(p[2]); c.id = p[0]; if (p[2] === 'input') { c.type = 'text'; if (p[0] === 'w1fe-amount') c.inputMode = 'decimal'; } lab.appendChild(c); form.appendChild(lab); });
+  const fr = w1FeEl('div', '', 'w1fe-row'); const sv = w1FeEl('button', W1_FE_TEXT.save, '', 'w1fe-save'); sv.type = 'button'; sv.addEventListener('click', w1FeSave); fr.appendChild(sv);
+  const cn = w1FeEl('button', W1_FE_TEXT.cancel, 'w1fe-btn'); cn.type = 'button'; cn.addEventListener('click', function () { form.classList.remove('open'); W1_FE.editing = null; w1FeNote('', ''); }); fr.appendChild(cn); form.appendChild(fr); box.appendChild(form);
+  const acts = w1FeEl('div', '', 'w1fe-row'); const add = w1FeEl('button', W1_FE_TEXT.add, 'w1fe-btn', 'w1fe-addbtn'); add.type = 'button'; add.disabled = true; add.addEventListener('click', function () { w1FeForm(null); }); acts.appendChild(add);
+  const un = w1FeEl('button', W1_FE_TEXT.undo, 'w1fe-btn', 'w1fe-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1FeUndo); acts.appendChild(un); box.appendChild(acts);
+  const d = w1FeEl('button', W1_FE_TEXT.done, '', 'w1fe-done'); d.type = 'button'; d.addEventListener('click', w1FeClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1FeClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1FeClose(); }); document.body.appendChild(o);
+}
+function w1FeOpen() { if (!W1_FE.flag) return; w1FeBuild(); W1_FE.fees = []; W1_FE.undo = null; W1_FE.editing = null; const f = document.getElementById('w1fe-form'); if (f) f.classList.remove('open'); const a = document.getElementById('w1fe-addbtn'); if (a) a.disabled = true; w1FeDraw(); document.getElementById('w1fe-overlay').classList.add('open'); w1FeLoad(); }
+window.w1FeOpen = w1FeOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_FE.flag) return; const mount = document.getElementById('w1sh-mount'); if (!mount || !mount.parentNode) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1fe-entry'; b.className = 'w1fe-btn'; b.textContent = W1_FE_TEXT.open; b.style.margin = '8px 0'; b.addEventListener('click', w1FeOpen);
+  mount.parentNode.insertBefore(b, mount);
+});
+</script>
+<!-- w1-delivery-fees:js:end -->
 </body>
 </html>
