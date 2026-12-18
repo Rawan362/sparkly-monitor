@@ -6015,7 +6015,7 @@ window.addEventListener('beforeunload', () => { debugLog('beforeunload event fir
 window.addEventListener('load', () => { debugLog('=== PAGE LOADED ==='); });
 
 const SUPABASE_URL = 'https://qfmmoobwzuhiimmjixes.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFmbW1vb2J3enVoaWltbWppeGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2OTMzNDcsImV4cCI6MjA5NDI2OTM0N30.ZC81X_-Fe3tjPDhL7s6oemlTJDuIWRnguDIq3ZklxeA';
+const SUPABASE_ANON_KEY = 'sb_publishable_C4cKddAsdshMNCbb3Qj3xw_Govmt4r-';
 // Plain typed text goes through its own small workflow that reports the REAL WhatsApp result.
 // (Photos, files, voice notes and locations still use the older workflow above.)
 const SELLER_SEND_TEXT_WEBHOOK = 'https://sparklly.site/webhook/seller-send-text';
@@ -6073,7 +6073,7 @@ let pollTimer = null;
 
 async function sb(path) {
   const res = await fetch(SUPABASE_URL + '/rest/v1/' + path, {
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Cache-Control': 'no-cache' },
+    headers: { apikey: SUPABASE_ANON_KEY, 'Cache-Control': 'no-cache' },
     cache: 'no-store'
   });
   if (!res.ok) throw new Error('Supabase error ' + res.status);
@@ -6089,7 +6089,7 @@ async function logSystemError(source, message, context) {
     // The Seller Client Logs door first (the seller is taken from the login when there is one); the older direct insert runs when it is not available.
     if (!(await w1ClSend('systemError', { source: source, message: String(message).slice(0, 500), context: context || null }))) await fetch(SUPABASE_URL + '/rest/v1/system_errors', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID || null, source, error_message: String(message).slice(0, 500), context: context || null })
     });
   } catch (e) {} // never let logging itself break the app
@@ -6667,7 +6667,7 @@ function w4DeviceOk(d) { return typeof d === 'string' && /^[A-Za-z0-9_-]{1,64}$/
 async function w4DirectReceipts(device, paths) {
   const resp = await fetch(SUPABASE_URL + '/rest/v1/media_device_receipts?on_conflict=seller_id,object_path,device_id', {
     method: 'POST',
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+    headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify(paths.map(p => ({ seller_id: SELLER_CHAT_ID, object_path: p, device_id: device })))
   });
   return !!resp.ok;
@@ -7655,7 +7655,7 @@ async function updateClientStatusField(phone, field, value) {
   try {
     await fetch(SUPABASE_URL + '/rest/v1/client_status?on_conflict=phone_number,seller_id', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify({ phone_number: phone, seller_id: SELLER_CHAT_ID, [field]: value })
     });
   } catch (e) {}
@@ -7706,7 +7706,7 @@ async function clearChatNow(phone) {
   try {
     await fetch(SUPABASE_URL + '/rest/v1/conversations?phone_number=eq.' + encodeURIComponent(phone) + '&seller_id=eq.' + SELLER_CHAT_ID, {
       method: 'DELETE',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
   } catch (e) {}
   if (activePhone === phone) { activePhone = null; goToChats(); }
@@ -8367,7 +8367,7 @@ window.toggleStarMessage = async function(id, table) {
     const current = rows && rows[0] ? rows[0].starred : false;
     await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ starred: !current })
     });
   } catch (e) {}
@@ -8390,7 +8390,7 @@ window.togglePinMessage = async function(id, table) {
     const current = rows && rows[0] ? rows[0].pinned : false;
     await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ pinned: !current })
     });
   } catch (e) {}
@@ -8435,7 +8435,7 @@ window.deleteMessage = function(id, table) {
         try {
           await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
             method: 'DELETE',
-            headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+            headers: { apikey: SUPABASE_ANON_KEY }
           });
         } catch (e) {}
         if (ahmadChatOpen) renderAhmadChatPanel(true);
@@ -8511,7 +8511,7 @@ window.forwardMessageTo = async function(phone) {
       try {
         await fetch(SUPABASE_URL + '/rest/v1/conversations?wa_message_id=eq.' + encodeURIComponent(data.waMessageId), {
           method: 'PATCH',
-          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
           body: JSON.stringify({ is_forwarded: true })
         });
       } catch (e) {}
@@ -8905,7 +8905,7 @@ window.saveCustomerName = async function(phone) {
         SUPABASE_URL + '/rest/v1/customers?phone=eq.' + encodeURIComponent(phone) + '&seller_id=eq.' + SELLER_CHAT_ID,
         {
           method: 'PATCH',
-          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+          headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
           body: JSON.stringify({ name: newName, updated_at: new Date().toISOString() })
         }
       );
@@ -8914,7 +8914,7 @@ window.saveCustomerName = async function(phone) {
         SUPABASE_URL + '/rest/v1/customers',
         {
           method: 'POST',
-          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+          headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
           body: JSON.stringify({ phone, seller_id: SELLER_CHAT_ID, name: newName })
         }
       );
@@ -10069,7 +10069,7 @@ window.sendAhmadMessage = async function() {
     // The Seller Small Writes door first (the seller comes from the login); the older direct write runs when it is not available.
     if ((await w1SwTry('assistantMessage', { message: message })) === null) await fetch(SUPABASE_URL + '/rest/v1/seller_web_chat_log', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID, role: 'seller', message })
     });
     // Nudges the Ahmad workflow to process this — wired up in the next step, safe to fail for now
@@ -10099,7 +10099,6 @@ window.resumeAI = async function(phone) {
         method: 'PATCH',
         headers: {
           apikey: SUPABASE_ANON_KEY,
-          Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
           'Content-Type': 'application/json',
           'Prefer': 'return=minimal'
         },
@@ -10125,7 +10124,6 @@ window.pauseAI = async function(phone) {
         method: 'PATCH',
         headers: {
           apikey: SUPABASE_ANON_KEY,
-          Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
           'Content-Type': 'application/json',
           'Prefer': 'return=minimal'
         },
@@ -10175,7 +10173,7 @@ window.toggleRecording = async function(phone) {
       const micNote = { channelCount: ts.channelCount, sampleRate: ts.sampleRate, echoCancellation: ts.echoCancellation, noiseSuppression: ts.noiseSuppression, ua: (navigator.userAgent || '').slice(0, 140) };
       w1ClSend('debugLog', { source: 'mic-settings', data: micNote }).then(function(done) {
         if (!done) return fetch(SUPABASE_URL + '/rest/v1/debug_log', { method: 'POST',
-          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
           body: JSON.stringify({ source: 'mic-settings', data: micNote }) });
       }).catch(() => {});
     } catch (e) {}
@@ -10560,7 +10558,7 @@ window.doLogin = async function() {
   try {
     const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/verify_seller_login', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_chat_id: chatId, p_password: password })
     });
     const isValid = await res.json();
@@ -10749,7 +10747,7 @@ async function w1LoginAfterAuth(authData, email) {
     // Seller Admin Reads door first. Only the door's "yes" is taken as it is; "no" or "cannot answer" run the older direct check (below).
     const doorAdmin = await w3AdminCheck(authData.access_token);
     const adminRows = doorAdmin === true ? [{}] : await fetch(SUPABASE_URL + '/rest/v1/admin_users?auth_user_id=eq.' + authData.user.id + '&select=id', {   // W3-FALLBACK-REMOVE
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     }).then(r => r.json());
     if (adminRows && adminRows.length > 0) {
       localStorage.setItem('sparkly_is_admin', 'true');
@@ -10835,7 +10833,7 @@ const PRODUCT_FIELDS = ['product_name', 'product_category', 'product_code', 'sel
 // ═══ CUSTOMERS (Business → Customers): add, change and delete customers ═══
 let customersCache = [];
 let currentEditingCustomerId = null;
-const CUST_H = () => ({ apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' });
+const CUST_H = () => ({ apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' });
 
 window.openCustomersPanel = async function() {
   document.getElementById('settings-tab-content').style.display = 'none';
@@ -10854,7 +10852,7 @@ async function loadCustomersList() {
   const el = document.getElementById('customers-list');
   el.innerHTML = '<div id="products-loading"><div class="spinner"></div>Loading customers...</div>';
   try {
-    const rows = await fetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=id,phone,name,address,city,notes,total_orders,total_spent&order=name.asc.nullslast&limit=2000', { headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY } }).then(r => r.json());
+    const rows = await fetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=id,phone,name,address,city,notes,total_orders,total_spent&order=name.asc.nullslast&limit=2000', { headers: { apikey: SUPABASE_ANON_KEY } }).then(r => r.json());
     customersCache = Array.isArray(rows) ? rows : [];
     renderCustomersList();
   } catch (e) { el.innerHTML = '<div id="customers-empty">Could not load customers. Try again.</div>'; }
@@ -10970,7 +10968,7 @@ async function ensureSellerCurrency() {
   if (cachedSellerCurrency !== null) return cachedSellerCurrency;
   try {
     const res = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=currency_label', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const data = await res.json();
     cachedSellerCurrency = (data && data[0] && data[0].currency_label) || '';
@@ -10987,7 +10985,7 @@ async function loadProducts() {
   const _symbol = _currency ? currencyCodeToSymbol(_currency) : '';
   try {
     const res = await fetch(SUPABASE_URL + '/rest/v1/seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&select=*&order=created_at.desc', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const products = await res.json();
 
@@ -11137,7 +11135,7 @@ window.saveProductForm = async function() {
     if (currentEditingProductId) {
       const res = await fetch(SUPABASE_URL + '/rest/v1/seller_products?id=eq.' + currentEditingProductId, {
         method: 'PATCH',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
         body: JSON.stringify(payload)
       });
       if (!res.ok) {
@@ -11149,7 +11147,7 @@ window.saveProductForm = async function() {
       payload.created_at = new Date().toISOString();
       const res = await fetch(SUPABASE_URL + '/rest/v1/seller_products', {
         method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
         body: JSON.stringify(payload)
       });
       if (!res.ok) {
@@ -11178,7 +11176,7 @@ window.deleteCurrentProduct = async function() {
   try {
     const res = await fetch(SUPABASE_URL + '/rest/v1/seller_products?id=eq.' + currentEditingProductId, {
       method: 'DELETE',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Prefer': 'return=minimal' }
+      headers: { apikey: SUPABASE_ANON_KEY, 'Prefer': 'return=minimal' }
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     closeProductForm();
@@ -11240,7 +11238,7 @@ async function loadOrders() {
   listEl.innerHTML = '<div id="orders-loading"><div class="spinner"></div>Loading orders...</div>';
   try {
     const res = await fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=*&order=created_at.desc&limit=200', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     allLoadedOrders = await res.json() || [];
     renderOrdersList();
@@ -11306,7 +11304,7 @@ window.openOrderDetail = async function(orderId) {
   let items = [];
   try {
     const res = await fetch(SUPABASE_URL + '/rest/v1/order_items?order_id=eq.' + orderId + '&select=product_id,product_name,unit_price,quantity,line_total,discount_type,discount_value,discount_amount', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     items = await res.json();
     try { await attachProductCodes(items); } catch (e) {}
@@ -11431,7 +11429,7 @@ function ensureRateSnapshot(o, cfg) {
   o.rate_snapshot = snap;
   try {
     w1OrRun('ensureRateSnapshot', { orderId: o.id, snapshot: snap }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + o.id, { method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ rate_snapshot: snap }) }); }).catch(function() {});
   } catch (e) {}
   return snap;
@@ -11442,7 +11440,7 @@ window.saveInvoiceNote = async function(orderId, btn) {
   const old = btn.textContent; btn.textContent = '...';
   try {
     const r = await w1OrRun('saveInvoiceNote', { orderId: orderId, note: ta.value.trim() }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + orderId, { method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_note: ta.value.trim() || null }) }); });
     btn.textContent = r.ok ? 'Saved ✓' : 'Failed';
   } catch (e) { btn.textContent = 'Failed'; }
@@ -11454,7 +11452,7 @@ async function attachProductCodes(items) {
     const ids = [...new Set((items || []).map(i => i.product_id).filter(Boolean))];
     if (!ids.length) return items;
     const rows = await fetch(SUPABASE_URL + '/rest/v1/seller_products?id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,product_code,sell_unit', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY } }).then(r => r.json());
+      headers: { apikey: SUPABASE_ANON_KEY } }).then(r => r.json());
     const m = {}, mu = {}; (Array.isArray(rows) ? rows : []).forEach(r => { m[r.id] = r.product_code; mu[r.id] = r.sell_unit; });
     items.forEach(i => { if (i.product_id && m[i.product_id]) i.code = m[i.product_id]; if (i.product_id && mu[i.product_id]) i.sell_unit = mu[i.product_id]; });
   } catch (e) {}
@@ -11596,7 +11594,7 @@ window.addEventListener('resize', fitInvoiceDoc);
 
 async function fetchInvoiceConfig() {
   const configRes = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=invoice_business_name,invoice_layout,currency_label,alt_currency_label,alt_currency_rate,alt_currency_operation,show_alt_currency_in_pos,invoice_logo_url,invoice_phone,invoice_email,invoice_address,invoice_footer', {
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+    headers: { apikey: SUPABASE_ANON_KEY }
   }).then(r => r.json());
   const config = (configRes && configRes[0]) || {};
   return {
@@ -11615,10 +11613,10 @@ window.openInvoiceView = async function(orderId) {
   try {
     const [orderRes, itemsRes, config] = await Promise.all([
       fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + orderId + '&select=*', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       fetch(SUPABASE_URL + '/rest/v1/order_items?order_id=eq.' + orderId + '&select=*', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       fetchInvoiceConfig()
     ]);
@@ -11653,7 +11651,7 @@ window.openAllInvoicesView = async function(phone) {
     // Debt Detail screen itself, so "all debt invoices" means the same
     // thing everywhere.
     const ordersRes = await fetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&phone=eq.' + encodeURIComponent(phone) + '&order_status=neq.CANCELLED&select=*&order=created_at.asc', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     }).then(r => r.json());
 
     const debtOrders = (ordersRes || []).filter(o => {
@@ -11668,7 +11666,7 @@ window.openAllInvoicesView = async function(phone) {
 
     const itemsByOrder = await Promise.all(debtOrders.map(o =>
       fetch(SUPABASE_URL + '/rest/v1/order_items?order_id=eq.' + o.id + '&select=*', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json())
     ));
 
@@ -11743,7 +11741,7 @@ window.deleteOrder = async function() {
     // cleaned up automatically — no need to delete them separately here.
     const res = await w1OrDelete(currentOrderId, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + currentOrderId, {
       method: 'DELETE',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Prefer': 'return=minimal' }
+      headers: { apikey: SUPABASE_ANON_KEY, 'Prefer': 'return=minimal' }
     }); });
     if (!res.ok) throw new Error('HTTP ' + res.status);
 
@@ -11827,7 +11825,7 @@ window.confirmReturn = async function() {
   try {
     const res = await w1OrRun('confirmReturn', { orderId: currentOrderId, returnType: returnType, returnAmount: amount, shippingPayer: currentReturnShippingPayer }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + currentOrderId, {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({
         order_status: 'RETURN',
         return_amount: amount,
@@ -11888,10 +11886,10 @@ window.openEditOrder = async function(orderId) {
   try {
     const [orderRes, itemsRes] = await Promise.all([
       fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + orderId + '&select=*', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       fetch(SUPABASE_URL + '/rest/v1/order_items?order_id=eq.' + orderId + '&select=*', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json())
     ]);
     const o = (orderRes && orderRes[0]) || null;
@@ -11980,7 +11978,7 @@ window.openOrderCreateForm = async function() {
 
   try {
     const custRes = await fetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=phone,name,address&order=name.asc.nullslast', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     cachedCustomerCatalog = await custRes.json();
   } catch (e) {
@@ -11993,7 +11991,7 @@ window.openOrderCreateForm = async function() {
 
   try {
     const sellingRes = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=selling_type,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const sellingData = await sellingRes.json();
     const sellingRow = (sellingData && sellingData[0]) || {};
@@ -12015,7 +12013,7 @@ window.openOrderCreateForm = async function() {
   grid.innerHTML = '<div id="pos-product-empty"><div class="spinner"></div>Loading products...</div>';
   try {
     const res = await fetch(SUPABASE_URL + '/rest/v1/seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&select=id,product_name,product_code,wholesale_price,retail_price&order=product_name.asc', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     cachedProductCatalog = await res.json();
   } catch (e) {
@@ -12104,7 +12102,7 @@ window.saveNewCustomerFromPOS = async function() {
     // The Seller Customers door first: a new phone creates the customer, an existing customer is NOT overwritten (the older write replaced its name, address and creation time).
     if ((await w1CuTry('addFromPos', { phone: phone, name: name, address: address })) === null) await fetch(SUPABASE_URL + '/rest/v1/customers?on_conflict=phone,seller_id', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify(Object.assign({ phone, name: name || null, seller_id: SELLER_CHAT_ID, created_at: new Date().toISOString() }, address ? { address } : {}))
     });
     if (!cachedCustomerCatalog) cachedCustomerCatalog = [];
@@ -12602,7 +12600,7 @@ window.saveManualOrder = async function() {
       delete payload.created_at; // never touch the original creation time on an edit
       const res = await fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + orderId, {
         method: 'PATCH',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
         body: JSON.stringify(payload)
       });
       if (!res.ok) {
@@ -12613,12 +12611,12 @@ window.saveManualOrder = async function() {
 
       await fetch(SUPABASE_URL + '/rest/v1/order_items?order_id=eq.' + orderId, {
         method: 'DELETE',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Prefer': 'return=minimal' }
+        headers: { apikey: SUPABASE_ANON_KEY, 'Prefer': 'return=minimal' }
       });
     } else {
       const res = await fetch(SUPABASE_URL + '/rest/v1/orders', {
         method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation' },
         body: JSON.stringify(payload)
       });
       if (!res.ok) {
@@ -12649,7 +12647,7 @@ window.saveManualOrder = async function() {
       }));
       const itemsRes = await fetch(SUPABASE_URL + '/rest/v1/order_items', {
         method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
         body: JSON.stringify(itemsPayload)
       });
       if (!itemsRes.ok) {
@@ -12681,7 +12679,7 @@ window.saveManualOrder = async function() {
 
 // Records a payment on an order: total received is updated and the day + amount is added to the order's history.
 async function recordOrderPayment(orderId, mode, value) {
-  const H = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' };
+  const H = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' };
   const cur = (await fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + orderId + '&select=order_total,amount_received,payments', { headers: H }).then(r => r.json()))[0];
   if (!cur) throw new Error('order not found');
   const old = Number(cur.amount_received) || 0, tot = Number(cur.order_total) || 0;
@@ -12695,7 +12693,7 @@ async function recordOrderPayment(orderId, mode, value) {
 }
 async function refreshLoadedOrder(id) {
   try {
-    const row = (await fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + id + '&select=*', { headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY } }).then(r => r.json()))[0];
+    const row = (await fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + id + '&select=*', { headers: { apikey: SUPABASE_ANON_KEY } }).then(r => r.json()))[0];
     if (!row) return;
     const i = allLoadedOrders.findIndex(x => x.id === id);
     if (i >= 0) allLoadedOrders[i] = row; else allLoadedOrders.push(row);
@@ -12756,7 +12754,7 @@ window.updateOrderStatus = async function(newStatus) {
 
     const res = await w1OrRun('setStatus', { orderId: currentOrderId, status: newStatus }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + currentOrderId, {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify(payload)
     }); });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -13040,7 +13038,7 @@ window.submitBoxShipping = async function(orderId, input, free, btn) {
   }
   if (btn) btn.disabled = true;
   try {
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
     const r = await w1OrRun('submitShipping', { orderId: orderId, shippingCost: amount }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING', {
       method: 'PATCH', headers, body: JSON.stringify({ shipping_cost: amount, shipping_confirmed: true })
     }); }, ['not_waiting']);
@@ -13066,7 +13064,7 @@ window.markBoxOrderShipped = async function(orderId, btn, noInvoice) {
     // seller's can never be changed from here.
     const res = await w1OrRun('setStatus', { orderId: orderId, status: 'SHIPPED' }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID), {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ order_status: 'SHIPPED', shipped_at: new Date().toISOString() })
     }); });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -13620,7 +13618,7 @@ async function loadAlerts() {
     // Overdue pending orders (2+ days) — mirrors the same threshold n8n uses
     const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
     const overdueRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.PENDING&created_at=lte.' + twoDaysAgo + '&select=phone,product_name,order_total,created_at&limit=10', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const overdue = await overdueRes.json() || [];
     if (overdue.length > 0) {
@@ -13633,7 +13631,7 @@ async function loadAlerts() {
     // Silent WARM customers (14+ days) — mirrors the same threshold n8n uses
     const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
     const silentRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&last_reply_date=lte.' + fourteenDaysAgo + '&list_status=eq.WARM&select=phone,name,total_orders&limit=10', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const silent = await silentRes.json() || [];
     if (silent.length > 0) {
@@ -13647,7 +13645,7 @@ async function loadAlerts() {
     // used mark_cod themselves; nothing auto-populates this anymore, so a
     // fully-prepaid business will never see this alert at all.
     const codRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.DELIVERED&cod_collected=eq.false&select=phone,product_name,order_total&limit=10', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const codPending = await codRes.json() || [];
     if (codPending.length > 0) {
@@ -13660,7 +13658,7 @@ async function loadAlerts() {
   try {
     // Low stock — only for products that actually have stock tracking turned on
     const stockRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&track_stock=eq.true&select=product_name,stock_quantity,low_stock_threshold', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const tracked = await stockRes.json() || [];
     const low = tracked.filter(p => p.low_stock_threshold != null && p.stock_quantity != null && p.stock_quantity <= p.low_stock_threshold);
@@ -13835,7 +13833,7 @@ function w1NoticeTap(n) {
 // Marks the notice as read (as the other notice taps do), then shows the chats list.
 window.w1OpenChatsFromNotice = async function(id) {
   try {
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
     await w1NfQuietRead(id, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, { method: 'PATCH', headers, body: JSON.stringify({ is_read: true }) }); });
   } catch (e) { /* the list still opens */ }
   try { checkNotificationsDot(); } catch (e) { /* not important */ }
@@ -13845,7 +13843,7 @@ window.w1OpenChatsFromNotice = async function(id) {
 // Marks the heads-up as read, then opens Business settings at the Broadcast section (audience, interval, message, switch).
 window.w1OpenBroadcastFromNotice = async function(id) {
   try {
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
     await w1NfQuietRead(id, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, { method: 'PATCH', headers, body: JSON.stringify({ is_read: true }) }); });
   } catch (e) { /* the settings still open */ }
   try { checkNotificationsDot(); } catch (e) { /* not important */ }
@@ -13995,7 +13993,7 @@ window.submitShippingPrice = async function(notifId, orderId, free) {
     if (!input || input.value.trim() === '' || !isFinite(amount) || amount < 0) { alert('Enter the shipping price first, or tap "Free shipping".'); return; }
   }
   try {
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
     // Only an order that is still waiting can be completed, so a double tap or a stale screen changes nothing.
     const r = await w1OrRun('submitShipping', { orderId: orderId, shippingCost: amount, notificationId: notifId }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING', {
       method: 'PATCH', headers, body: JSON.stringify({ shipping_cost: amount, shipping_confirmed: true })
@@ -14016,7 +14014,7 @@ window.submitShippingPrice = async function(notifId, orderId, free) {
 
 window.openQuestionFromNotification = async function(id, qid) {
   try {
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
     await w1NfQuietRead(id, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, { method: 'PATCH', headers, body: JSON.stringify({ is_read: true }) }); });
   } catch (e) {}
   try { checkNotificationsDot(); } catch (e) {}
@@ -14032,7 +14030,7 @@ window.openQuestionFromNotification = async function(id, qid) {
 
 window.openEscalationChat = async function(id, phone) {
   try {
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
     await w1NfQuietRead(id, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, { method: 'PATCH', headers, body: JSON.stringify({ is_read: true }) }); });
   } catch (e) {}
   try { checkNotificationsDot(); } catch (e) {}
@@ -14057,7 +14055,7 @@ window.discussNotification = async function(id) {
       try {
         await w1NfQuietRead(id, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, {
           method: 'PATCH',
-          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
           body: JSON.stringify({ is_read: true })
         }); });
         checkNotificationsDot();
@@ -14081,7 +14079,7 @@ window.toggleNotificationRead = async function(id, markAsRead) {
   try {
     await w1NfRun('setRead', { id: w1NfId(id), read: !!markAsRead }, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({ is_read: markAsRead })
     }); });
     await loadNotifications();
@@ -14093,7 +14091,7 @@ window.markAllNotificationsRead = async function() {
   try {
     await w1NfMarkAll(function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_read=eq.false', {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({ is_read: true })
     }); });
     await loadNotifications();
@@ -14132,7 +14130,7 @@ window.deleteOneNotification = async function(id) {
   try {
     await w1NfRun('deleteOne', { id: w1NfId(id) }, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, {
       method: 'DELETE',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, Prefer: 'return=minimal' }
+      headers: { apikey: SUPABASE_ANON_KEY, Prefer: 'return=minimal' }
     }); }, 'Notification deleted.');
     await loadNotifications();
     await checkNotificationsDot();
@@ -14145,7 +14143,7 @@ window.deleteSelectedNotifications = async function() {
   try {
     await w1NfRun('deleteSelected', { ids: ids.map(w1NfId) }, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=in.(' + ids.join(',') + ')', {
       method: 'DELETE',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, Prefer: 'return=minimal' }
+      headers: { apikey: SUPABASE_ANON_KEY, Prefer: 'return=minimal' }
     }); }, 'Notifications deleted.');
     exitNotificationsSelectMode();
     await loadNotifications();
@@ -14352,7 +14350,7 @@ window.agentNewGroup = async function() {
   try {
     const w1Group = await w1SwTry('newGroup', { name: name });
     if (w1Group !== null) { await agentLoadGroups(w1Group.groupId); return; }
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
     const r = await fetch(SUPABASE_URL + '/rest/v1/customer_groups', { method: 'POST', headers, body: JSON.stringify({ seller_id: SELLER_CHAT_ID, name }) });
     if (!r.ok) throw new Error('Could not create the group (' + r.status + ')');
     const j = await r.json();
@@ -14364,7 +14362,7 @@ async function agentPrepareGroup(q) {
   const sel = document.getElementById('inbox-agent-group-select');
   const gid = sel && sel.value ? parseInt(sel.value, 10) : 0;
   if (!gid) throw new Error('Please choose a group or create a new one.');
-  const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' };
+  const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' };
   const extra = String(document.getElementById('inbox-agent-group-numbers').value || '').split(/[\s,;]+/).map(x => x.replace(/\D/g, '')).filter(x => x.length >= 6);
   const phones = Array.from(new Set([String(q.phone_number).replace(/^\+/, '')].concat(extra)));
   if ((await w1SwTry('addGroupMembers', { groupId: gid, phones: phones })) !== null) return gid;   // the door adds them to this seller's own group; the older direct write below runs when it is not available
@@ -14377,7 +14375,7 @@ window.agentShowAdjust = function() {
   el.style.display = el.style.display === 'none' ? 'block' : 'none';
 };
 async function agentSaveResolutions(q, decision, instruction) {
-  const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+  const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
   const gid = agentScope === 'group' ? await agentPrepareGroup(q) : null;
   const rows = ((q.meta && q.meta.breaks) || []).map(b => ({ seller_id: SELLER_CHAT_ID, guideline_id: b.id || null, topic: b.topic || null, decision, instruction: instruction || null, scope: agentScope, phone_number: agentScope === 'customer' ? q.phone_number : null, group_id: gid }));
   if (!rows.length) return;
@@ -14385,7 +14383,7 @@ async function agentSaveResolutions(q, decision, instruction) {
   if (!r.ok) throw new Error('Could not save your choice (' + r.status + ')');
 }
 async function agentCloseCard(q, answer) {
-  const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+  const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
   const r = await fetch(SUPABASE_URL + '/rest/v1/pending_questions?id=eq.' + q.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'answered', answer: String(answer).slice(0, 900), answer_scope: agentScope === 'all' ? 'all_customers' : (agentScope === 'group' ? 'group' : 'this_customer') }) });
   if (!r.ok) throw new Error('Could not update the card (' + r.status + ')');
 }
@@ -14453,7 +14451,7 @@ window.inboxDismissAlert = async function() {
   const q = inboxCurrentQuestion;
   if (!q) return;
   try {
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
     const r = await fetch(SUPABASE_URL + '/rest/v1/pending_questions?id=eq.' + q.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'answered', answer: '(seen)' }) });
     if (!r.ok) throw new Error('Could not update (' + r.status + ')');
     closeInboxDetail();
@@ -14487,7 +14485,7 @@ window.submitLesson = async function() {
   const btn = document.getElementById('inbox-lesson-save-btn');
   btn.disabled = true;
   try {
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
     if (lessonScope === 'all_customers') {
       const r1 = await fetch(SUPABASE_URL + '/rest/v1/seller_learned_answers', { method: 'POST', headers, body: JSON.stringify({ seller_id: SELLER_CHAT_ID, question_summary: q.question, answer: text, scope: 'all_customers', department: q.department || 'manager' }) });
       if (!r1.ok) throw new Error('Could not save (' + r1.status + ')');
@@ -14514,7 +14512,7 @@ async function startLessonIfNeeded(phone) {
     const rows = doorC && 'question' in doorC ? [doorC.question] : await sb('pending_questions?seller_id=eq.' + SELLER_CHAT_ID + '&phone_number=eq.' + encodeURIComponent(phone) + '&kind=eq.chat_needed&status=eq.pending&select=*&limit=1');   // W3-FALLBACK-REMOVE
     const q = rows && rows[0];
     if (!q) return;
-    const headers = { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
+    const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
     await fetch(SUPABASE_URL + '/rest/v1/pending_questions?id=eq.' + q.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'lesson' }) });
     try { checkNotificationsDot(); checkInboxDot(); } catch (e) {}
     if (confirm('You turned the AI back on for this customer. Do you want to tell the AI now how you solved the problem, so it can handle it next time?')) {
@@ -14561,7 +14559,6 @@ window.handleInboxFileSelect = async function(event) {
       method: 'POST',
       headers: {
         apikey: SUPABASE_ANON_KEY,
-        Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
         'Content-Type': file.type || 'application/octet-stream'
       },
       body: file
@@ -14971,7 +14968,7 @@ window.renameBcConversationPrompt = async function() {
   try {
     await w1BcRun('chats', 'rename', { conversationId: convId, title: newTitle.trim() }, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + convId, {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ title: newTitle.trim() })
     }); }, 'Chat renamed.');
     await loadBusinessChatConversationList();
@@ -14989,7 +14986,7 @@ window.toggleBcConversationPin = async function() {
   try {
     await w1BcRun('chats', 'setPinned', { conversationId: convId, pinned: !currentlyPinned }, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + convId, {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ pinned: !currentlyPinned })
     }); }, !currentlyPinned ? 'Chat pinned.' : 'Chat unpinned.');
     await loadBusinessChatConversationList();
@@ -15061,7 +15058,7 @@ window.startNewBusinessChat = async function() {
     if (w1Created !== null) { newConv = w1Created.conversation; } else {
     const res = await fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation' },
       body: JSON.stringify({ chat_id: SELLER_CHAT_ID, title: 'New Chat' })
     });
     const rows = await res.json();
@@ -15124,7 +15121,7 @@ window.deleteBusinessConversation = async function(conversationId) {
   try {
     await w1BcDelete(conversationId, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_conversations?id=eq.' + conversationId, {
       method: 'DELETE',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     }); });
     if (activeConversationId === conversationId) {
       await loadBusinessChatConversationList();
@@ -15266,7 +15263,7 @@ window.retryAiMessage = async function(wrapEl) {
       try {
         await w1BcDeleteFrom(activeConversationId, staleTimestamp, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_messages?conversation_id=eq.' + activeConversationId + '&created_at=gte.' + encodeURIComponent(staleTimestamp), {
           method: 'DELETE',
-          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+          headers: { apikey: SUPABASE_ANON_KEY }
         }); });
       } catch (e) {}
     }
@@ -15301,7 +15298,7 @@ window.editUserMessage = async function(wrapEl) {
       try {
         await w1BcDeleteFrom(activeConversationId, editedTimestamp, function() { return fetch(SUPABASE_URL + '/rest/v1/business_chat_messages?conversation_id=eq.' + activeConversationId + '&created_at=gte.' + encodeURIComponent(editedTimestamp), {
           method: 'DELETE',
-          headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+          headers: { apikey: SUPABASE_ANON_KEY }
         }); });
       } catch (e) {}
     }
@@ -15548,7 +15545,7 @@ async function loadDebts() {
     // unpaid (order_total minus amount_received), summed per customer.
     // Pure client-side aggregation since this is a REST endpoint, not SQL.
     const ordersRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=neq.CANCELLED&select=phone,order_total,amount_received', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const orders = await ordersRes.json() || [];
 
@@ -15581,7 +15578,7 @@ async function loadDebts() {
     cachedDebtorNames = {};
     try {
       const custRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=phone,name', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       });
       (await custRes.json() || []).forEach(c => { cachedDebtorNames[c.phone] = c.name; });
     } catch (e) { /* names are a nice-to-have, not essential */ }
@@ -15660,10 +15657,10 @@ async function renderDebtDetail() {
   try {
     const [ordersRes, paymentsRes] = await Promise.all([
       w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&phone=eq.' + encodeURIComponent(phone) + '&order_status=neq.CANCELLED&select=id,order_total,amount_received,created_at,product_name&order=created_at.asc', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       w1RdFetch(SUPABASE_URL + '/rest/v1/debt_payments?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&phone=eq.' + encodeURIComponent(phone) + '&select=amount,payment_date&order=payment_date.desc', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json())
     ]);
 
@@ -15746,7 +15743,7 @@ window.recordDebtPayment = async function() {
     // much was paid" — independent of how it gets allocated below.
     if ((await w1SwTry('logDebtPayment', { phone: phone, amount: amount })) === null) await fetch(SUPABASE_URL + '/rest/v1/debt_payments', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID, phone, amount, payment_date: new Date().toISOString() })
     });
 
@@ -15790,13 +15787,13 @@ async function loadReports() {
 
     const [thisWeekRes, lastWeekRes, allTimeRes] = await Promise.all([
       w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + weekAgo + '&select=order_total,order_status,product_name,bump_accepted,bump_value,upsell_accepted,upsell_value', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&created_at=gte.' + twoWeeksAgo + '&created_at=lte.' + weekAgo + '&select=order_total', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=order_total,order_status', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json())
     ]);
 
@@ -15825,7 +15822,7 @@ async function loadReports() {
 
     const fourteenDaysAgo = twoWeeksAgo;
     const silentRes = await w1RdFetch(SUPABASE_URL + '/rest/v1/customers?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&last_reply_date=lte.' + fourteenDaysAgo + '&select=phone&limit=200', {
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+      headers: { apikey: SUPABASE_ANON_KEY }
     });
     const silentCount = ((await silentRes.json()) || []).length;
 
@@ -15924,16 +15921,16 @@ async function loadBizSettings() {
     }).catch(() => {});
     const [settingsRes, configRes, posRes, adConfigRes] = await Promise.all([
       w1SrFetch(SUPABASE_URL + '/rest/v1/bot_settings?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=key,value', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=ai_name,alt_currency_operation,currency_label,alt_currency_label,alt_currency_rate,selling_type,show_alt_currency_in_pos,invoice_layout,invoice_business_name,invoice_logo_url,invoice_phone,invoice_email,invoice_address,invoice_footer,shipping_free_over_qty,shipping_free_over_amount,wa_about,wa_address,wa_description,wa_email,wa_website_1,wa_website_2,wa_vertical,voice_reply_mode,voice_tone_instructions,default_language,call_greeting', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       w1SrFetch(SUPABASE_URL + '/rest/v1/pos_settings?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=*', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json()),
       w1SrFetch(SUPABASE_URL + '/rest/v1/seller_ad_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=ad_account_id', {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY }
+        headers: { apikey: SUPABASE_ANON_KEY }
       }).then(r => r.json())
     ]);
 
@@ -16037,7 +16034,7 @@ window.toggleCurrencyOperation = async function(btn) {
   try {
     await w1BsTable('seller_sales_config', 'alt_currency_operation', newValue, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_sales_config?on_conflict=chat_id', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify({ chat_id: SELLER_CHAT_ID, alt_currency_operation: newValue })
     }); });
     btn.classList.toggle('on', turningToDivide);
@@ -16060,7 +16057,7 @@ window.toggleBizSetting = async function(btn) {
     if (table) {
       await w1BsTable(table, key, turningOn, function() { return fetch(SUPABASE_URL + '/rest/v1/' + table + '?on_conflict=chat_id', {
         method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({ chat_id: SELLER_CHAT_ID, [key]: turningOn })
       }); });
     } else {
@@ -16320,7 +16317,7 @@ function setReplyDelayUi(sec) {
 async function loadReplyDelay() {
   // separate, tolerant request: the rest of the settings must still load if this column is not there yet
   try {
-    const r = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=reply_delay_seconds&limit=1', { headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY } });
+    const r = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=reply_delay_seconds&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
     if (!r.ok) return;
     const rows = await r.json();
     const v = rows && rows[0] ? Number(rows[0].reply_delay_seconds) : NaN;
@@ -16335,7 +16332,7 @@ async function saveReplyDelaySeconds(sec) {
   try {
     const res = await w1BsTable('seller_sales_config', 'reply_delay_seconds', sec, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_sales_config?on_conflict=chat_id', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify({ chat_id: SELLER_CHAT_ID, reply_delay_seconds: sec })
     }); });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -16381,7 +16378,7 @@ window.saveBizField = async function(el) {
       const finalValue = el.dataset.numeric === 'true' ? (value.trim() === '' ? null : Number(value.trim().replace(/[^\d.-]/g, ''))) : value;
       await w1BsTable(table, key, finalValue, function() { return fetch(SUPABASE_URL + '/rest/v1/' + table + '?on_conflict=chat_id', {
         method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({ chat_id: SELLER_CHAT_ID, [key]: finalValue })
       }); });
     } else {
@@ -16411,7 +16408,7 @@ function setInvoiceLogoPreview(url) {
 async function saveInvoiceLogoUrl(url) {
   const res = await w1BsTable('seller_sales_config', 'invoice_logo_url', url, function() { return fetch(SUPABASE_URL + '/rest/v1/seller_sales_config?on_conflict=chat_id', {
     method: 'POST',
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+    headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ chat_id: SELLER_CHAT_ID, invoice_logo_url: url })
   }); });
   if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -16449,7 +16446,7 @@ window.uploadInvoiceLogo = async function(input) {
     const path = SELLER_CHAT_ID + '/invoice-logo/' + Date.now() + '.' + ext;
     const up = await fetch(SUPABASE_URL + '/storage/v1/object/chat-media/' + path, {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': ctype },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': ctype },
       body: blob
     });
     if (!up.ok) throw new Error('Upload failed with status ' + up.status);
@@ -16479,7 +16476,7 @@ async function saveBotSetting(key, value) {
   if (!w1BotHandles(key) && (await w1BsTry('setBotKey', { key: key, value: String(value) })) !== null) return;   // the other keys (winback, offers, referral): the same door, its own action
   const res = await fetch(SUPABASE_URL + '/rest/v1/bot_settings?on_conflict=chat_id,key', {
     method: 'POST',
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+    headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ chat_id: SELLER_CHAT_ID, key: key, value: value })
   });
   if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -16892,7 +16889,7 @@ window.engineChoose = async function(kind, id) {
     const w1Engine = await w1SwTry('chooseEngine', { kind: kind, model: id });
     const res = w1Engine !== null ? { ok: true, status: 200 } : await fetch(SUPABASE_URL + '/rest/v1/seller_engine?on_conflict=seller_id', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID, [col]: id, updated_at: new Date().toISOString() })
     });
     if (!res.ok) throw new Error('save failed ' + res.status);
@@ -17096,7 +17093,7 @@ window.renderMediaBackup = async function() {
   try {
     const res = await fetch(SUPABASE_URL + '/storage/v1/object/list/chat-media', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ prefix: SELLER_CHAT_ID + '/', limit: 500, sortBy: { column: 'created_at', order: 'desc' } })
     });
     const items = await res.json();
@@ -17371,7 +17368,7 @@ window.openNewDeviceLinkScreen = async function() {
   try {
     const res = await fetch(SUPABASE_URL + '/rest/v1/device_link_codes', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ code, seller_id: null, expires_at: expiresAt.toISOString() })
     });
     debugLog('openNewDeviceLinkScreen: POST status=' + res.status);
@@ -17582,7 +17579,7 @@ async function claimDeviceCode(code) {
     debugLog('claimDeviceCode: sending PATCH to approve...');
     const res = await fetch(SUPABASE_URL + '/rest/v1/device_link_codes?code=eq.' + encodeURIComponent(code), {
       method: 'PATCH',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ used: true, seller_id: SELLER_CHAT_ID })
     });
     debugLog('claimDeviceCode: PATCH responded, status=' + res.status + ' ok=' + res.ok);
@@ -17960,7 +17957,7 @@ function bulkImportProductsFromCsv(file, { onUserMessage, onTypingStart, onTypin
         try {
           const res = await fetch(SUPABASE_URL + '/rest/v1/seller_products', {
             method: 'POST',
-            headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+            headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
             body: JSON.stringify({
               chat_id: SELLER_CHAT_ID,
               product_name: productName,
@@ -23880,7 +23877,7 @@ window.forwardMessageTo = async function(phone) {
         try {
           await fetch(SUPABASE_URL + '/rest/v1/conversations?wa_message_id=eq.' + encodeURIComponent(data.waMessageId), {
             method: 'PATCH',
-            headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+            headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
             body: JSON.stringify({ is_forwarded: true })
           });
         } catch (e) {}
