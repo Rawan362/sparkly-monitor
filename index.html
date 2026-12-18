@@ -27501,8 +27501,12 @@ async function w1AdLoad(force) {
   const seq = ++W1_AD.seq;
   if (force) { W1_AC.off = false; W1_AC.pausedUntil = 0; [W1_ACG, W1_AL, W1_CC].forEach(function (o) { try { o.off = false; o.pausedUntil = 0; } catch (e) { /* none */ } }); }
   w1AdNotice('', ''); w1AdRetry(false);
-  try { await w1AcLoad(); } catch (e) { W1_AC.note = 'failed'; }
-  for (let i = 0; i < W1_AD.loaders.length; i++) { try { await W1_AD.loaders[i](!!force); } catch (e) { /* that card stays as it is */ } }
+  // All the reads start together (before, each waited for the one before it, so the window took the sum of all the answers). A loader that fails must not stop the others.
+  await Promise.all([
+    (async function () { try { await w1AcLoad(); } catch (e) { W1_AC.note = 'failed'; } })()
+  ].concat(W1_AD.loaders.map(function (fn) { return (async function () { try { await fn(!!force); } catch (e) { /* that card stays as it is */ } })(); })));
+  // The cards used to appear in the order the loaders ran; with the reads started together, put them back in that fixed order.
+  try { const end = w1AdAnchor(); const ids = ['w1adv-entry', 'w1-acg-card', 'w1-al-card', 'w1ag-entry']; if (end && end.parentNode) ids.forEach(function (id) { const n = document.getElementById(id); if (n && n.parentNode === end.parentNode) end.parentNode.insertBefore(n, end); }); } catch (e) { /* the cards stay where they are */ }
   if (seq !== W1_AD.seq) return;
   const note = W1_AC.note;
   if (note === 'off') w1AdNotice(W1_AD_TEXT.off, 'info');
