@@ -478,3 +478,19 @@ for (const theme of ['light', 'dark']) {
     assert.deepEqual(r.out, []);
   });
 }
+
+test('the "Choose a file" button opens the file chooser and uploads the chosen picture at once', { skip }, async () => {
+  const calls = [];
+  const { page } = await opened((b) => {
+    if (b.action === 'checklist') return { json: { fields: [] } };
+    if (b.action === 'upload_media') return { json: { media: { id: 'm-9', kind: 'image', state: 'ready' } } };
+    if (b.action === 'answer') return { json: { step: 'summary', summary: SUMMARY, remaining: 0 } };
+    return { json: { step: 'ask', gap: { key: 'media', code: 'media', question: 'Pick a picture or video' }, remaining: 1 } };
+  }, calls);
+  await page.click('text=New campaign'); await settle(page);
+  assert.equal(await page.$eval('#w1-cc-file', (e) => getComputedStyle(e).display), 'none');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap(page, 'Choose a file')]);
+  await chooser.setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from('x') }); await page.waitForTimeout(600);
+  const up = calls.filter((c) => c.action === 'upload_media'); assert.equal(up.length, 1); assert.equal(up[0].fileName, 'p.png');
+  await page.close();
+});
