@@ -20395,7 +20395,7 @@ const W1_AT_TEXT = {
   noKey: 'Add your AI key first in the Engine screen.', keyRejected: 'Your AI key was not accepted. Check it in the Engine screen.', noCredit: 'Your AI account has no credit left.',
   stages: 'Stage: ', lastActivity: 'Last activity: ', to: 'To: ', tempExpired: 'This temporary chat expired. Please send your message again to start a new one.', wants: 'Wants: ', looked: 'Looked at: ', offered: 'Offered: ', orders: 'Orders: ', debt: 'Owes: ', next: 'Next step: '
 };
-const W1_AT = { flag: false, busy: false, pausedUntil: 0, tempId: null, shown: false };
+const W1_AT = { flag: true, busy: false, pausedUntil: 0, tempId: null, shown: false };
 const W1_AT_SCREENS = { engine: 'openEnginePanel', products: 'openProductsPanel', orders: 'openOrdersPanel', customers: 'openCustomersPanel', chats: 'goToChats', inbox: 'openSellerInbox', notifications: 'openNotificationsPanel', settings: 'openSettings', ads: 'openAdsWindow', ads_connect: 'openAdsWindow', shipping_connect: 'openShippingWindow' };
 function w1AtEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1AtSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max || 500) : (typeof v === 'number' && isFinite(v) ? String(v) : ''); }
@@ -25726,8 +25726,12 @@ function w1CcSendText(inp) {
 function w1CcDrawMedia(area) {
   const T = W1_CC_TEXT;
   area.appendChild(w1CcEl('div', T.mediaHelp, 'font-size:12.5px;color:var(--w1-subtle, color-mix(in srgb, var(--text-muted) 60%, var(--text)));'));
-  const f = document.createElement('input'); f.type = 'file'; f.id = 'w1-cc-file'; f.accept = W1_CC_DOOR.media.accept; area.appendChild(f);
-  const pick = w1CcBtn(T.mediaPick, function () { w1CcUpload(f); }); pick.disabled = W1_CC.mediaLocked; area.appendChild(pick);
+  const f = document.createElement('input'); f.type = 'file'; f.id = 'w1-cc-file'; f.accept = W1_CC_DOOR.media.accept; f.style.display = 'none'; area.appendChild(f);
+  // The button opens the phone's or computer's own file chooser; the file is uploaded as soon as one is chosen. (Before, the button only uploaded a file that was already chosen in the plain file box, so with none chosen it did nothing.)
+  let picking = false;
+  f.addEventListener('change', function () { if (!picking) return; picking = false; w1CcUpload(f).then(function () { f.value = ''; }, function () { f.value = ''; }); });
+  f.addEventListener('cancel', function () { picking = false; });
+  const pick = w1CcBtn(T.mediaPick, function () { if (f.files && f.files[0]) { w1CcUpload(f); return; } picking = true; f.click(); }); pick.disabled = W1_CC.mediaLocked; area.appendChild(pick);
   const st = w1CcEl('div', '', 'font-size:12.5px;margin-top:6px;'); st.id = 'w1-cc-media-state'; st.setAttribute('role', 'status'); area.appendChild(st);
 }
 function w1CcMediaMsg(t) { const e = document.getElementById('w1-cc-media-state'); if (e) e.textContent = t || ''; }
@@ -27971,8 +27975,12 @@ async function w1AdLoad(force) {
   const seq = ++W1_AD.seq;
   if (force) { W1_AC.off = false; W1_AC.pausedUntil = 0; [W1_ACG, W1_AL, W1_CC].forEach(function (o) { try { o.off = false; o.pausedUntil = 0; } catch (e) { /* none */ } }); }
   w1AdNotice('', ''); w1AdRetry(false);
-  try { await w1AcLoad(); } catch (e) { W1_AC.note = 'failed'; }
-  for (let i = 0; i < W1_AD.loaders.length; i++) { try { await W1_AD.loaders[i](!!force); } catch (e) { /* that card stays as it is */ } }
+  // All the reads start together (before, each waited for the one before it, so the window took the sum of all the answers). A loader that fails must not stop the others.
+  await Promise.all([
+    (async function () { try { await w1AcLoad(); } catch (e) { W1_AC.note = 'failed'; } })()
+  ].concat(W1_AD.loaders.map(function (fn) { return (async function () { try { await fn(!!force); } catch (e) { /* that card stays as it is */ } })(); })));
+  // The cards used to appear in the order the loaders ran; with the reads started together, put them back in that fixed order.
+  try { const end = w1AdAnchor(); const ids = ['w1adv-entry', 'w1-acg-card', 'w1-al-card', 'w1ag-entry']; if (end && end.parentNode) ids.forEach(function (id) { const n = document.getElementById(id); if (n && n.parentNode === end.parentNode) end.parentNode.insertBefore(n, end); }); } catch (e) { /* the cards stay where they are */ }
   if (seq !== W1_AD.seq) return;
   const note = W1_AC.note;
   if (note === 'off') w1AdNotice(W1_AD_TEXT.off, 'info');
