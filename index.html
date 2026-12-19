@@ -20395,7 +20395,7 @@ const W1_AT_TEXT = {
   noKey: 'Add your AI key first in the Engine screen.', keyRejected: 'Your AI key was not accepted. Check it in the Engine screen.', noCredit: 'Your AI account has no credit left.',
   stages: 'Stage: ', lastActivity: 'Last activity: ', to: 'To: ', tempExpired: 'This temporary chat expired. Please send your message again to start a new one.', wants: 'Wants: ', looked: 'Looked at: ', offered: 'Offered: ', orders: 'Orders: ', debt: 'Owes: ', next: 'Next step: '
 };
-const W1_AT = { flag: false, busy: false, pausedUntil: 0, tempId: null, shown: false };
+const W1_AT = { flag: true, busy: false, pausedUntil: 0, tempId: null, shown: false };
 const W1_AT_SCREENS = { engine: 'openEnginePanel', products: 'openProductsPanel', orders: 'openOrdersPanel', customers: 'openCustomersPanel', chats: 'goToChats', inbox: 'openSellerInbox', notifications: 'openNotificationsPanel', settings: 'openSettings', ads: 'openAdsWindow', ads_connect: 'openAdsWindow', shipping_connect: 'openShippingWindow' };
 function w1AtEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1AtSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max || 500) : (typeof v === 'number' && isFinite(v) ? String(v) : ''); }
