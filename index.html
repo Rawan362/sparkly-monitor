@@ -28644,5 +28644,113 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <!-- w1-my-rules:js:end -->
+<!-- w1-market-defaults:js:start - admin market defaults: free-text default rules per market (data from the door, no fixed field names) -->
+<style>
+/* w1-market-defaults:css:start - the market defaults window (theme tokens only) */
+#w1md-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1md-overlay.open { display: flex; }
+#w1md-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+#w1md-head { display: flex; align-items: center; gap: 8px; }
+#w1md-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+#w1md-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+.w1md-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font-size: 15px; font-weight: 600; cursor: pointer; }
+.w1md-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+#w1md-save, #w1md-done { min-height: 48px; padding: 0 22px; border-radius: 24px; font-size: 16px; font-weight: 600; cursor: pointer; }
+#w1md-save { border: 0; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); }
+#w1md-save:disabled { opacity: 0.55; cursor: not-allowed; }
+#w1md-done { background: transparent; color: var(--text); border: 1px solid var(--line, var(--border)); }
+#w1md-close:focus-visible, .w1md-btn:focus-visible, #w1md-save:focus-visible, #w1md-done:focus-visible, #w1md-form textarea:focus-visible, #w1md-form input:focus-visible { outline: 3px solid var(--blue-text, var(--accent)); outline-offset: 2px; }
+.w1md-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); }
+.w1md-note.error { color: var(--accent-red, var(--danger)); }
+.w1md-item { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.w1md-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.w1md-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.w1md-chip { font-size: 12px; padding: 2px 10px; border: 1px solid var(--line, var(--border)); border-radius: 12px; color: var(--text-quiet, var(--text-muted)); }
+#w1md-form { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; display: none; flex-direction: column; gap: 10px; }
+#w1md-form.open { display: flex; }
+.w1md-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-quiet, var(--text-muted)); }
+#w1md-form textarea, #w1md-form input { box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--card, var(--panel)); color: var(--text); font-size: 15px; font-family: inherit; }
+#w1md-form textarea { min-height: 110px; resize: vertical; }
+#w1md-form input { min-height: 44px; }
+/* w1-market-defaults:css:end */
+</style>
+<script>
+// Every door name and field name is in the ONE block below; the door (TF) keeps the list of fields, the web never names a scenario.
+const W1_MD_DOOR = { url: 'https://sparklly.site/webhook/admin-market-defaults', actions: { markets: 'markets', get: 'get', set: 'set' }, fields: { markets: 'markets', code: 'code', label: 'name', hasRow: 'hasDefaults', fields: 'fields', values: 'values', previous: 'previous', market: 'market', field: 'field', value: 'value', isGlobal: 'global' }, globalCode: 'global' };
+const W1_MD = { flag: false, markets: [], keys: [], fields: [], values: {}, market: '', undo: null, busy: false, seq: 0 };
+const W1_MD_TEXT = { open: 'Market defaults...', title: 'Market defaults', intro: 'Default rules in plain words for each market. A seller rule always wins over the market default, and the market default wins over the global default.', order: 'Order the AI follows: 1. the seller rule, 2. the market default, 3. the global default.', marketLabel: 'Market', loading: 'Loading...', notAvailable: 'This is not available yet.', relogin: 'Please log in again.', failed: 'We could not load the defaults. Try again.', saveFailed: 'That did not save. Nothing was changed. Try again.', noFields: 'No fields to show for this market.', save: 'Save', undo: 'Undo', done: 'Done', close: 'Close', saved: 'Saved.', undone: 'Undone.', hasRow: 'saved', global: 'Global (all markets)', errors: { bad_market: 'That market is not known.', bad_field: 'That field is not known.', bad_value: 'That text cannot be saved. Check it and try again.', not_saved: 'It did not save. Nothing was changed. Try again.', save_failed: 'That did not save. Nothing was changed. Try again.', lookup_failed: 'We could not load this. Try again.', not_admin: 'Only an admin can change these.', not_logged_in: 'Please log in again.', bad_request: 'That value cannot be saved. Check it and try again.', too_many: 'There are too many entries. Remove one first.', not_available: 'This is not available yet.' } };
+function w1MdEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+async function w1MdCall(action, extra) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) throw new Error(W1_MD_TEXT.relogin);
+  let r; try { r = await fetch(W1_MD_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_MD_TEXT.notAvailable); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_MD_TEXT.notAvailable);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const code = j && (j.error || j.code); throw new Error((code && W1_MD_TEXT.errors[code]) || (action === W1_MD_DOOR.actions.set ? W1_MD_TEXT.saveFailed : W1_MD_TEXT.failed)); }
+  return j;
+}
+function w1MdNote(text, kind) { const n = document.getElementById('w1md-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1md-note' + (kind ? ' ' + kind : ''); }
+function w1MdMarketName(m) { const F = W1_MD_DOOR.fields; if (m[F.code] === W1_MD_DOOR.globalCode) return W1_MD_TEXT.global; return String(m[F.label] || m[F.code]) + (m[F.hasRow] ? ' (' + W1_MD_TEXT.hasRow + ')' : ''); }
+function w1MdDrawMarkets() {
+  const sel = document.getElementById('w1md-market'); if (!sel) return; const F = W1_MD_DOOR.fields; sel.textContent = '';
+  W1_MD.markets.forEach(function (m) { const o = document.createElement('option'); o.value = String(m[F.code]); o.textContent = w1MdMarketName(m); sel.appendChild(o); });
+  if (W1_MD.market) sel.value = W1_MD.market;
+}
+function w1MdKeyLabel(key) { const t = String(key).replace(/_/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
+function w1MdDrawFields() {
+  const list = document.getElementById('w1md-list'); if (!list) return; list.textContent = '';
+  W1_MD.fields.forEach(function (key) {
+    const box = w1MdEl('div', '', 'w1md-item'); box.setAttribute('data-field', key);
+    const lab = w1MdEl('label', w1MdKeyLabel(key), 'w1md-field'); const c = document.createElement('textarea'); c.maxLength = 4000;
+    c.setAttribute('data-input', key); const cur = W1_MD.values[key]; c.value = cur == null ? '' : String(cur); lab.appendChild(c); box.appendChild(lab);
+    const row = w1MdEl('div', '', 'w1md-row'); const s = w1MdEl('button', W1_MD_TEXT.save, 'w1md-btn'); s.type = 'button'; s.addEventListener('click', function () { w1MdSave(key, c.value); }); row.appendChild(s); box.appendChild(row); list.appendChild(box);
+  });
+  if (!W1_MD.fields.length) w1MdNote(W1_MD_TEXT.noFields, '');
+  const u = document.getElementById('w1md-undo'); if (u) u.style.display = W1_MD.undo ? '' : 'none';
+}
+async function w1MdLoadMarket(code) {
+  const seq = ++W1_MD.seq; W1_MD.market = code; w1MdNote(W1_MD_TEXT.loading, ''); W1_MD.busy = true; const F = W1_MD_DOOR.fields;
+  try { const j = await w1MdCall(W1_MD_DOOR.actions.get, { [F.market]: code }); if (seq !== W1_MD.seq) return; W1_MD.fields = W1_MD.keys.slice(); W1_MD.values = j[F.values] && typeof j[F.values] === 'object' ? j[F.values] : {}; W1_MD.busy = false; w1MdNote('', ''); w1MdDrawFields(); }
+  catch (e) { if (seq !== W1_MD.seq) return; W1_MD.busy = false; W1_MD.fields = []; w1MdDrawFields(); w1MdNote(e && e.message ? e.message : W1_MD_TEXT.failed, 'error'); }
+}
+async function w1MdLoad() {
+  const seq = ++W1_MD.seq; w1MdNote(W1_MD_TEXT.loading, ''); const F = W1_MD_DOOR.fields;
+  try { const j = await w1MdCall(W1_MD_DOOR.actions.markets); if (seq !== W1_MD.seq) return; W1_MD.markets = Array.isArray(j[F.markets]) ? j[F.markets] : []; if (j[F.isGlobal] === true) { const g = {}; g[F.code] = W1_MD_DOOR.globalCode; g[F.label] = ''; g[F.hasRow] = true; W1_MD.markets.unshift(g); } W1_MD.keys = Array.isArray(j[F.fields]) ? j[F.fields].map(String) : []; const first = W1_MD.markets.find(function (m) { return m[F.code] === W1_MD_DOOR.globalCode; }) || W1_MD.markets[0]; w1MdDrawMarkets(); if (first) { W1_MD.seq--; await w1MdLoadMarket(String(first[F.code])); w1MdDrawMarkets(); } else { w1MdNote(W1_MD_TEXT.noFields, ''); } }
+  catch (e) { if (seq !== W1_MD.seq) return; w1MdNote(e && e.message ? e.message : W1_MD_TEXT.failed, 'error'); }
+}
+async function w1MdSave(key, raw) {
+  if (W1_MD.busy) return; const F = W1_MD_DOOR.fields; const value = String(raw); W1_MD.busy = true; w1MdNote('', '');
+  try { const j = await w1MdCall(W1_MD_DOOR.actions.set, { [F.market]: W1_MD.market, [F.field]: key, [F.value]: value }); const prev = j[F.previous]; W1_MD.undo = { market: W1_MD.market, field: key, value: typeof prev === 'string' ? prev : '' }; W1_MD.values[key] = value; W1_MD.busy = false; w1MdNote(W1_MD_TEXT.saved, ''); const u = document.getElementById('w1md-undo'); if (u) u.style.display = ''; }
+  catch (e) { W1_MD.busy = false; w1MdNote(e && e.message ? e.message : W1_MD_TEXT.saveFailed, 'error'); }
+}
+async function w1MdUndo() {
+  if (W1_MD.busy || !W1_MD.undo) return; const u = W1_MD.undo; const F = W1_MD_DOOR.fields; W1_MD.busy = true; w1MdNote('', '');
+  try { await w1MdCall(W1_MD_DOOR.actions.set, { [F.market]: u.market, [F.field]: u.field, [F.value]: u.value }); W1_MD.undo = null; W1_MD.busy = false; await w1MdLoadMarket(u.market); w1MdNote(W1_MD_TEXT.undone, ''); }
+  catch (e) { W1_MD.busy = false; w1MdNote(e && e.message ? e.message : W1_MD_TEXT.saveFailed, 'error'); }
+}
+function w1MdClose() { W1_MD.seq++; const o = document.getElementById('w1md-overlay'); if (o) o.classList.remove('open'); }
+function w1MdBuild() {
+  if (document.getElementById('w1md-overlay')) return;
+  const o = w1MdEl('div', '', '', 'w1md-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1md-title');
+  const box = w1MdEl('div', '', '', 'w1md-box'); const head = w1MdEl('div', '', '', 'w1md-head'); head.appendChild(w1MdEl('h2', W1_MD_TEXT.title, '', 'w1md-title'));
+  const x = w1MdEl('button', '', '', 'w1md-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_MD_TEXT.close); x.addEventListener('click', w1MdClose); head.appendChild(x); box.appendChild(head);
+  box.appendChild(w1MdEl('p', W1_MD_TEXT.intro, 'w1md-note')); box.appendChild(w1MdEl('p', W1_MD_TEXT.order, 'w1md-note'));
+  const ml = w1MdEl('label', W1_MD_TEXT.marketLabel, 'w1md-field'); const sel = document.createElement('select'); sel.id = 'w1md-market'; sel.addEventListener('change', function () { W1_MD.undo = null; w1MdLoadMarket(sel.value); }); ml.appendChild(sel); box.appendChild(ml);
+  box.appendChild(w1MdEl('p', '', 'w1md-note', 'w1md-note')); box.appendChild(w1MdEl('div', '', '', 'w1md-list'));
+  const acts = w1MdEl('div', '', 'w1md-row'); const un = w1MdEl('button', W1_MD_TEXT.undo, 'w1md-btn', 'w1md-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1MdUndo); acts.appendChild(un); box.appendChild(acts);
+  const d = w1MdEl('button', W1_MD_TEXT.done, '', 'w1md-done'); d.type = 'button'; d.addEventListener('click', w1MdClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1MdClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1MdClose(); }); document.body.appendChild(o);
+}
+function w1MdOpen() { if (!W1_MD.flag) return; w1MdBuild(); W1_MD.markets = []; W1_MD.fields = []; W1_MD.values = {}; W1_MD.undo = null; w1MdDrawFields(); document.getElementById('w1md-overlay').classList.add('open'); w1MdLoad(); }
+window.w1MdOpen = w1MdOpen;
+(function () {
+  const mo = new MutationObserver(function () {
+    if (!W1_MD.flag) return; const h = document.getElementById('admin-chat-header'); if (!h || document.getElementById('w1md-entry')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'w1md-entry'; b.className = 'w1md-btn'; b.textContent = W1_MD_TEXT.open; b.addEventListener('click', w1MdOpen); h.insertBefore(b, h.lastElementChild);
+  });
+  document.addEventListener('DOMContentLoaded', function () { if (W1_MD.flag) mo.observe(document.body, { childList: true, subtree: true }); });
+})();
+</script>
+<!-- w1-market-defaults:js:end -->
 </body>
 </html>
