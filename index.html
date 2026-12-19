@@ -20568,6 +20568,7 @@ function w1AtTurnOffNote() {
     try {
       const msgs = document.querySelectorAll('#bc-messages .msg-wrap'); if (msgs.length <= 1) W1_AT.tempId = null;
       const body = { text: String(userText).slice(0, 4000), utcOffsetMinutes: Math.max(-720, Math.min(840, -new Date().getTimezoneOffset())) };
+      if (W1_AT.extra && typeof W1_AT.extra === 'object') { Object.assign(body, W1_AT.extra); W1_AT.extra = null; }   // the ads attach card adds only a media id
       if (activeConversationId) body.conversationId = activeConversationId; else if (W1_AT.tempId) body.tempId = W1_AT.tempId;
       const r = await w1AtCall('turn', body);
       hideBcTyping();
@@ -20706,6 +20707,101 @@ function w1AvApply() {
 })();
 </script>
 <!-- w1-agent-voice:js:end -->
+<!-- w1-agent-ads:js:start - Agent chat: the cards the Agent sends for ads (Connect Facebook button, attach a picture or video) -->
+<script>
+// Behind its own switch (OFF). The Agent chat itself (W1_AT) must be on too. Nothing is added to the older chat. The Agent sends two new card types:
+//   link_button {label, url, note}  - opens the address in a new tab. Only an https address on a Meta login host is opened; the address is never shown and no token is in the page.
+//   attach_request {kind: picture|video, note} - the seller picks the file here; the app uploads it with the same upload as the ads chat, and the Agent is sent a normal message
+//   that carries only the media id (fields mediaId and mediaKind), never the file.
+const W1_AA = { flag: false, busy: false };
+const W1_AA_HOSTS = ['facebook.com', 'fb.com', 'meta.com'];
+const W1_AA_TEXT = { connect: 'Connect Facebook', opened: 'Facebook opened in a new tab. Come back here when you have finished.', done: 'I have connected', doneSay: 'I have connected Facebook.', blocked: 'That link cannot be opened from here.', picture: 'Attach a picture', either: 'Attach a picture or video', video: 'Attach a video', bad: 'Choose a JPG or PNG picture, or an MP4 or MOV video.', big: 'That file is too big.', uploading: 'Uploading...', processing: 'Facebook is still preparing the file...', failed: 'The file could not be uploaded. Nothing was sent.', notReady: 'Video upload is not available yet.', off: 'Uploading is not available yet.', ready: 'File ready: ', sendSay: 'I attached a file.', relogin: 'Please sign out and sign in again, then try once more.' };
+function w1AaOn() { return !!(W1_AA.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
+function w1AaUrl(raw) {
+  let u; try { u = new URL(String(raw || '')); } catch (e) { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  const h = u.hostname.toLowerCase();
+  return W1_AA_HOSTS.some(function (d) { return h === d || h.endsWith('.' + d); }) ? u.href : null;
+}
+function w1AaSay(text) {
+  const wrap = document.getElementById('bc-messages'); if (!wrap || typeof renderBcMessage !== 'function' || typeof window.sendBusinessChatTurn !== 'function') return Promise.resolve();
+  renderBcMessage(text, 'user'); return window.sendBusinessChatTurn(text);
+}
+function w1AaLinkCard(c) {
+  const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', 'link_button');
+  const note = w1AtSafe(c.note, 300); if (note) card.appendChild(w1AtEl('div', note, 'w1at-sub'));
+  const href = w1AaUrl(c.url); const msg = w1AtEl('div', '', 'w1at-msg'); msg.setAttribute('role', 'status');
+  const btns = w1AtEl('div', '', 'w1at-btns'); const b = w1AtEl('button', w1AtSafe(c.label, 60) || W1_AA_TEXT.connect, 'w1at-primary'); b.type = 'button'; b.setAttribute('data-w1aa', 'link');
+  b.onclick = function () {
+    if (!href) { msg.className = 'w1at-msg bad'; msg.textContent = W1_AA_TEXT.blocked; return; }
+    window.open(href, '_blank', 'noopener,noreferrer'); msg.className = 'w1at-msg'; msg.textContent = W1_AA_TEXT.opened;
+    if (!btns.querySelector('[data-w1aa="done"]')) { const d = w1AtEl('button', W1_AA_TEXT.done); d.type = 'button'; d.setAttribute('data-w1aa', 'done'); d.onclick = function () { d.disabled = true; w1AaSay(W1_AA_TEXT.doneSay); }; btns.appendChild(d); }
+  };
+  btns.appendChild(b); card.appendChild(btns); card.appendChild(msg); return card;
+}
+function w1AaReadB64(file) { return new Promise(function (res, rej) { const fr = new FileReader(); fr.onload = function () { const s = String(fr.result || ''); res(s.slice(s.indexOf(',') + 1)); }; fr.onerror = function () { rej(new Error('read')); }; fr.readAsDataURL(file); }); }
+async function w1AaUpload(file, kind, msg) {
+  const T = W1_AA_TEXT; const M = W1_CC_DOOR.media; const F = W1_CC_FIELDS;
+  const isImg = /^image\/(jpeg|png)$/.test(file.type); const isVid = /^video\/(mp4|quicktime)$/.test(file.type);
+  if (kind === 'video' ? !isVid : kind === 'picture' ? !isImg : !(isVid || isImg)) { msg.className = 'w1at-msg bad'; msg.textContent = T.bad; return null; }
+  if (file.size > (isImg ? M.maxImageMB : M.maxVideoMB) * 1024 * 1024) { msg.className = 'w1at-msg bad'; msg.textContent = T.big; return null; }
+  msg.className = 'w1at-msg'; msg.textContent = T.uploading;
+  let payload;
+  if (isVid) {
+    let v = null; try { if (typeof w1FdUpload === 'function') v = await w1FdUpload('inboxAnswer', file, file.type, file.name); } catch (e) { msg.className = 'w1at-msg bad'; msg.textContent = e && e.w1Door ? e.message : T.failed; return null; }
+    if (!v || !v.publicUrl) { msg.className = 'w1at-msg bad'; msg.textContent = T.notReady; return null; }
+    payload = { [F.upKind]: F.upKindVideo, [F.fileUrl]: String(v.publicUrl) };
+  } else {
+    let b64 = ''; try { b64 = await w1AaReadB64(file); } catch (e) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; }
+    payload = { [F.fileName]: file.name.slice(0, 120), [F.mime]: file.type, [F.dataBase64]: b64 };
+  }
+  const r = await w1CcPost(W1_CC_DOOR.actions.upload, payload);
+  if (r.nologin) { msg.className = 'w1at-msg bad'; msg.textContent = T.relogin; return null; }
+  if (r.off) { msg.className = 'w1at-msg bad'; msg.textContent = T.off; return null; }
+  const m = r.ok === true && r[F.media] && typeof r[F.media] === 'object' ? r[F.media] : null;
+  if (!m || !w1AtSafe(String(m[F.mediaId] || ''), 200)) { msg.className = 'w1at-msg bad'; msg.textContent = (typeof r.message === 'string' && r.message) ? w1AtSafe(r.message, 300) : T.failed; return null; }
+  const id = w1AtSafe(String(m[F.mediaId]), 200); if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; } let state = w1AtSafe(m[F.mediaState], 40); let n = 0;
+  while (state === F.processing && n < M.pollMax) {
+    msg.textContent = T.processing; await new Promise(function (res) { setTimeout(res, M.pollMs); });
+    const st = await w1CcPost(W1_CC_DOOR.actions.mediaStatus, { [F.mediaIdArg]: id });
+    const sm = st.ok === true && st[F.media] && typeof st[F.media] === 'object' ? st[F.media] : null;
+    if (!sm) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; }
+    state = w1AtSafe(sm[F.mediaState], 40); n++;
+  }
+  if (state !== F.ready) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; }
+  return id;
+}
+function w1AaAttachCard(c) {
+  const kind = c.kind === 'video' ? 'video' : c.kind === 'picture_or_video' ? 'either' : 'picture'; const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', 'attach_request');
+  const note = w1AtSafe(c.note, 300); if (note) card.appendChild(w1AtEl('div', note, 'w1at-sub'));
+  const f = document.createElement('input'); f.type = 'file'; f.style.display = 'none'; f.accept = kind === 'video' ? 'video/mp4,video/quicktime' : kind === 'either' ? 'image/jpeg,image/png,video/mp4,video/quicktime' : 'image/jpeg,image/png'; f.setAttribute('data-w1aa', 'file'); card.appendChild(f);
+  const msg = w1AtEl('div', '', 'w1at-msg'); msg.setAttribute('role', 'status');
+  const btns = w1AtEl('div', '', 'w1at-btns'); const b = w1AtEl('button', kind === 'video' ? W1_AA_TEXT.video : kind === 'either' ? W1_AA_TEXT.either : W1_AA_TEXT.picture, 'w1at-primary'); b.type = 'button'; b.setAttribute('data-w1aa', 'attach');
+  b.onclick = function () { if (!W1_AA.busy) f.click(); };
+  f.addEventListener('change', async function () {
+    const file = f.files && f.files[0]; if (!file || W1_AA.busy) return;
+    W1_AA.busy = true; b.disabled = true;
+    try {
+      const id = await w1AaUpload(file, kind, msg);
+      if (id) { msg.className = 'w1at-msg'; msg.textContent = W1_AA_TEXT.ready + file.name.slice(0, 80); b.style.display = 'none'; const mk = /^video\//.test(file.type) ? 'video' : 'picture'; W1_AT.extra = { mediaId: id, mediaKind: mk }; await w1AaSay('media id ' + id + ' (' + mk + ')'); }
+    } finally { W1_AA.busy = false; b.disabled = false; f.value = ''; W1_AT.extra = null; }
+  });
+  btns.appendChild(b); card.appendChild(btns); card.appendChild(msg); return card;
+}
+(function () {
+  const orig = window.w1AtAddCards || (typeof w1AtAddCards === 'function' ? w1AtAddCards : null); if (!orig) return;
+  const wrapped = function (wrap, cards) {
+    orig.apply(this, arguments);
+    if (!w1AaOn() || !wrap || !Array.isArray(cards)) return;
+    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && (c.type === 'link_button' || c.type === 'attach_request'); }); if (!mine.length) return;
+    let box = wrap.querySelector(':scope > .w1at-cards'); if (!box) { box = w1AtEl('div', '', 'w1at-cards'); wrap.appendChild(box); }
+    mine.forEach(function (c) { box.appendChild(c.type === 'link_button' ? w1AaLinkCard(c) : w1AaAttachCard(c)); });
+    w1AtScroll();
+  };
+  w1AtAddCards = wrapped; window.w1AtAddCards = wrapped;
+})();
+</script>
+<!-- w1-agent-ads:js:end -->
 <!-- w1-delete-screen:js:start -->
 <script>
 // Delete my business screen (build chat W1, screen 3). Door: POST /webhook/seller-delete-business with { token, action, confirmText? }.
