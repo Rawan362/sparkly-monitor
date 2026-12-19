@@ -280,3 +280,17 @@ for (const theme of ['light', 'dark']) for (const size of [{ width: 360, height:
     await page.close();
   });
 }
+
+test('the reply is shown as clean plain text: bold, italic, headings, code marks and list marks are removed, lines kept, and an HTML tag stays as text', { skip }, async () => {
+  const raw = '# Title\n\nI **raised** the price of __Item A__ and *kept* the rest.\n\n- first line\n* second line\n+ third `code` line\n\n```\nblock\n```\n<b>not bold</b> <img src=x onerror=alert(1)> 2 * 3 * 4';
+  const { page } = await open({ door: () => ({ json: REPLY({ reply: raw }) }) });
+  await say(page, 'go'); await waitWraps(page, 2);
+  const t = (await lastAssist(page)).text;
+  assert.ok(!/\*\*|__|```|`/.test(t), 'no markdown marks left: ' + JSON.stringify(t));
+  assert.match(t, /^Title\n\nI raised the price of Item A and kept the rest\./);
+  assert.match(t, /\u2022 first line\n\u2022 second line\n\u2022 third code line/);
+  assert.ok(t.includes('<b>not bold</b> <img src=x onerror=alert(1)>'), 'tags are shown as text');
+  assert.ok(t.includes('2 * 3 * 4'), 'a lone times sign is kept');
+  assert.equal(await page.evaluate(() => document.querySelectorAll('#bc-messages b, #bc-messages img').length), 0);
+  await page.close();
+});

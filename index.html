@@ -20398,6 +20398,15 @@ const W1_AT_TEXT = {
 const W1_AT = { flag: true, busy: false, pausedUntil: 0, tempId: null, shown: false };
 const W1_AT_SCREENS = { engine: 'openEnginePanel', products: 'openProductsPanel', orders: 'openOrdersPanel', customers: 'openCustomersPanel', chats: 'goToChats', inbox: 'openSellerInbox', notifications: 'openNotificationsPanel', settings: 'openSettings', ads: 'openAdsWindow', ads_connect: 'openAdsWindow', shipping_connect: 'openShippingWindow' };
 function w1AtEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+// Clean text for the chat bubble: the reply is plain text (shown with textContent, never as HTML); the markdown marks are removed and list marks become a dot.
+function w1AtClean(v, max) {
+  if (typeof v !== 'string') return '';
+  let t = v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+  t = t.replace(/```[a-zA-Z0-9_-]*\n?/g, '').replace(/`([^`\n]*)`/g, '$1');
+  t = t.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '').replace(/^[ \t]*([-*+])[ \t]+/gm, '\u2022 ');
+  t = t.replace(/\*\*([^\n]+?)\*\*/g, '$1').replace(/__([^\n]+?)__/g, '$1').replace(/(^|[^*\w])\*([^*\s](?:[^*\n]*[^*\s])?)\*(?=[^*\w]|$)/g, '$1$2').replace(/\*\*/g, '');
+  return t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max || 8000);
+}
 function w1AtSafe(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max || 500) : (typeof v === 'number' && isFinite(v) ? String(v) : ''); }
 function w1AtOn() { return !!W1_AT.flag; }
 function w1AtScroll() { const m = document.getElementById('bc-messages'); if (m) m.scrollTop = m.scrollHeight; }
@@ -20575,7 +20584,7 @@ function w1AtTurnOffNote() {
       if (r.off) { W1_AT.busy = false; w1AtTurnOffNote(); return origTurn.apply(this, arguments); }
       if (r.ok !== true) { if (r.code === 'expired' && body.tempId) { W1_AT.tempId = null; renderBcMessage(W1_AT_TEXT.tempExpired, 'assistant'); } else renderBcMessage(r.message || W1_AT_TEXT.failed, 'assistant'); return; }
       if (!activeConversationId) W1_AT.tempId = typeof r.tempId === 'string' && r.tempId ? r.tempId : null;
-      const wrap = renderBcMessage(w1AtSafe(r.reply, 8000) || '...', 'assistant'); w1AtAddCards(wrap, r.cards);
+      const wrap = renderBcMessage(w1AtClean(r.reply, 8000) || '...', 'assistant'); w1AtAddCards(wrap, r.cards);
       w1AtRefreshFor(r.cards);
       if (activeConversationId) { try { await loadBusinessChatConversationList(); } catch (e) { /* the list keeps its own message */ } }
     } catch (e) { hideBcTyping(); renderBcMessage(W1_AT_TEXT.failed, 'assistant'); }
