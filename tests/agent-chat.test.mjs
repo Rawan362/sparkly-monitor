@@ -19,14 +19,14 @@ const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sha = (a, b) => { const i = html.indexOf(a); const j = html.indexOf(b, i) + b.length; return crypto.createHash('sha256').update(html.slice(i, j)).digest('hex').slice(0, 16); };
 
-test('this file and the new blocks are ASCII; no innerHTML, storage or direct table write; the switch is OFF; only turn, apply, cancel and undo are asked; no voice', () => {
+test('this file and the new blocks are ASCII; no innerHTML, storage or direct table write; the switch is ON for all sellers; only turn, apply, cancel and undo are asked; no voice', () => {
   assert.equal([...fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')].filter((c) => c.charCodeAt(0) > 127).length, 0);
   for (const k of ['js', 'css']) {
     const a = html.indexOf('w1-agent-chat:' + k + ':start'); const b = html.indexOf('w1-agent-chat:' + k + ':end');
     assert.ok(a > 0 && b > a, k); const block = html.slice(a, b); assert.ok(!/[^\x00-\x7f]/.test(block), k + ' ASCII');
     if (k === 'js') {
       assert.ok(!/innerHTML|localStorage|sessionStorage|console\.|\/rest\/v1\/|SUPABASE_ANON_KEY|seller_id|SELLER_CHAT_ID/.test(block));
-      assert.match(block, /const W1_AT = \{ flag: false,/);
+      assert.match(block, /const W1_AT = \{ flag: true,/);
       assert.deepEqual([...new Set((block.match(/w1AtCall\('[a-z]+'/g) || []))].sort(), ["w1AtCall('apply'", "w1AtCall('cancel'", "w1AtCall('turn'", "w1AtCall('undo'"]);
       assert.ok(!/transcribe|getUserMedia|MediaRecorder/.test(block), 'no voice');
       assert.ok(html.includes("const SELLER_AGENT_URL = 'https://sparklly.site/webhook/seller-agent';"));
