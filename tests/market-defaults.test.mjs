@@ -43,26 +43,26 @@ test('OFF: no button, cannot open', { skip }, async () => {
   assert.equal(await page.evaluate(() => { w1MdOpen(); return !!document.getElementById('w1md-overlay') || !!document.getElementById('w1md-entry'); }), false); await page.close();
 });
 
-test('ON: markets and fields come from the door; a text field, a number field and a choice field save exactly what was typed; undo sends the previous value; the order note is shown', { skip }, async () => {
-  const vals = { global: { fa: 'Global text', fb: 5, fc: 'one' }, m1: { fa: '', fb: null, fc: 'two' } }; const fields = [{ key: 'fa', label: 'Test free text', kind: 'text' }, { key: 'fb', label: 'Test number', kind: 'number' }, { key: 'fc', label: 'Test choice', kind: 'choice', options: ['one', { value: 'two', label: 'Option two' }] }];
+test('ON: markets and fields come from the door; any text saves exactly as typed; clearing and undo send the previous text; the order note is shown', { skip }, async () => {
+  const vals = { global: { fa: 'Global text', fb: null }, m1: { fa: null, fb: 'Market text' } };
   const { page, seen } = await open(true, (b) => {
-    if (b.action === 'markets') return { json: { ok: true, markets: [{ code: 'global', label: 'Global', hasRow: true }, { code: 'm1', label: 'Test market', hasRow: false }] } };
-    if (b.action === 'get') return { json: { ok: true, market: b.market, fields, values: vals[b.market] || {} } };
-    if (b.action === 'set') { const prev = (vals[b.market] || {})[b.field]; (vals[b.market] = vals[b.market] || {})[b.field] = b.value; return { json: { ok: true, previous: prev === undefined ? null : prev } }; }
+    if (b.action === 'markets') return { json: { ok: true, global: true, markets: [{ code: 'm1', name: 'Test market', hasDefaults: false }], fields: ['fa', 'field_two'] } };
+    if (b.action === 'get') return { json: { ok: true, market: b.market, exists: true, values: { fa: (vals[b.market] || {}).fa == null ? null : vals[b.market].fa, field_two: (vals[b.market] || {}).fb == null ? null : vals[b.market].fb } } };
+    if (b.action === 'set') { const k = b.field === 'fa' ? 'fa' : 'fb'; const prev = (vals[b.market] || {})[k]; (vals[b.market] = vals[b.market] || {})[k] = b.value === '' ? null : b.value; return { json: { ok: true, market: b.market, field: b.field, value: b.value, previous: prev == null ? null : prev } }; }
   });
   await page.evaluate(() => startAdminApp()); await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => !!document.getElementById('w1md-entry')), true);
   await page.evaluate(() => w1MdOpen()); await page.waitForTimeout(500);
   assert.match(await page.textContent('#w1md-box'), /seller rule, 2\. the market default, 3\. the global default/);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#w1md-market option')].map((o) => o.textContent)), ['Global (all markets)', 'Test market']);
-  assert.equal(await page.inputValue('[data-input="fa"]'), 'Global text'); assert.equal(await page.inputValue('[data-input="fb"]'), '5'); assert.equal(await page.inputValue('[data-input="fc"]'), 'one');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.w1md-item label')].map((l) => l.firstChild.textContent)), ['Fa', 'Field two']);
+  assert.equal(await page.inputValue('[data-input="fa"]'), 'Global text'); assert.equal(await page.inputValue('[data-input="field_two"]'), '');
   await page.fill('[data-input="fa"]', 'New test rule'); await page.click('[data-field="fa"] button'); await page.waitForTimeout(300);
   assert.deepEqual(seen.bodies.find((b) => b.action === 'set'), { token: 'test-token', action: 'set', market: 'global', field: 'fa', value: 'New test rule' });
-  await page.fill('[data-input="fb"]', 'abc'); await page.click('[data-field="fb"] button'); assert.match(await page.textContent('#w1md-note'), /cannot be saved/);
-  await page.fill('[data-input="fb"]', '7.5'); await page.click('[data-field="fb"] button'); await page.waitForTimeout(300);
-  assert.equal(seen.bodies.filter((b) => b.action === 'set').pop().value, 7.5);
-  await page.click('#w1md-undo'); await page.waitForTimeout(400); const sets = seen.bodies.filter((b) => b.action === 'set'); assert.deepEqual(sets.pop(), { token: 'test-token', action: 'set', market: 'global', field: 'fb', value: 5 });
-  await page.selectOption('#w1md-market', 'm1'); await page.waitForTimeout(400); assert.equal(await page.inputValue('[data-input="fc"]'), 'two'); assert.equal(await page.inputValue('[data-input="fa"]'), '');
+  await page.fill('[data-input="fa"]', ''); await page.click('[data-field="fa"] button'); await page.waitForTimeout(300);
+  assert.equal(seen.bodies.filter((b) => b.action === 'set').pop().value, '');
+  await page.click('#w1md-undo'); await page.waitForTimeout(400); assert.deepEqual(seen.bodies.filter((b) => b.action === 'set').pop(), { token: 'test-token', action: 'set', market: 'global', field: 'fa', value: 'New test rule' });
+  await page.selectOption('#w1md-market', 'm1'); await page.waitForTimeout(400); assert.equal(await page.inputValue('[data-input="field_two"]'), 'Market text'); assert.equal(await page.inputValue('[data-input="fa"]'), '');
   await page.close();
 });
 

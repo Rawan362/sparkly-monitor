@@ -28441,9 +28441,9 @@ async function w1AdmOpenSeller() {
 </style>
 <script>
 // Every door name and field name is in the ONE block below; the door (TF) keeps the list of fields, the web never names a scenario.
-const W1_MD_DOOR = { url: 'https://sparklly.site/webhook/admin-market-defaults', actions: { markets: 'markets', get: 'get', set: 'set' }, fields: { markets: 'markets', code: 'code', label: 'label', hasRow: 'hasRow', fields: 'fields', key: 'key', kind: 'kind', options: 'options', values: 'values', previous: 'previous', market: 'market', field: 'field', value: 'value' }, globalCode: 'global' };
-const W1_MD = { flag: false, markets: [], fields: [], values: {}, market: '', undo: null, busy: false, seq: 0 };
-const W1_MD_TEXT = { open: 'Market defaults...', title: 'Market defaults', intro: 'Default rules in plain words for each market. A seller rule always wins over the market default, and the market default wins over the global default.', order: 'Order the AI follows: 1. the seller rule, 2. the market default, 3. the global default.', marketLabel: 'Market', loading: 'Loading...', notAvailable: 'This is not available yet.', relogin: 'Please log in again.', failed: 'We could not load the defaults. Try again.', saveFailed: 'That did not save. Nothing was changed. Try again.', noFields: 'No fields to show for this market.', save: 'Save', undo: 'Undo', done: 'Done', close: 'Close', saved: 'Saved.', undone: 'Undone.', hasRow: 'saved', global: 'Global (all markets)', errors: { not_admin: 'Only an admin can change these.', not_logged_in: 'Please log in again.', bad_request: 'That value cannot be saved. Check it and try again.', too_many: 'There are too many entries. Remove one first.', not_available: 'This is not available yet.' } };
+const W1_MD_DOOR = { url: 'https://sparklly.site/webhook/admin-market-defaults', actions: { markets: 'markets', get: 'get', set: 'set' }, fields: { markets: 'markets', code: 'code', label: 'name', hasRow: 'hasDefaults', fields: 'fields', values: 'values', previous: 'previous', market: 'market', field: 'field', value: 'value', isGlobal: 'global' }, globalCode: 'global' };
+const W1_MD = { flag: false, markets: [], keys: [], fields: [], values: {}, market: '', undo: null, busy: false, seq: 0 };
+const W1_MD_TEXT = { open: 'Market defaults...', title: 'Market defaults', intro: 'Default rules in plain words for each market. A seller rule always wins over the market default, and the market default wins over the global default.', order: 'Order the AI follows: 1. the seller rule, 2. the market default, 3. the global default.', marketLabel: 'Market', loading: 'Loading...', notAvailable: 'This is not available yet.', relogin: 'Please log in again.', failed: 'We could not load the defaults. Try again.', saveFailed: 'That did not save. Nothing was changed. Try again.', noFields: 'No fields to show for this market.', save: 'Save', undo: 'Undo', done: 'Done', close: 'Close', saved: 'Saved.', undone: 'Undone.', hasRow: 'saved', global: 'Global (all markets)', errors: { bad_market: 'That market is not known.', bad_field: 'That field is not known.', bad_value: 'That text cannot be saved. Check it and try again.', not_saved: 'It did not save. Nothing was changed. Try again.', save_failed: 'That did not save. Nothing was changed. Try again.', lookup_failed: 'We could not load this. Try again.', not_admin: 'Only an admin can change these.', not_logged_in: 'Please log in again.', bad_request: 'That value cannot be saved. Check it and try again.', too_many: 'There are too many entries. Remove one first.', not_available: 'This is not available yet.' } };
 function w1MdEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
 async function w1MdCall(action, extra) {
   let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
@@ -28461,35 +28461,31 @@ function w1MdDrawMarkets() {
   W1_MD.markets.forEach(function (m) { const o = document.createElement('option'); o.value = String(m[F.code]); o.textContent = w1MdMarketName(m); sel.appendChild(o); });
   if (W1_MD.market) sel.value = W1_MD.market;
 }
+function w1MdKeyLabel(key) { const t = String(key).replace(/_/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
 function w1MdDrawFields() {
-  const list = document.getElementById('w1md-list'); if (!list) return; list.textContent = ''; const F = W1_MD_DOOR.fields;
-  W1_MD.fields.forEach(function (f) {
-    const key = String(f[F.key]); const box = w1MdEl('div', '', 'w1md-item'); box.setAttribute('data-field', key);
-    const lab = w1MdEl('label', String(f[F.label] || key), 'w1md-field'); let c;
-    if (f[F.kind] === 'choice' && Array.isArray(f[F.options])) { c = document.createElement('select'); f[F.options].forEach(function (o) { const op = document.createElement('option'); const v = o && typeof o === 'object' ? o.value : o; const t = o && typeof o === 'object' ? (o.label || o.value) : o; op.value = String(v); op.textContent = String(t); c.appendChild(op); }); }
-    else if (f[F.kind] === 'number') { c = document.createElement('input'); c.type = 'text'; c.inputMode = 'decimal'; }
-    else { c = document.createElement('textarea'); }
+  const list = document.getElementById('w1md-list'); if (!list) return; list.textContent = '';
+  W1_MD.fields.forEach(function (key) {
+    const box = w1MdEl('div', '', 'w1md-item'); box.setAttribute('data-field', key);
+    const lab = w1MdEl('label', w1MdKeyLabel(key), 'w1md-field'); const c = document.createElement('textarea'); c.maxLength = 4000;
     c.setAttribute('data-input', key); const cur = W1_MD.values[key]; c.value = cur == null ? '' : String(cur); lab.appendChild(c); box.appendChild(lab);
-    const row = w1MdEl('div', '', 'w1md-row'); const s = w1MdEl('button', W1_MD_TEXT.save, 'w1md-btn'); s.type = 'button'; s.addEventListener('click', function () { w1MdSave(key, c.value, f[F.kind]); }); row.appendChild(s); box.appendChild(row); list.appendChild(box);
+    const row = w1MdEl('div', '', 'w1md-row'); const s = w1MdEl('button', W1_MD_TEXT.save, 'w1md-btn'); s.type = 'button'; s.addEventListener('click', function () { w1MdSave(key, c.value); }); row.appendChild(s); box.appendChild(row); list.appendChild(box);
   });
   if (!W1_MD.fields.length) w1MdNote(W1_MD_TEXT.noFields, '');
   const u = document.getElementById('w1md-undo'); if (u) u.style.display = W1_MD.undo ? '' : 'none';
 }
 async function w1MdLoadMarket(code) {
   const seq = ++W1_MD.seq; W1_MD.market = code; w1MdNote(W1_MD_TEXT.loading, ''); W1_MD.busy = true; const F = W1_MD_DOOR.fields;
-  try { const j = await w1MdCall(W1_MD_DOOR.actions.get, { [F.market]: code }); if (seq !== W1_MD.seq) return; W1_MD.fields = Array.isArray(j[F.fields]) ? j[F.fields] : []; W1_MD.values = j[F.values] && typeof j[F.values] === 'object' ? j[F.values] : {}; W1_MD.busy = false; w1MdNote('', ''); w1MdDrawFields(); }
+  try { const j = await w1MdCall(W1_MD_DOOR.actions.get, { [F.market]: code }); if (seq !== W1_MD.seq) return; W1_MD.fields = W1_MD.keys.slice(); W1_MD.values = j[F.values] && typeof j[F.values] === 'object' ? j[F.values] : {}; W1_MD.busy = false; w1MdNote('', ''); w1MdDrawFields(); }
   catch (e) { if (seq !== W1_MD.seq) return; W1_MD.busy = false; W1_MD.fields = []; w1MdDrawFields(); w1MdNote(e && e.message ? e.message : W1_MD_TEXT.failed, 'error'); }
 }
 async function w1MdLoad() {
   const seq = ++W1_MD.seq; w1MdNote(W1_MD_TEXT.loading, ''); const F = W1_MD_DOOR.fields;
-  try { const j = await w1MdCall(W1_MD_DOOR.actions.markets); if (seq !== W1_MD.seq) return; W1_MD.markets = Array.isArray(j[F.markets]) ? j[F.markets] : []; const first = W1_MD.markets.find(function (m) { return m[F.code] === W1_MD_DOOR.globalCode; }) || W1_MD.markets[0]; w1MdDrawMarkets(); if (first) { W1_MD.seq--; await w1MdLoadMarket(String(first[F.code])); w1MdDrawMarkets(); } else { w1MdNote(W1_MD_TEXT.noFields, ''); } }
+  try { const j = await w1MdCall(W1_MD_DOOR.actions.markets); if (seq !== W1_MD.seq) return; W1_MD.markets = Array.isArray(j[F.markets]) ? j[F.markets] : []; if (j[F.isGlobal] === true) { const g = {}; g[F.code] = W1_MD_DOOR.globalCode; g[F.label] = ''; g[F.hasRow] = true; W1_MD.markets.unshift(g); } W1_MD.keys = Array.isArray(j[F.fields]) ? j[F.fields].map(String) : []; const first = W1_MD.markets.find(function (m) { return m[F.code] === W1_MD_DOOR.globalCode; }) || W1_MD.markets[0]; w1MdDrawMarkets(); if (first) { W1_MD.seq--; await w1MdLoadMarket(String(first[F.code])); w1MdDrawMarkets(); } else { w1MdNote(W1_MD_TEXT.noFields, ''); } }
   catch (e) { if (seq !== W1_MD.seq) return; w1MdNote(e && e.message ? e.message : W1_MD_TEXT.failed, 'error'); }
 }
-async function w1MdSave(key, raw, kind) {
-  if (W1_MD.busy) return; const F = W1_MD_DOOR.fields; let value = raw;
-  if (kind === 'number') { const t = String(raw).trim().replace(/,/g, ''); if (!/^-?\d+(\.\d+)?$/.test(t)) { w1MdNote(W1_MD_TEXT.errors.bad_request, 'error'); return; } value = Number(t); }
-  W1_MD.busy = true; w1MdNote('', '');
-  try { const j = await w1MdCall(W1_MD_DOOR.actions.set, { [F.market]: W1_MD.market, [F.field]: key, [F.value]: value }); W1_MD.undo = { market: W1_MD.market, field: key, value: j[F.previous] === undefined ? null : j[F.previous] }; W1_MD.values[key] = value; W1_MD.busy = false; w1MdNote(W1_MD_TEXT.saved, ''); const u = document.getElementById('w1md-undo'); if (u) u.style.display = ''; }
+async function w1MdSave(key, raw) {
+  if (W1_MD.busy) return; const F = W1_MD_DOOR.fields; const value = String(raw); W1_MD.busy = true; w1MdNote('', '');
+  try { const j = await w1MdCall(W1_MD_DOOR.actions.set, { [F.market]: W1_MD.market, [F.field]: key, [F.value]: value }); const prev = j[F.previous]; W1_MD.undo = { market: W1_MD.market, field: key, value: typeof prev === 'string' ? prev : '' }; W1_MD.values[key] = value; W1_MD.busy = false; w1MdNote(W1_MD_TEXT.saved, ''); const u = document.getElementById('w1md-undo'); if (u) u.style.display = ''; }
   catch (e) { W1_MD.busy = false; w1MdNote(e && e.message ? e.message : W1_MD_TEXT.saveFailed, 'error'); }
 }
 async function w1MdUndo() {
