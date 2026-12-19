@@ -28505,5 +28505,135 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-my-rules:js:start - "My rules": the rules the seller taught the AI, in their own words (see, add, edit, remove with a check, strict, undo) -->
+<style>
+/* w1-my-rules:css:start - the My rules window (theme tokens only) */
+#w1mr-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1mr-overlay.open { display: flex; }
+#w1mr-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+#w1mr-head { display: flex; align-items: center; gap: 8px; }
+#w1mr-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+#w1mr-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+.w1mr-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font-size: 15px; font-weight: 600; cursor: pointer; }
+.w1mr-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+#w1mr-save, #w1mr-done { min-height: 48px; padding: 0 22px; border-radius: 24px; font-size: 16px; font-weight: 600; cursor: pointer; }
+#w1mr-save { border: 0; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); }
+#w1mr-save:disabled { opacity: 0.55; cursor: not-allowed; }
+#w1mr-done { background: transparent; color: var(--text); border: 1px solid var(--line, var(--border)); }
+#w1mr-close:focus-visible, .w1mr-btn:focus-visible, #w1mr-save:focus-visible, #w1mr-done:focus-visible, #w1mr-form textarea:focus-visible, #w1mr-form input:focus-visible { outline: 3px solid var(--blue-text, var(--accent)); outline-offset: 2px; }
+.w1mr-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); }
+.w1mr-note.error { color: var(--accent-red, var(--danger)); }
+.w1mr-item { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.w1mr-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.w1mr-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.w1mr-chip { font-size: 12px; padding: 2px 10px; border: 1px solid var(--line, var(--border)); border-radius: 12px; color: var(--text-quiet, var(--text-muted)); }
+#w1mr-form { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; display: none; flex-direction: column; gap: 10px; }
+#w1mr-form.open { display: flex; }
+.w1mr-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-quiet, var(--text-muted)); }
+#w1mr-form textarea, #w1mr-form input { box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--card, var(--panel)); color: var(--text); font-size: 15px; font-family: inherit; }
+#w1mr-form textarea { min-height: 110px; resize: vertical; }
+#w1mr-form input { min-height: 44px; }
+/* w1-my-rules:css:end */
+</style>
+<script>
+// Every door name and field name is in the ONE block below. The door is the AI rules door (seller-process-rules); the Agent chat saves to the same rules.
+const W1_MR_DOOR = { url: 'https://sparklly.site/webhook/seller-process-rules', actions: { list: 'list', add: 'add', edit: 'edit', remove: 'remove', strict: 'set_strict', undo: 'undo' }, fields: { rules: 'rules', rule: 'rule', id: 'id', text: 'text', product: 'product', topic: 'topic', strict: 'strict', compiled: 'compiled', ruleId: 'ruleId', undoId: 'undoId', confirm: 'confirm', digest: 'digest', preview: 'preview', willRemove: 'willRemove' } };
+const W1_MR = { flag: false, rules: [], undo: null, busy: false, editing: null, seq: 0 };
+const W1_MR_TEXT = { open: 'My rules...', title: 'My rules', intro: 'These are the rules you taught the AI, in your own words. The AI follows them for your business and they win over the general defaults. A newer rule on the same point replaces the older one.', loading: 'Loading...', empty: 'No rules yet. Tell the Agent a rule, or add one here.', notAvailable: 'This is not available yet.', relogin: 'Please log in again.', failed: 'We could not load your rules. Try again.', saveFailed: 'That did not save. Nothing was changed. Try again.', add: 'Add a rule', edit: 'Edit', remove: 'Remove', undo: 'Undo', done: 'Done', close: 'Close', save: 'Save', cancel: 'Cancel', text: 'The rule, in your own words', product: 'Only for this product (optional)', productChip: 'Product: ', notPrepared: 'The AI has not prepared this yet.', strictOn: 'Strict: on', strictOff: 'Strict: off', strictHelp: 'Strict means the AI must never break this rule.', sure: 'Remove this rule?', yes: 'Yes, remove', saved: 'Saved.', removed: 'Removed.', undone: 'Undone.', badText: 'Write the rule in at least 5 characters.', errors: { not_logged_in: 'Please log in again.', topic_exists: 'You already have a rule on this point. Edit it instead.', too_many: 'You have the most rules allowed. Remove one first.', not_found: 'That rule is not there any more. Reload your rules.', changed: 'That rule changed. Reload your rules and try again.', not_compiled: 'The AI has not prepared this rule yet.', digest_required: 'Try again.', unconfirmed: 'We did not get a confirmation in time. Reload your rules before you try again.', undo_unavailable: 'We could not keep an undo copy, so nothing was changed.', nothing_to_undo: 'There is nothing to undo.', save_failed: 'That did not save. Nothing was changed. Try again.', not_available: 'This is not available yet.', bad_input: 'That text cannot be saved. Check the rule and try again.' } };
+function w1MrEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+async function w1MrCall(action, extra) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) throw new Error(W1_MR_TEXT.relogin);
+  let r; try { r = await fetch(W1_MR_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_MR_TEXT.notAvailable); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_MR_TEXT.notAvailable);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const code = j && (j.error || j.code); throw new Error((code && W1_MR_TEXT.errors[code]) || (action === W1_MR_DOOR.actions.list ? W1_MR_TEXT.failed : W1_MR_TEXT.saveFailed)); }
+  return j;
+}
+function w1MrNote(text, kind) { const n = document.getElementById('w1mr-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1mr-note' + (kind ? ' ' + kind : ''); }
+function w1MrDraw() {
+  const list = document.getElementById('w1mr-list'); if (!list) return; list.textContent = ''; const F = W1_MR_DOOR.fields;
+  W1_MR.rules.forEach(function (r) {
+    const box = w1MrEl('div', '', 'w1mr-item'); box.setAttribute('data-rule', String(r[F.id]));
+    box.appendChild(w1MrEl('p', String(r[F.text] == null ? '' : r[F.text]), 'w1mr-text'));
+    const chips = w1MrEl('div', '', 'w1mr-row'); if (r[F.product]) chips.appendChild(w1MrEl('span', W1_MR_TEXT.productChip + r[F.product], 'w1mr-chip'));
+    if (r[F.compiled] !== true) chips.appendChild(w1MrEl('span', W1_MR_TEXT.notPrepared, 'w1mr-chip')); box.appendChild(chips);
+    const acts = w1MrEl('div', '', 'w1mr-row');
+    const e = w1MrEl('button', W1_MR_TEXT.edit, 'w1mr-btn'); e.type = 'button'; e.addEventListener('click', function () { w1MrForm(r); }); acts.appendChild(e);
+    if (r[F.compiled] === true) { const s = w1MrEl('button', r[F.strict] === true ? W1_MR_TEXT.strictOn : W1_MR_TEXT.strictOff, 'w1mr-btn'); s.type = 'button'; s.setAttribute('aria-pressed', r[F.strict] === true ? 'true' : 'false'); s.title = W1_MR_TEXT.strictHelp; s.addEventListener('click', function () { w1MrStrict(r); }); acts.appendChild(s); }
+    const d = w1MrEl('button', W1_MR_TEXT.remove, 'w1mr-btn'); d.type = 'button'; d.addEventListener('click', function () { w1MrAsk(box, r); }); acts.appendChild(d);
+    box.appendChild(acts); list.appendChild(box);
+  });
+  if (!W1_MR.rules.length) w1MrNote(W1_MR_TEXT.empty, '');
+  const u = document.getElementById('w1mr-undo'); if (u) u.style.display = W1_MR.undo ? '' : 'none';
+}
+function w1MrAsk(box, r) {
+  if (box.querySelector('.w1mr-confirm')) return; const F = W1_MR_DOOR.fields;
+  const row = w1MrEl('div', '', 'w1mr-row w1mr-confirm'); row.appendChild(w1MrEl('span', W1_MR_TEXT.sure, 'w1mr-note'));
+  const y = w1MrEl('button', W1_MR_TEXT.yes, 'w1mr-btn'); y.type = 'button'; y.addEventListener('click', function () { w1MrRemove(r[F.id]); }); row.appendChild(y);
+  const n = w1MrEl('button', W1_MR_TEXT.cancel, 'w1mr-btn'); n.type = 'button'; n.addEventListener('click', function () { row.remove(); }); row.appendChild(n); box.appendChild(row);
+}
+function w1MrForm(r) {
+  const F = W1_MR_DOOR.fields; W1_MR.editing = r ? r[F.id] : null; const form = document.getElementById('w1mr-form'); if (!form) return; form.classList.add('open');
+  document.getElementById('w1mr-ftext').value = r ? String(r[F.text] || '') : ''; const p = document.getElementById('w1mr-fproduct'); p.value = r && r[F.product] ? String(r[F.product]) : ''; p.disabled = !!r; w1MrNote('', ''); document.getElementById('w1mr-ftext').focus();
+}
+async function w1MrLoad() {
+  const seq = ++W1_MR.seq; w1MrNote(W1_MR_TEXT.loading, ''); W1_MR.busy = true;
+  try { const j = await w1MrCall(W1_MR_DOOR.actions.list); if (seq !== W1_MR.seq) return; W1_MR.rules = Array.isArray(j[W1_MR_DOOR.fields.rules]) ? j[W1_MR_DOOR.fields.rules] : []; W1_MR.busy = false; w1MrNote('', ''); w1MrDraw(); const a = document.getElementById('w1mr-addbtn'); if (a) a.disabled = false; }
+  catch (e) { if (seq !== W1_MR.seq) return; W1_MR.busy = false; W1_MR.rules = []; w1MrDraw(); w1MrNote(e && e.message ? e.message : W1_MR_TEXT.failed, 'error'); }
+}
+async function w1MrReload() { try { const j = await w1MrCall(W1_MR_DOOR.actions.list); W1_MR.rules = Array.isArray(j[W1_MR_DOOR.fields.rules]) ? j[W1_MR_DOOR.fields.rules] : []; } catch (e) { /* the list stays as it is */ } w1MrDraw(); }
+function w1MrKeepUndo(j) { const id = j && j[W1_MR_DOOR.fields.undoId]; W1_MR.undo = typeof id === 'string' && id ? id : null; }
+async function w1MrSave() {
+  if (W1_MR.busy) return; const F = W1_MR_DOOR.fields; const A = W1_MR_DOOR.actions; const text = document.getElementById('w1mr-ftext').value.trim();
+  if (text.length < 5) { w1MrNote(W1_MR_TEXT.badText, 'error'); return; }
+  const editing = W1_MR.editing; const body = {}; body[F.text] = text; if (editing != null) body[F.ruleId] = editing; else { const p = document.getElementById('w1mr-fproduct').value.trim(); if (p) body[F.product] = p; }
+  W1_MR.busy = true; w1MrNote('', '');
+  try { const j = await w1MrCall(editing != null ? A.edit : A.add, body); w1MrKeepUndo(j); document.getElementById('w1mr-form').classList.remove('open'); W1_MR.editing = null; W1_MR.busy = false; await w1MrReload(); w1MrNote(W1_MR_TEXT.saved, ''); }
+  catch (e) { W1_MR.busy = false; w1MrNote(e && e.message ? e.message : W1_MR_TEXT.saveFailed, 'error'); }
+}
+async function w1MrRemove(id) {
+  if (W1_MR.busy) return; const F = W1_MR_DOOR.fields; const A = W1_MR_DOOR.actions; W1_MR.busy = true; w1MrNote('', '');
+  try {
+    const p = await w1MrCall(A.remove, { [F.ruleId]: id }); const digest = p && p[F.digest]; if (typeof digest !== 'string' || !digest) throw new Error(W1_MR_TEXT.saveFailed);
+    const j = await w1MrCall(A.remove, { [F.ruleId]: id, [F.confirm]: true, [F.digest]: digest }); w1MrKeepUndo(j); W1_MR.busy = false; await w1MrReload(); w1MrNote(W1_MR_TEXT.removed, '');
+  } catch (e) { W1_MR.busy = false; w1MrNote(e && e.message ? e.message : W1_MR_TEXT.saveFailed, 'error'); }
+}
+async function w1MrStrict(r) {
+  if (W1_MR.busy) return; const F = W1_MR_DOOR.fields; W1_MR.busy = true; w1MrNote('', '');
+  try { const j = await w1MrCall(W1_MR_DOOR.actions.strict, { [F.ruleId]: r[F.id], [F.strict]: r[F.strict] !== true }); w1MrKeepUndo(j); W1_MR.busy = false; await w1MrReload(); w1MrNote(W1_MR_TEXT.saved, ''); }
+  catch (e) { W1_MR.busy = false; w1MrNote(e && e.message ? e.message : W1_MR_TEXT.saveFailed, 'error'); }
+}
+async function w1MrUndo() {
+  if (W1_MR.busy || !W1_MR.undo) return; const id = W1_MR.undo; W1_MR.busy = true; w1MrNote('', '');
+  try { await w1MrCall(W1_MR_DOOR.actions.undo, { [W1_MR_DOOR.fields.undoId]: id }); W1_MR.undo = null; W1_MR.busy = false; await w1MrReload(); w1MrNote(W1_MR_TEXT.undone, ''); }
+  catch (e) { W1_MR.busy = false; w1MrNote(e && e.message ? e.message : W1_MR_TEXT.saveFailed, 'error'); }
+}
+function w1MrClose() { W1_MR.seq++; const o = document.getElementById('w1mr-overlay'); if (o) o.classList.remove('open'); }
+function w1MrBuild() {
+  if (document.getElementById('w1mr-overlay')) return;
+  const o = w1MrEl('div', '', '', 'w1mr-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1mr-title');
+  const box = w1MrEl('div', '', '', 'w1mr-box'); const head = w1MrEl('div', '', '', 'w1mr-head'); head.appendChild(w1MrEl('h2', W1_MR_TEXT.title, '', 'w1mr-title'));
+  const x = w1MrEl('button', '', '', 'w1mr-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_MR_TEXT.close); x.addEventListener('click', w1MrClose); head.appendChild(x); box.appendChild(head);
+  box.appendChild(w1MrEl('p', W1_MR_TEXT.intro, 'w1mr-note')); box.appendChild(w1MrEl('p', '', 'w1mr-note', 'w1mr-note')); box.appendChild(w1MrEl('div', '', '', 'w1mr-list'));
+  const form = w1MrEl('div', '', '', 'w1mr-form');
+  const l1 = w1MrEl('label', W1_MR_TEXT.text, 'w1mr-field'); const ta = document.createElement('textarea'); ta.id = 'w1mr-ftext'; ta.maxLength = 2400; l1.appendChild(ta); form.appendChild(l1);
+  const l2 = w1MrEl('label', W1_MR_TEXT.product, 'w1mr-field'); const pi = document.createElement('input'); pi.type = 'text'; pi.id = 'w1mr-fproduct'; pi.maxLength = 120; l2.appendChild(pi); form.appendChild(l2);
+  const fr = w1MrEl('div', '', 'w1mr-row'); const sv = w1MrEl('button', W1_MR_TEXT.save, '', 'w1mr-save'); sv.type = 'button'; sv.addEventListener('click', w1MrSave); fr.appendChild(sv);
+  const cn = w1MrEl('button', W1_MR_TEXT.cancel, 'w1mr-btn'); cn.type = 'button'; cn.addEventListener('click', function () { form.classList.remove('open'); W1_MR.editing = null; w1MrNote('', ''); }); fr.appendChild(cn); form.appendChild(fr); box.appendChild(form);
+  const acts = w1MrEl('div', '', 'w1mr-row'); const add = w1MrEl('button', W1_MR_TEXT.add, 'w1mr-btn', 'w1mr-addbtn'); add.type = 'button'; add.disabled = true; add.addEventListener('click', function () { w1MrForm(null); }); acts.appendChild(add);
+  const un = w1MrEl('button', W1_MR_TEXT.undo, 'w1mr-btn', 'w1mr-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1MrUndo); acts.appendChild(un); box.appendChild(acts);
+  const d = w1MrEl('button', W1_MR_TEXT.done, '', 'w1mr-done'); d.type = 'button'; d.addEventListener('click', w1MrClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1MrClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1MrClose(); }); document.body.appendChild(o);
+}
+function w1MrOpen() { if (!W1_MR.flag) return; w1MrBuild(); W1_MR.rules = []; W1_MR.undo = null; W1_MR.editing = null; const f = document.getElementById('w1mr-form'); if (f) f.classList.remove('open'); const a = document.getElementById('w1mr-addbtn'); if (a) a.disabled = true; w1MrDraw(); document.getElementById('w1mr-overlay').classList.add('open'); w1MrLoad(); }
+window.w1MrOpen = w1MrOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_MR.flag) return; const sel = document.getElementById('biz-reply-delay'); const row = sel && sel.parentNode; if (!row || !row.parentNode) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1mr-entry'; b.className = 'w1mr-btn'; b.textContent = W1_MR_TEXT.open; b.style.margin = '8px 0'; b.addEventListener('click', w1MrOpen);
+  row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-my-rules:js:end -->
 </body>
 </html>
