@@ -20811,6 +20811,50 @@ function w1AaAttachCard(c) {
 })();
 </script>
 <!-- w1-agent-ads:js:end -->
+<!-- w1-agent-choices:js:start - tap buttons for the choices the Agent asks the seller (a product, a brand, a category ...) -->
+<script>
+// Card shape (agreed with the Agent): { type: 'choices', question, options: [{ label, value? }] }. A tap sends one normal message: the value, or the label if there is no value.
+const W1_CHO = { flag: false };
+const W1_CHO_MAX = 8;
+function w1ChoOn() { return !!(W1_CHO.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
+function w1ChoSay(text) {
+  const wrap = document.getElementById('bc-messages'); if (!wrap || typeof renderBcMessage !== 'function' || typeof window.sendBusinessChatTurn !== 'function') return Promise.resolve();
+  renderBcMessage(text, 'user'); return window.sendBusinessChatTurn(text);
+}
+function w1ChoCard(c) {
+  const opts = (Array.isArray(c.options) ? c.options : []).slice(0, W1_CHO_MAX).map(function (o) {
+    const label = w1AtSafe(o && typeof o === 'object' ? o.label : o, 80); const value = o && typeof o === 'object' && typeof o.value === 'string' ? w1AtSafe(o.value, 200) : '';
+    return label ? { label: label, value: value || label } : null;
+  }).filter(Boolean);
+  if (!opts.length) return null;
+  const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', 'choices');
+  const q = w1AtSafe(c.question, 300); if (q) card.appendChild(w1AtEl('div', q, 'w1at-sub'));
+  const btns = w1AtEl('div', '', 'w1at-btns'); btns.setAttribute('role', 'group');
+  opts.forEach(function (o) {
+    const b = w1AtEl('button', o.label, 'w1at-primary'); b.type = 'button'; b.setAttribute('data-w1cho', 'choice');
+    b.addEventListener('click', function () {
+      if (btns.getAttribute('data-done') === '1') return; btns.setAttribute('data-done', '1');
+      [].forEach.call(btns.querySelectorAll('button'), function (x) { x.disabled = true; }); b.setAttribute('aria-pressed', 'true');
+      w1ChoSay(o.value);
+    });
+    btns.appendChild(b);
+  });
+  card.appendChild(btns); return card;
+}
+(function () {
+  const orig = window.w1AtAddCards || (typeof w1AtAddCards === 'function' ? w1AtAddCards : null); if (!orig) return;
+  const wrapped = function (wrap, cards) {
+    orig.apply(this, arguments);
+    if (!w1ChoOn() || !wrap || !Array.isArray(cards)) return;
+    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && c.type === 'choices'; }); if (!mine.length) return;
+    let box = wrap.querySelector(':scope > .w1at-cards'); if (!box) { box = w1AtEl('div', '', 'w1at-cards'); wrap.appendChild(box); }
+    mine.forEach(function (c) { const el = w1ChoCard(c); if (el) box.appendChild(el); });
+    w1AtScroll();
+  };
+  w1AtAddCards = wrapped; window.w1AtAddCards = wrapped;
+})();
+</script>
+<!-- w1-agent-choices:js:end -->
 <!-- w1-delete-screen:js:start -->
 <script>
 // Delete my business screen (build chat W1, screen 3). Door: POST /webhook/seller-delete-business with { token, action, confirmText? }.
