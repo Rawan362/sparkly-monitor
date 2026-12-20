@@ -28640,7 +28640,7 @@ function w1MrKeepUndo(j) { const id = j && j[W1_MR_DOOR.fields.undoId]; W1_MR.un
 async function w1MrSave() {
   if (W1_MR.busy) return; const F = W1_MR_DOOR.fields; const A = W1_MR_DOOR.actions; const text = document.getElementById('w1mr-ftext').value.trim();
   if (text.length < 5) { w1MrNote(W1_MR_TEXT.badText, 'error'); return; }
-  const editing = W1_MR.editing; const body = {}; body[F.text] = text; if (editing != null) body[F.ruleId] = editing; else { const p = document.getElementById('w1mr-fproduct').value.trim(); if (p) body[F.product] = p; }
+  const editing = W1_MR.editing; const body = {}; body[F.text] = text; if (typeof w1MsScope === 'function') { const sc = w1MsScope(); if (sc) body[F.text] = text + '\n[applies only to: ' + sc + ']'; } if (editing != null) body[F.ruleId] = editing; else { const p = document.getElementById('w1mr-fproduct').value.trim(); if (p) body[F.product] = p; }
   W1_MR.busy = true; w1MrNote('', '');
   try { const j = await w1MrCall(editing != null ? A.edit : A.add, body); w1MrKeepUndo(j); document.getElementById('w1mr-form').classList.remove('open'); W1_MR.editing = null; W1_MR.busy = false; await w1MrReload(); w1MrNote(W1_MR_TEXT.saved, ''); }
   catch (e) { W1_MR.busy = false; w1MrNote(e && e.message ? e.message : W1_MR_TEXT.saveFailed, 'error'); }
@@ -28668,9 +28668,10 @@ function w1MrBuild() {
   const o = w1MrEl('div', '', '', 'w1mr-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1mr-title');
   const box = w1MrEl('div', '', '', 'w1mr-box'); const head = w1MrEl('div', '', '', 'w1mr-head'); head.appendChild(w1MrEl('h2', W1_MR_TEXT.title, '', 'w1mr-title'));
   const x = w1MrEl('button', '', '', 'w1mr-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_MR_TEXT.close); x.addEventListener('click', w1MrClose); head.appendChild(x); box.appendChild(head);
-  box.appendChild(w1MrEl('p', W1_MR_TEXT.intro, 'w1mr-note')); box.appendChild(w1MrEl('p', '', 'w1mr-note', 'w1mr-note')); box.appendChild(w1MrEl('div', '', '', 'w1mr-list'));
+  box.appendChild(w1MrEl('p', W1_MR_TEXT.intro, 'w1mr-note')); box.appendChild(w1MrEl('p', '', 'w1mr-note', 'w1mr-note')); box.appendChild(w1MrEl('div', '', '', 'w1mr-defaults')); box.appendChild(w1MrEl('div', '', '', 'w1mr-list'));
   const form = w1MrEl('div', '', '', 'w1mr-form');
   const l1 = w1MrEl('label', W1_MR_TEXT.text, 'w1mr-field'); const ta = document.createElement('textarea'); ta.id = 'w1mr-ftext'; ta.maxLength = 2400; l1.appendChild(ta); form.appendChild(l1);
+  if (typeof w1MsField === 'function') { const sf = w1MsField(); if (sf) form.appendChild(sf); }
   const l2 = w1MrEl('label', W1_MR_TEXT.product, 'w1mr-field'); const pi = document.createElement('input'); pi.type = 'text'; pi.id = 'w1mr-fproduct'; pi.maxLength = 120; l2.appendChild(pi); form.appendChild(l2);
   const fr = w1MrEl('div', '', 'w1mr-row'); const sv = w1MrEl('button', W1_MR_TEXT.save, '', 'w1mr-save'); sv.type = 'button'; sv.addEventListener('click', w1MrSave); fr.appendChild(sv);
   const cn = w1MrEl('button', W1_MR_TEXT.cancel, 'w1mr-btn'); cn.type = 'button'; cn.addEventListener('click', function () { form.classList.remove('open'); W1_MR.editing = null; w1MrNote('', ''); }); fr.appendChild(cn); form.appendChild(fr); box.appendChild(form);
@@ -28679,7 +28680,7 @@ function w1MrBuild() {
   const d = w1MrEl('button', W1_MR_TEXT.done, '', 'w1mr-done'); d.type = 'button'; d.addEventListener('click', w1MrClose); box.appendChild(d);
   o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1MrClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1MrClose(); }); document.body.appendChild(o);
 }
-function w1MrOpen() { if (!W1_MR.flag) return; w1MrBuild(); W1_MR.rules = []; W1_MR.undo = null; W1_MR.editing = null; const f = document.getElementById('w1mr-form'); if (f) f.classList.remove('open'); const a = document.getElementById('w1mr-addbtn'); if (a) a.disabled = true; w1MrDraw(); document.getElementById('w1mr-overlay').classList.add('open'); w1MrLoad(); }
+function w1MrOpen() { if (!W1_MR.flag) return; w1MrBuild(); W1_MR.rules = []; W1_MR.undo = null; W1_MR.editing = null; const f = document.getElementById('w1mr-form'); if (f) f.classList.remove('open'); const a = document.getElementById('w1mr-addbtn'); if (a) a.disabled = true; w1MrDraw(); document.getElementById('w1mr-overlay').classList.add('open'); w1MrLoad(); if (typeof w1MsOpen === 'function') w1MsOpen(); }
 window.w1MrOpen = w1MrOpen;
 document.addEventListener('DOMContentLoaded', function () {
   if (!W1_MR.flag) return; const sel = document.getElementById('biz-reply-delay'); const row = sel && sel.parentNode; if (!row || !row.parentNode) return;
@@ -28688,6 +28689,47 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <!-- w1-my-rules:js:end -->
+<!-- w1-rules-extras:js:start - My rules: the defaults that apply to the seller (read only) and an optional "applies only to" note -->
+<script>
+// Read-only door (TF): POST /webhook/seller-market-defaults { token } -> { ok, market, values, source, fieldSources, order }. Nothing is written by this block.
+const W1_MS_DOOR = { url: 'https://sparklly.site/webhook/seller-market-defaults', fields: { values: 'values', source: 'source', fieldSources: 'fieldSources', order: 'order' }, sources: { market: 'market', global: 'global' } };
+const W1_MS = { flag: false, seq: 0 };
+const W1_MS_TEXT = { title: 'Defaults that apply to you', intro: 'These are the platform defaults the AI uses where you have no rule of your own. Your own rules always win.', fromMarket: 'From your market', fromGlobal: 'From the global default', none: 'There are no defaults saved yet.', loading: 'Loading...', notAvailable: 'The defaults are not available yet.', failed: 'We could not load the defaults. Try again.', relogin: 'Please log in again.', scope: 'Applies only to (optional)', scopeHelp: 'For example one product, brand, category or customer group. Leave empty to apply it to everything.' };
+function w1MsKeyLabel(key) { const t = String(key).replace(/_/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
+function w1MsField() {
+  if (!W1_MS.flag) return null; const lab = document.createElement('label'); lab.className = 'w1mr-field'; lab.textContent = W1_MS_TEXT.scope;
+  const i = document.createElement('input'); i.type = 'text'; i.id = 'w1mr-fscope'; i.maxLength = 120; i.setAttribute('aria-describedby', 'w1mr-fscope-help'); lab.appendChild(i);
+  const h = document.createElement('span'); h.id = 'w1mr-fscope-help'; h.textContent = W1_MS_TEXT.scopeHelp; lab.appendChild(h); return lab;
+}
+function w1MsScope() { if (!W1_MS.flag) return ''; const i = document.getElementById('w1mr-fscope'); return i ? i.value.replace(/[\u0000-\u001f\u007f\[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : ''; }
+function w1MsDraw(j, msg, err) {
+  const box = document.getElementById('w1mr-defaults'); if (!box) return; box.textContent = '';
+  box.appendChild(Object.assign(document.createElement('h3'), { textContent: W1_MS_TEXT.title, className: 'w1mr-note' }));
+  if (msg) { const n = document.createElement('p'); n.className = 'w1mr-note' + (err ? ' error' : ''); n.textContent = msg; box.appendChild(n); return; }
+  box.appendChild(Object.assign(document.createElement('p'), { textContent: W1_MS_TEXT.intro, className: 'w1mr-note' }));
+  const F = W1_MS_DOOR.fields; const vals = j && j[F.values] && typeof j[F.values] === 'object' ? j[F.values] : {}; const src = j && j[F.fieldSources] && typeof j[F.fieldSources] === 'object' ? j[F.fieldSources] : {}; let n = 0;
+  Object.keys(vals).forEach(function (k) {
+    const v = vals[k]; if (typeof v !== 'string' || !v.trim()) return; n++;
+    const item = document.createElement('div'); item.className = 'w1mr-item'; item.setAttribute('data-default', k);
+    item.appendChild(Object.assign(document.createElement('p'), { textContent: v.slice(0, 4000), className: 'w1mr-text' }));
+    const chips = document.createElement('div'); chips.className = 'w1mr-row'; chips.appendChild(Object.assign(document.createElement('span'), { className: 'w1mr-chip', textContent: w1MsKeyLabel(k) + ': ' + (src[k] === W1_MS_DOOR.sources.market ? W1_MS_TEXT.fromMarket : W1_MS_TEXT.fromGlobal) })); item.appendChild(chips); box.appendChild(item);
+  });
+  if (!n) box.appendChild(Object.assign(document.createElement('p'), { textContent: W1_MS_TEXT.none, className: 'w1mr-note' }));
+}
+async function w1MsOpen() {
+  if (!W1_MS.flag) return; const seq = ++W1_MS.seq; w1MsDraw(null, W1_MS_TEXT.loading, false);
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) { w1MsDraw(null, W1_MS_TEXT.relogin, true); return; }
+  try {
+    const r = await fetch(W1_MS_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token }) }); if (seq !== W1_MS.seq) return;
+    if (r.status === 503 || r.status === 404 || r.status === 502) { w1MsDraw(null, W1_MS_TEXT.notAvailable, false); return; }
+    let j = null; try { j = await r.json(); } catch (e) { j = null; }
+    if (!j || j.ok !== true) { w1MsDraw(null, (j && (j.error === 'not_available')) ? W1_MS_TEXT.notAvailable : W1_MS_TEXT.failed, !(j && j.error === 'not_available')); return; }
+    w1MsDraw(j, '', false);
+  } catch (e) { if (seq === W1_MS.seq) w1MsDraw(null, W1_MS_TEXT.notAvailable, false); }
+}
+</script>
+<!-- w1-rules-extras:js:end -->
 <!-- w1-market-defaults:js:start - admin market defaults: free-text default rules per market (data from the door, no fixed field names) -->
 <style>
 /* w1-market-defaults:css:start - the market defaults window (theme tokens only) */
