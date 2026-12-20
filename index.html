@@ -28796,5 +28796,105 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-shipping-money:js:start - the real shipping money of an order (expected vs carrier fee, who bears an extra) and a monthly money view; reads one door -->
+<style>
+/* w1-shipping-money:css:start - the money card and the month window (theme tokens only) */
+.w1sm-card { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; background: var(--card, var(--panel)); color: var(--text); }
+.w1sm-title { margin: 0; font-size: 15px; font-weight: 600; }
+.w1sm-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.w1sm-label { color: var(--text-quiet, var(--text-muted)); }
+.w1sm-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.w1sm-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); overflow-wrap: anywhere; }
+.w1sm-note.error { color: var(--accent-red, var(--danger)); }
+.w1sm-flag { font-size: 12px; padding: 2px 10px; border: 1px solid var(--line, var(--border)); border-radius: 12px; align-self: flex-start; }
+.w1sm-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font-size: 15px; font-weight: 600; cursor: pointer; }
+.w1sm-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.w1sm-btn:focus-visible, #w1sm-close:focus-visible, #w1sm-done:focus-visible, #w1sm-month:focus-visible { outline: 3px solid var(--blue-text, var(--accent)); outline-offset: 2px; }
+#w1sm-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1sm-overlay.open { display: flex; }
+#w1sm-box { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+#w1sm-head { display: flex; align-items: center; gap: 8px; }
+#w1sm-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+#w1sm-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+#w1sm-done { min-height: 48px; padding: 0 22px; border-radius: 24px; font-size: 16px; font-weight: 600; cursor: pointer; background: transparent; color: var(--text); border: 1px solid var(--line, var(--border)); }
+#w1sm-month { min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--card, var(--panel)); color: var(--text); font-size: 15px; }
+/* w1-shipping-money:css:end */
+</style>
+<script>
+// Draft door names (F3a): every name is in the ONE block below; if the door answers differently only this block changes. Amounts are strings in the carrier's currency; the web never converts, adds or invents a currency.
+const W1_SM_DOOR = { url: 'https://sparklly.site/webhook/shipping-money', actions: { order: 'orderMoney', month: 'month', bears: 'setWhoBears' }, fields: { orderId: 'orderId', month: 'month', choice: 'choice', currency: 'currency', expectedFee: 'expectedFee', carrierFee: 'carrierFee', difference: 'difference', collected: 'collected', owedToSeller: 'owedToSeller', isFinal: 'isFinal', changeNote: 'changeNote', from: 'from', to: 'to', date: 'date', payoutGap: 'payoutGap', payoutGapAmount: 'payoutGapAmount', whoBears: 'whoBearsExtra', sales: 'sales', productCost: 'productCost', finalShippingFees: 'finalShippingFees', adSpend: 'adSpend', heldByCarrier: 'heldByCarrier', realProfit: 'realProfit', notFinalCount: 'notFinalCount', reason: 'reason', choices: 'choices' }, bearsAsked: 'asked' };
+const W1_SM = { flag: false, seq: 0, busy: false };
+const W1_SM_TEXT = { open: 'Money...', orderTitle: 'Shipping money', monthTitle: 'Money this month', loading: 'Loading...', notAvailable: 'The money view is not available yet.', failed: 'We could not load the money for this order. Try again.', relogin: 'Please log in again.', expected: 'Fee you expected', carrier: 'Fee the carrier charged', difference: 'Difference', collected: 'Collected by the carrier', owed: 'Carrier owes you', final: 'Final', notFinal: 'Not final yet: the carrier can still change it', gap: 'The payout does not match what we expected', gapBy: 'Gap: ', changed: 'The carrier changed the shipping fee from ', changedTo: ' to ', changedOn: ' on ', bearsAsk: 'The carrier raised the fee. Who pays the extra?', bearsSeller: 'I pay it', bearsCustomer: 'The customer pays it', bearsSeller2: 'You pay the extra.', bearsCustomer2: 'The customer pays the extra.', saved: 'Saved.', saveFailed: 'That did not save. Nothing was changed. Try again.', sales: 'Sales', cost: 'Product cost', fees: 'Final shipping fees', ads: 'Ad spend', held: 'Money the carrier still holds', profit: 'Real profit', inTransit: ' orders are still in transit and not final.', month: 'Month', done: 'Done', close: 'Close', empty: 'Nothing for this month yet.' };
+function w1SmEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1SmStr(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max || 80) : (typeof v === 'number' && isFinite(v) ? String(v) : ''); }
+function w1SmAmount(v, cur) { const a = w1SmStr(v, 40); if (!a) return '-'; const c = w1SmStr(cur, 8); return c ? a + ' ' + c : a; }
+async function w1SmCall(action, extra) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  if (!token) { const er = new Error(W1_SM_TEXT.relogin); er.w1 = true; throw er; }
+  let r; try { r = await fetch(W1_SM_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { const er = new Error(W1_SM_TEXT.notAvailable); er.w1 = true; throw er; }
+  if (r.status === 503 || r.status === 404 || r.status === 502) { const er = new Error(W1_SM_TEXT.notAvailable); er.w1 = true; throw er; }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok === false || (j.ok !== true && !j.currency && !j.orderId)) { const F = W1_SM_DOOR.fields; const er = new Error(w1SmStr(j && j[F.reason], 300) || (action === W1_SM_DOOR.actions.bears ? W1_SM_TEXT.saveFailed : W1_SM_TEXT.failed)); er.w1 = true; throw er; }
+  return j;
+}
+function w1SmRow(label, value) { const r = w1SmEl('div', '', 'w1sm-row'); r.appendChild(w1SmEl('span', label, 'w1sm-label')); r.appendChild(w1SmEl('span', value, 'w1sm-value')); return r; }
+function w1SmDrawOrder(card, j, orderId) {
+  const F = W1_SM_DOOR.fields; const cur = j[F.currency]; card.textContent = ''; card.appendChild(w1SmEl('h3', W1_SM_TEXT.orderTitle, 'w1sm-title'));
+  card.appendChild(w1SmRow(W1_SM_TEXT.expected, w1SmAmount(j[F.expectedFee], cur))); card.appendChild(w1SmRow(W1_SM_TEXT.carrier, w1SmAmount(j[F.carrierFee], cur)));
+  const d = w1SmStr(j[F.difference], 40); if (d && d !== '0' && d !== '0.00') card.appendChild(w1SmRow(W1_SM_TEXT.difference, w1SmAmount(d, cur)));
+  card.appendChild(w1SmRow(W1_SM_TEXT.collected, w1SmAmount(j[F.collected], cur))); card.appendChild(w1SmRow(W1_SM_TEXT.owed, w1SmAmount(j[F.owedToSeller], cur)));
+  card.appendChild(w1SmEl('span', j[F.isFinal] === true ? W1_SM_TEXT.final : W1_SM_TEXT.notFinal, 'w1sm-flag'));
+  (Array.isArray(j[F.changeNote]) ? j[F.changeNote] : []).slice(0, 10).forEach(function (n) { if (!n || typeof n !== 'object') return; card.appendChild(w1SmEl('p', W1_SM_TEXT.changed + w1SmAmount(n[F.from], cur) + W1_SM_TEXT.changedTo + w1SmAmount(n[F.to], cur) + (w1SmStr(n[F.date], 40) ? W1_SM_TEXT.changedOn + w1SmStr(n[F.date], 40) : '') + '.', 'w1sm-note')); });
+  if (j[F.payoutGap] === true) card.appendChild(w1SmEl('p', W1_SM_TEXT.gap + (w1SmStr(j[F.payoutGapAmount], 40) ? '. ' + W1_SM_TEXT.gapBy + w1SmAmount(j[F.payoutGapAmount], cur) : '') + '.', 'w1sm-note error'));
+  const wb = j[F.whoBears];
+  if (wb === W1_SM_DOOR.bearsAsked) {
+    card.appendChild(w1SmEl('p', W1_SM_TEXT.bearsAsk, 'w1sm-note')); const row = w1SmEl('div', '', 'w1sm-row'); const msg = w1SmEl('p', '', 'w1sm-note'); msg.setAttribute('role', 'status');
+    [['seller', W1_SM_TEXT.bearsSeller], ['customer', W1_SM_TEXT.bearsCustomer]].forEach(function (o) { const b = w1SmEl('button', o[1], 'w1sm-btn'); b.type = 'button'; b.setAttribute('data-w1sm', 'bears'); b.addEventListener('click', async function () {
+      if (W1_SM.busy) return; W1_SM.busy = true; [].forEach.call(row.querySelectorAll('button'), function (x) { x.disabled = true; });
+      try { await w1SmCall(W1_SM_DOOR.actions.bears, { [F.orderId]: orderId, [F.choice]: o[0] }); msg.className = 'w1sm-note'; msg.textContent = o[0] === 'seller' ? W1_SM_TEXT.bearsSeller2 : W1_SM_TEXT.bearsCustomer2; row.remove(); }
+      catch (e) { msg.className = 'w1sm-note error'; msg.textContent = e && e.w1 ? e.message : W1_SM_TEXT.saveFailed; [].forEach.call(row.querySelectorAll('button'), function (x) { x.disabled = false; }); }
+      W1_SM.busy = false; }); row.appendChild(b); }); card.appendChild(row); card.appendChild(msg);
+  } else if (wb === 'seller' || wb === 'customer') { card.appendChild(w1SmEl('p', wb === 'seller' ? W1_SM_TEXT.bearsSeller2 : W1_SM_TEXT.bearsCustomer2, 'w1sm-note')); }
+}
+async function w1SmAttach(orderId) {
+  if (!W1_SM.flag) return; const host = document.getElementById('order-detail-fields'); if (!host) return;
+  const old = document.getElementById('w1sm-order'); if (old) old.remove();
+  const card = w1SmEl('div', '', 'w1sm-card', 'w1sm-order'); card.appendChild(w1SmEl('p', W1_SM_TEXT.loading, 'w1sm-note')); host.insertBefore(card, host.firstChild);
+  const seq = ++W1_SM.seq;
+  try { const j = await w1SmCall(W1_SM_DOOR.actions.order, { [W1_SM_DOOR.fields.orderId]: orderId }); if (seq !== W1_SM.seq || !card.isConnected) return; w1SmDrawOrder(card, j, orderId); }
+  catch (e) { if (seq !== W1_SM.seq) return; card.textContent = ''; card.appendChild(w1SmEl('p', e && e.w1 ? e.message : W1_SM_TEXT.failed, 'w1sm-note')); }
+}
+function w1SmThisMonth() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+async function w1SmLoadMonth(month) {
+  const box = document.getElementById('w1sm-data'); if (!box) return; const seq = ++W1_SM.seq; box.textContent = ''; box.appendChild(w1SmEl('p', W1_SM_TEXT.loading, 'w1sm-note')); const F = W1_SM_DOOR.fields;
+  try {
+    const j = await w1SmCall(W1_SM_DOOR.actions.month, { [F.month]: month }); if (seq !== W1_SM.seq) return; box.textContent = ''; const cur = j[F.currency];
+    [[W1_SM_TEXT.sales, F.sales], [W1_SM_TEXT.cost, F.productCost], [W1_SM_TEXT.fees, F.finalShippingFees], [W1_SM_TEXT.ads, F.adSpend], [W1_SM_TEXT.held, F.heldByCarrier], [W1_SM_TEXT.profit, F.realProfit]].forEach(function (p) { box.appendChild(w1SmRow(p[0], w1SmAmount(j[p[1]], cur))); });
+    const nf = Number(j[F.notFinalCount]); if (isFinite(nf) && nf > 0) box.appendChild(w1SmEl('p', String(Math.floor(nf)) + W1_SM_TEXT.inTransit, 'w1sm-note'));
+  } catch (e) { if (seq !== W1_SM.seq) return; box.textContent = ''; box.appendChild(w1SmEl('p', e && e.w1 ? e.message : W1_SM_TEXT.failed, 'w1sm-note error')); }
+}
+function w1SmClose() { W1_SM.seq++; const o = document.getElementById('w1sm-overlay'); if (o) o.classList.remove('open'); }
+function w1SmBuild() {
+  if (document.getElementById('w1sm-overlay')) return;
+  const o = w1SmEl('div', '', '', 'w1sm-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1sm-title');
+  const box = w1SmEl('div', '', '', 'w1sm-box'); const head = w1SmEl('div', '', '', 'w1sm-head'); head.appendChild(w1SmEl('h2', W1_SM_TEXT.monthTitle, '', 'w1sm-title'));
+  const x = w1SmEl('button', '', '', 'w1sm-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_SM_TEXT.close); x.addEventListener('click', w1SmClose); head.appendChild(x); box.appendChild(head);
+  const lab = w1SmEl('label', W1_SM_TEXT.month, 'w1sm-label'); const mi = document.createElement('input'); mi.type = 'month'; mi.id = 'w1sm-month'; mi.value = w1SmThisMonth(); mi.addEventListener('change', function () { if (/^\d{4}-\d{2}$/.test(mi.value)) w1SmLoadMonth(mi.value); }); lab.appendChild(mi); box.appendChild(lab);
+  box.appendChild(w1SmEl('div', '', '', 'w1sm-data')); const d = w1SmEl('button', W1_SM_TEXT.done, '', 'w1sm-done'); d.type = 'button'; d.addEventListener('click', w1SmClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1SmClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1SmClose(); }); document.body.appendChild(o);
+}
+function w1SmOpen() { if (!W1_SM.flag) return; w1SmBuild(); const mi = document.getElementById('w1sm-month'); if (mi && !mi.value) mi.value = w1SmThisMonth(); document.getElementById('w1sm-overlay').classList.add('open'); w1SmLoadMonth(mi && mi.value ? mi.value : w1SmThisMonth()); }
+window.w1SmOpen = w1SmOpen;
+(function () {
+  const orig = window.openOrderDetail; if (typeof orig === 'function') {
+    window.openOrderDetail = async function (orderId) { const r = await orig.apply(this, arguments); if (W1_SM.flag) w1SmAttach(orderId); return r; };
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!W1_SM.flag) return; const row = document.getElementById('orders-filter-row'); if (!row || !row.parentNode) return;
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'w1sm-entry'; b.className = 'w1sm-btn'; b.textContent = W1_SM_TEXT.open; b.style.margin = '8px 20px'; b.addEventListener('click', w1SmOpen); row.parentNode.insertBefore(b, row);
+  });
+})();
+</script>
+<!-- w1-shipping-money:js:end -->
 </body>
 </html>
