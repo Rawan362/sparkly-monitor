@@ -1,5 +1,5 @@
 // Run with:  node --test tests/agent-choices.test.mjs
-// Agent chat choice buttons, behind switch W1_AC (OFF). The Agent door is faked; test data only.
+// Agent chat choice buttons, behind switch W1_CHO (OFF). The Agent door is faked; test data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -67,7 +67,7 @@ async function open(ctl, size, theme) {
         document.getElementById('chats-tab-content').style.display = 'none'; document.getElementById('business-chat-tab-content').style.display = 'flex'; document.getElementById('app').classList.add('wide-panel-mode');
         window.__r = []; ['loadProducts', 'loadOrders', 'loadOrdersBox', 'loadInboxList', 'checkInboxDot', 'loadConversations', 'loadBizSettings', 'loadBusinessChatConversationList'].forEach((n) => { window[n] = async () => { window.__r.push(n); }; });
         window.goToChats = () => { window.__chat = ['goToChats']; }; window.selectConvo = (p) => { window.__chat.push(p); };
-        W1_AT.flag = true; W1_AC.flag = !!fl; w1AtApply(); showBcEmptyState(false);
+        W1_AT.flag = true; W1_CHO.flag = !!fl; w1AtApply(); showBcEmptyState(false);
       }, [theme || '', ctl.flag]);
       break;
     } catch (e) { if (attempt === 5) throw e; await page.waitForTimeout(500); }
@@ -84,7 +84,7 @@ const tapBtn = (page, kind) => page.evaluate((k) => document.querySelector('[dat
 const CH = (over) => Object.assign({ type: 'choices', question: 'Which product is this ad for?', options: [{ label: 'Test product A' }, { label: 'Test product B', value: 'product B (id 2)' }, { label: 'The whole business' }] }, over || {});
 
 test('switch OFF, ASCII, no network of its own, no HTML', () => {
-  assert.match(html, /const W1_AC = \{ flag: false \}/);
+  assert.match(html, /const W1_CHO = \{ flag: false \}/);
   const js = html.slice(html.indexOf('w1-agent-choices:js:start'), html.indexOf('w1-agent-choices:js:end'));
   assert.equal([...js].filter((c) => c.charCodeAt(0) > 127).length, 0);
   assert.ok(!/innerHTML|fetch\(|XMLHttpRequest|localStorage|rest\/v1/.test(js));
@@ -100,12 +100,12 @@ test('ON: the question and the real options show as tap buttons; a tap sends ONE
   await say(page, 'make an ad'); await waitWraps(page, 2);
   assert.deepEqual((await lastAssist(page)).cards, ['choices']);
   assert.match(await page.evaluate(() => document.querySelector('[data-card="choices"]').textContent), /Which product is this ad for\?/);
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-w1ac="choice"]')].map((b) => b.textContent)), ['Test product A', 'Test product B', 'The whole business']);
-  assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-w1ac="choice"]')].every((b) => b.getBoundingClientRect().height >= 44)));
-  await page.evaluate(() => document.querySelectorAll('[data-w1ac="choice"]')[1].click()); await page.waitForTimeout(500); await waitWraps(page, 4);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-w1cho="choice"]')].map((b) => b.textContent)), ['Test product A', 'Test product B', 'The whole business']);
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-w1cho="choice"]')].every((b) => b.getBoundingClientRect().height >= 44)));
+  await page.evaluate(() => document.querySelectorAll('[data-w1cho="choice"]')[1].click()); await page.waitForTimeout(500); await waitWraps(page, 4);
   assert.equal(door.length, 2); assert.equal(door[1].text, 'product B (id 2)'); assert.deepEqual(Object.keys(door[1]).sort(), ['action', 'conversationId', 'text', 'token', 'utcOffsetMinutes'].filter((k) => k in door[1]).sort());
-  assert.equal(await page.evaluate(() => [...document.querySelectorAll('[data-w1ac="choice"]')].every((b) => b.disabled)), true);
-  await page.evaluate(() => document.querySelectorAll('[data-w1ac="choice"]')[0].click()); await page.waitForTimeout(300); assert.equal(door.length, 2, 'no second send after the tap');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('[data-w1cho="choice"]')].every((b) => b.disabled)), true);
+  await page.evaluate(() => document.querySelectorAll('[data-w1cho="choice"]')[0].click()); await page.waitForTimeout(300); assert.equal(door.length, 2, 'no second send after the tap');
   assert.equal((await lastAssist(page)).text, 'Thanks, using product B.');
   await page.close();
 });
@@ -115,7 +115,7 @@ test('ON: odd cards are safe: no options draws nothing; more than 8 options keep
   const { page } = await open({ door: () => ({ json: REPLY({ cards: [CH({ options: [] }), CH({ options: many, question: '<b>Pick</b>' })] }) }) });
   await say(page, 'go'); await waitWraps(page, 2);
   assert.equal(await page.evaluate(() => document.querySelectorAll('[data-card="choices"]').length), 1);
-  assert.equal(await page.evaluate(() => document.querySelectorAll('[data-w1ac="choice"]').length), 8);
+  assert.equal(await page.evaluate(() => document.querySelectorAll('[data-w1cho="choice"]').length), 8);
   assert.equal(await page.evaluate(() => document.querySelectorAll('[data-card="choices"] b').length), 0);
   await page.close();
 });
