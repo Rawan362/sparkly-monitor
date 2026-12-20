@@ -83,8 +83,8 @@ const tapBtn = (page, kind) => page.evaluate((k) => document.querySelector('[dat
 
 const CH = (over) => Object.assign({ type: 'choices', question: 'Which product is this ad for?', options: [{ label: 'Test product A' }, { label: 'Test product B', value: 'product B (id 2)' }, { label: 'The whole business' }] }, over || {});
 
-test('switch OFF, ASCII, no network of its own, no HTML', () => {
-  assert.match(html, /const W1_CHO = \{ flag: false \}/);
+test('switch ON for all sellers, ASCII, no network of its own, no HTML', () => {
+  assert.match(html, /const W1_CHO = \{ flag: true \}/);
   const js = html.slice(html.indexOf('w1-agent-choices:js:start'), html.indexOf('w1-agent-choices:js:end'));
   assert.equal([...js].filter((c) => c.charCodeAt(0) > 127).length, 0);
   assert.ok(!/innerHTML|fetch\(|XMLHttpRequest|localStorage|rest\/v1/.test(js));

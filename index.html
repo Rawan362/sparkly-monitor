@@ -20814,7 +20814,7 @@ function w1AaAttachCard(c) {
 <!-- w1-agent-choices:js:start - tap buttons for the choices the Agent asks the seller (a product, a brand, a category ...) -->
 <script>
 // Card shape (agreed with the Agent): { type: 'choices', question, options: [{ label, value? }] }. A tap sends one normal message: the value, or the label if there is no value.
-const W1_CHO = { flag: false };
+const W1_CHO = { flag: true };
 const W1_CHO_MAX = 8;
 function w1ChoOn() { return !!(W1_CHO.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
 function w1ChoSay(text) {
