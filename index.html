@@ -20802,7 +20802,7 @@ function w1AaAttachCard(c) {
   const wrapped = function (wrap, cards) {
     orig.apply(this, arguments);
     if (!w1AaOn() || !wrap || !Array.isArray(cards)) return;
-    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && (c.type === 'link_button' || c.type === 'attach_request'); }); if (!mine.length) return;
+    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && (c.type === 'link_button' || (c.type === 'attach_request' && c.purpose !== 'customer_send')); }); if (!mine.length) return;
     let box = wrap.querySelector(':scope > .w1at-cards'); if (!box) { box = w1AtEl('div', '', 'w1at-cards'); wrap.appendChild(box); }
     mine.forEach(function (c) { box.appendChild(c.type === 'link_button' ? w1AaLinkCard(c) : w1AaAttachCard(c)); });
     w1AtScroll();
@@ -28838,5 +28838,59 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-customer-send:js:start - Agent chat: attach a picture, video or voice note to send to a customer (the Agent asks for it, the sending needs the seller's own tap) -->
+<script>
+// Card: { type: 'attach_request', purpose: 'customer_send', kind: 'picture' | 'video' | 'voice', note? }. The file goes straight to storage through the Seller Files door
+// (POST /webhook/seller-files, action signUpload -> { ok, path, uploadUrl }, then PUT the file to uploadUrl). Then ONE normal message: "media ref <path> (<kind>)".
+const W1_CS = { flag: false, busy: false };
+const W1_CS_DOOR = { url: 'https://sparklly.site/webhook/seller-files', action: 'signUpload', folder: 'inboxAnswer', maxMB: 30, blocked: /(html|svg|javascript|ecmascript|xml)/i, accept: { picture: 'image/*', video: 'video/*', voice: 'audio/*' }, mime: { picture: /^image\//, video: /^video\//, voice: /^audio\// } };
+const W1_CS_TEXT = { picture: 'Attach a picture', video: 'Attach a video', voice: 'Attach a voice note', bad: 'That file type does not fit here. Choose a picture, a video or a voice note.', big: 'That file is too big (30 MB at most).', uploading: 'Uploading...', ready: 'File ready: ', failed: 'The file could not be uploaded. Nothing was sent to the customer.', off: 'Uploading is not available yet.', relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.' };
+function w1CsOn() { return !!(W1_CS.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
+function w1CsSay(text) {
+  const wrap = document.getElementById('bc-messages'); if (!wrap || typeof renderBcMessage !== 'function' || typeof window.sendBusinessChatTurn !== 'function') return Promise.resolve();
+  renderBcMessage(text, 'user'); return window.sendBusinessChatTurn(text);
+}
+async function w1CsUpload(file, kind, msg) {
+  const D = W1_CS_DOOR; const T = W1_CS_TEXT; const bad = function (t) { msg.className = 'w1at-msg bad'; msg.textContent = t; return null; };
+  const type = String(file.type || '').slice(0, 100);
+  if (!D.mime[kind].test(type) || D.blocked.test(type)) return bad(T.bad);
+  if (file.size > D.maxMB * 1024 * 1024) return bad(T.big);
+  msg.className = 'w1at-msg'; msg.textContent = T.uploading;
+  const token = await getValidAuthToken(); if (!token) return bad(T.relogin);
+  let r; try { r = await fetch(D.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: D.action, kind: D.folder, fileName: String(file.name || 'file').slice(0, 120), contentType: type, size: file.size }) }); } catch (e) { return bad(T.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) return bad(T.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true || typeof j.uploadUrl !== 'string' || typeof j.path !== 'string' || !/^https:\/\//.test(j.uploadUrl)) return bad(j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : T.failed);
+  let u; try { u = await fetch(j.uploadUrl, { method: 'PUT', headers: { 'Content-Type': type }, body: file }); } catch (e) { return bad(T.noConnection); }
+  if (!u.ok) return bad(T.failed);
+  return String(j.path).slice(0, 300);
+}
+function w1CsCard(c) {
+  const kind = c.kind === 'video' ? 'video' : c.kind === 'voice' ? 'voice' : 'picture'; const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', 'attach_customer');
+  const note = w1AtSafe(c.note, 300); if (note) card.appendChild(w1AtEl('div', note, 'w1at-sub'));
+  const f = document.createElement('input'); f.type = 'file'; f.style.display = 'none'; f.accept = W1_CS_DOOR.accept[kind]; f.setAttribute('data-w1cs', 'file'); card.appendChild(f);
+  const msg = w1AtEl('div', '', 'w1at-msg'); msg.setAttribute('role', 'status');
+  const btns = w1AtEl('div', '', 'w1at-btns'); const b = w1AtEl('button', W1_CS_TEXT[kind], 'w1at-primary'); b.type = 'button'; b.setAttribute('data-w1cs', 'attach');
+  b.onclick = function () { if (!W1_CS.busy) f.click(); };
+  f.addEventListener('change', async function () {
+    const file = f.files && f.files[0]; if (!file || W1_CS.busy) return; W1_CS.busy = true; b.disabled = true;
+    try { const path = await w1CsUpload(file, kind, msg); if (path) { msg.className = 'w1at-msg'; msg.textContent = W1_CS_TEXT.ready + String(file.name || '').slice(0, 80); b.style.display = 'none'; await w1CsSay('media ref ' + path + ' (' + kind + ')'); } }
+    finally { W1_CS.busy = false; b.disabled = false; f.value = ''; }
+  });
+  btns.appendChild(b); card.appendChild(btns); card.appendChild(msg); return card;
+}
+(function () {
+  const orig = window.w1AtAddCards || (typeof w1AtAddCards === 'function' ? w1AtAddCards : null); if (!orig) return;
+  const wrapped = function (wrap, cards) {
+    orig.apply(this, arguments);
+    if (!w1CsOn() || !wrap || !Array.isArray(cards)) return;
+    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && c.type === 'attach_request' && c.purpose === 'customer_send'; }); if (!mine.length) return;
+    let box = wrap.querySelector(':scope > .w1at-cards'); if (!box) { box = w1AtEl('div', '', 'w1at-cards'); wrap.appendChild(box); }
+    mine.forEach(function (c) { box.appendChild(w1CsCard(c)); }); w1AtScroll();
+  };
+  w1AtAddCards = wrapped; window.w1AtAddCards = wrapped;
+})();
+</script>
+<!-- w1-customer-send:js:end -->
 </body>
 </html>
