@@ -28849,12 +28849,13 @@ window.w1MdOpen = w1MdOpen;
 /* w1-invoice-mode:css:end */
 </style>
 <script>
-// Door (draft names, agreed with the backend before the switch goes on): POST /webhook/seller-invoice-mode with { token, action: 'get' | 'set', mode? }.
-// Answer: { ok, mode, modes: [{ id, label?, hint? }] }. The login decides the seller; no seller id is sent. 503/404/502 = not available (the row stays hidden).
+// Door (TF): POST /webhook/seller-order-asks with { token, action: 'invoice_mode_get' | 'invoice_mode_set' | 'invoice_mode_undo', mode?, confirm? }.
+// Answer: { ok, mode, modes?: [{ id, label?, hint? }] }; turning on 'none' may answer { ok:false, error:'needs_confirmation', message } and is sent again with confirm:true. The login decides the seller; no seller id is sent. 503/404/502 = not available (the row stays hidden).
 const W1_INV = { flag: false, busy: false };
-const W1_INV_DOOR = { url: 'https://sparklly.site/webhook/seller-invoice-mode', actions: { get: 'get', set: 'set' }, fields: { mode: 'mode', modes: 'modes', id: 'id', label: 'label', hint: 'hint', message: 'message' } };
+const W1_INV_DOOR = { url: 'https://sparklly.site/webhook/seller-order-asks', actions: { get: 'invoice_mode_get', set: 'invoice_mode_set', undo: 'invoice_mode_undo' }, fields: { mode: 'mode', modes: 'modes', id: 'id', label: 'label', hint: 'hint', message: 'message' } };
 const W1_INV_TEXT = {
   title: 'Send an invoice to the customer',
+  yes: 'Yes, turn it on', no: 'Keep it as it is',
   saving: 'Saving...', saved: 'Saved.',
   noConnection: 'Could not reach the server. Check your internet connection and try again.',
   failed: 'The change was not saved. Nothing was changed. Please try again in a moment.',
@@ -28867,13 +28868,14 @@ async function w1InvCall(action, extra) {
   let r; try { r = await fetch(W1_INV_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: W1_INV_DOOR.actions[action] }, extra || {})) }); } catch (e) { throw new Error(W1_INV_TEXT.noConnection); }
   if (r.status === 503 || r.status === 404 || r.status === 502) { const e = new Error(''); e.off = true; throw e; }
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === false && j.error === 'needs_confirmation') { const e = new Error(typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_INV_TEXT.failed); e.needsConfirm = true; throw e; }
   if (!j || j.ok !== true) { const e = new Error(j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_INV_TEXT.failed); if (j && (j.error === 'not_available' || j.code === 'not_available')) e.off = true; throw e; }
   return j;
 }
 function w1InvMsg(t, bad) { const m = document.getElementById('w1inv-msg'); if (!m) return; m.textContent = t || ''; m.className = bad ? 'err' : ''; }
 function w1InvDraw(j) {
   const row = document.getElementById('w1inv-row'); if (!row) return;
-  const F = W1_INV_DOOR.fields; const list = Array.isArray(j[F.modes]) ? j[F.modes] : [];
+  const F = W1_INV_DOOR.fields; const list = Array.isArray(j[F.modes]) && j[F.modes].length ? j[F.modes] : [{ id: 'auto' }, { id: 'seller_first' }, { id: 'none' }];
   const box = row.querySelector('#w1inv-opts'); box.textContent = '';
   list.slice(0, 6).forEach(function (m) {
     const id = m && typeof m[F.id] === 'string' ? m[F.id].slice(0, 40) : ''; if (!id) return;
@@ -28886,11 +28888,20 @@ function w1InvDraw(j) {
   });
   row.style.display = box.children.length ? '' : 'none';
 }
-async function w1InvSet(id, before) {
+async function w1InvSet(id, before, confirm) {
   if (W1_INV.busy) return; W1_INV.busy = true; w1InvMsg(W1_INV_TEXT.saving, false);
-  try { const j = await w1InvCall('set', { mode: id }); w1InvDraw(j); w1InvMsg(W1_INV_TEXT.saved, false); }
-  catch (e) { w1InvMsg(e.off ? W1_INV_TEXT.failed : e.message, true); try { const j = await w1InvCall('get'); w1InvDraw(j); } catch (e2) { /* keep what is shown */ } }
+  try { const j = await w1InvCall('set', confirm ? { mode: id, confirm: true } : { mode: id }); w1InvDraw(j); w1InvMsg(W1_INV_TEXT.saved, false); }
+  catch (e) {
+    if (e.needsConfirm) { W1_INV.busy = false; w1InvAsk(e.message, id, before); return; } w1InvMsg(e.off ? W1_INV_TEXT.failed : e.message, true); try { const j = await w1InvCall('get'); w1InvDraw(j); } catch (e2) { /* keep what is shown */ } }
   finally { W1_INV.busy = false; }
+}
+function w1InvAsk(text, id, before) {
+  const m = document.getElementById('w1inv-msg'); if (!m) return; m.textContent = text + ' '; m.className = '';
+  const yes = document.createElement('button'); yes.type = 'button'; yes.textContent = W1_INV_TEXT.yes; yes.setAttribute('data-w1inv', 'yes'); yes.style.minHeight = '44px';
+  const no = document.createElement('button'); no.type = 'button'; no.textContent = W1_INV_TEXT.no; no.setAttribute('data-w1inv', 'no'); no.style.minHeight = '44px';
+  yes.addEventListener('click', function () { w1InvSet(id, before, true); });
+  no.addEventListener('click', async function () { w1InvMsg('', false); try { w1InvDraw(await w1InvCall('get')); } catch (e) { /* keep */ } });
+  m.appendChild(yes); m.appendChild(no);
 }
 function w1InvBuild() {
   if (document.getElementById('w1inv-row')) return document.getElementById('w1inv-row');
