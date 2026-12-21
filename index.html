@@ -20821,7 +20821,35 @@ function w1ChoSay(text) {
   const wrap = document.getElementById('bc-messages'); if (!wrap || typeof renderBcMessage !== 'function' || typeof window.sendBusinessChatTurn !== 'function') return Promise.resolve();
   renderBcMessage(text, 'user'); return window.sendBusinessChatTurn(text);
 }
+// Many-choice lists (interests, languages ...): card { type: 'choices', multi: true, question, options: [{label, value?}] }. The seller ticks any number, then one Send tap sends ONE normal message: the values joined by ", ". Own switch, OFF.
+const W1_CHM = { flag: false, max: 300, send: 'Send', picked: ' chosen', none: 'Choose at least one' };
+function w1ChoMulti(c) {
+  const opts = (Array.isArray(c.options) ? c.options : []).slice(0, W1_CHM.max).map(function (o) {
+    const label = w1AtSafe(o && typeof o === 'object' ? o.label : o, 80); const value = o && typeof o === 'object' && typeof o.value === 'string' ? w1AtSafe(o.value, 200) : '';
+    return label ? { label: label, value: value || label } : null;
+  }).filter(Boolean);
+  if (!opts.length) return null;
+  const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', 'choices-multi');
+  const q = w1AtSafe(c.question, 300); if (q) card.appendChild(w1AtEl('div', q, 'w1at-sub'));
+  const list = w1AtEl('div', '', 'w1at-btns'); list.setAttribute('role', 'group'); list.style.maxHeight = '260px'; list.style.overflowY = 'auto';
+  const boxes = [];
+  opts.forEach(function (o) {
+    const row = document.createElement('label'); row.style.display = 'flex'; row.style.gap = '8px'; row.style.alignItems = 'center'; row.style.width = '100%';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('data-w1chm', 'option'); cb.value = o.value;
+    const t = document.createElement('span'); t.textContent = o.label; row.appendChild(cb); row.appendChild(t); list.appendChild(row); boxes.push(cb);
+  });
+  const go = w1AtEl('button', W1_CHM.send, 'w1at-primary'); go.type = 'button'; go.setAttribute('data-w1chm', 'send'); go.disabled = true;
+  const info = w1AtEl('div', W1_CHM.none, 'w1at-sub');
+  function upd() { const n = boxes.filter(function (b) { return b.checked; }).length; go.disabled = n === 0; info.textContent = n ? n + W1_CHM.picked : W1_CHM.none; }
+  boxes.forEach(function (b) { b.addEventListener('change', upd); });
+  go.addEventListener('click', function () {
+    if (card.getAttribute('data-done') === '1') return; const vals = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); if (!vals.length) return;
+    card.setAttribute('data-done', '1'); go.disabled = true; boxes.forEach(function (b) { b.disabled = true; }); w1ChoSay(vals.join(', '));
+  });
+  card.appendChild(list); card.appendChild(info); card.appendChild(go); return card;
+}
 function w1ChoCard(c) {
+  if (c && c.multi === true && W1_CHM.flag) return w1ChoMulti(c);
   const opts = (Array.isArray(c.options) ? c.options : []).slice(0, W1_CHO_MAX).map(function (o) {
     const label = w1AtSafe(o && typeof o === 'object' ? o.label : o, 80); const value = o && typeof o === 'object' && typeof o.value === 'string' ? w1AtSafe(o.value, 200) : '';
     return label ? { label: label, value: value || label } : null;
