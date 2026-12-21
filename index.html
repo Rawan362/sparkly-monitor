@@ -28838,5 +28838,81 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-invoice-mode:js:start - one simple choice in Settings: how the invoice goes to the customer -->
+<style>
+/* w1-invoice-mode:css:start */
+#w1inv-row { margin-top: 14px; }
+#w1inv-row label.w1inv-opt { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; padding: 8px 0; color: var(--text); }
+#w1inv-row .w1inv-hint { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+#w1inv-msg { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+#w1inv-msg.err { color: var(--danger, var(--text)); }
+/* w1-invoice-mode:css:end */
+</style>
+<script>
+// Door (draft names, agreed with the backend before the switch goes on): POST /webhook/seller-invoice-mode with { token, action: 'get' | 'set', mode? }.
+// Answer: { ok, mode, modes: [{ id, label?, hint? }] }. The login decides the seller; no seller id is sent. 503/404/502 = not available (the row stays hidden).
+const W1_INV = { flag: false, busy: false };
+const W1_INV_DOOR = { url: 'https://sparklly.site/webhook/seller-invoice-mode', actions: { get: 'get', set: 'set' }, fields: { mode: 'mode', modes: 'modes', id: 'id', label: 'label', hint: 'hint', message: 'message' } };
+const W1_INV_TEXT = {
+  title: 'Send an invoice to the customer',
+  saving: 'Saving...', saved: 'Saved.',
+  noConnection: 'Could not reach the server. Check your internet connection and try again.',
+  failed: 'The change was not saved. Nothing was changed. Please try again in a moment.',
+  relogin: 'Please sign out and sign in again, then try once more.',
+  labels: { auto: 'Send it automatically', seller_first: 'Send it to me first', none: 'No invoice' },
+  hints: { auto: 'The AI sends the invoice to the customer after it makes the order.', seller_first: 'I get the invoice first and it goes to the customer after my OK.', none: 'The order goes on without an invoice and the AI tells the customer so.' }
+};
+async function w1InvCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) throw new Error(W1_INV_TEXT.relogin);
+  let r; try { r = await fetch(W1_INV_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: W1_INV_DOOR.actions[action] }, extra || {})) }); } catch (e) { throw new Error(W1_INV_TEXT.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) { const e = new Error(''); e.off = true; throw e; }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const e = new Error(j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_INV_TEXT.failed); if (j && (j.error === 'not_available' || j.code === 'not_available')) e.off = true; throw e; }
+  return j;
+}
+function w1InvMsg(t, bad) { const m = document.getElementById('w1inv-msg'); if (!m) return; m.textContent = t || ''; m.className = bad ? 'err' : ''; }
+function w1InvDraw(j) {
+  const row = document.getElementById('w1inv-row'); if (!row) return;
+  const F = W1_INV_DOOR.fields; const list = Array.isArray(j[F.modes]) ? j[F.modes] : [];
+  const box = row.querySelector('#w1inv-opts'); box.textContent = '';
+  list.slice(0, 6).forEach(function (m) {
+    const id = m && typeof m[F.id] === 'string' ? m[F.id].slice(0, 40) : ''; if (!id) return;
+    const lab = document.createElement('label'); lab.className = 'w1inv-opt';
+    const inp = document.createElement('input'); inp.type = 'radio'; inp.name = 'w1inv-mode'; inp.value = id; inp.checked = (j[F.mode] === id); inp.setAttribute('data-w1inv', 'mode');
+    const txt = document.createElement('span'); const t1 = document.createElement('span'); t1.textContent = (typeof m[F.label] === 'string' && m[F.label]) ? m[F.label].slice(0, 80) : (W1_INV_TEXT.labels[id] || id);
+    const t2 = document.createElement('span'); t2.className = 'w1inv-hint'; t2.textContent = (typeof m[F.hint] === 'string' && m[F.hint]) ? m[F.hint].slice(0, 200) : (W1_INV_TEXT.hints[id] || '');
+    txt.appendChild(t1); txt.appendChild(t2); lab.appendChild(inp); lab.appendChild(txt); box.appendChild(lab);
+    inp.addEventListener('change', function () { w1InvSet(id, j[F.mode]); });
+  });
+  row.style.display = box.children.length ? '' : 'none';
+}
+async function w1InvSet(id, before) {
+  if (W1_INV.busy) return; W1_INV.busy = true; w1InvMsg(W1_INV_TEXT.saving, false);
+  try { const j = await w1InvCall('set', { mode: id }); w1InvDraw(j); w1InvMsg(W1_INV_TEXT.saved, false); }
+  catch (e) { w1InvMsg(e.off ? W1_INV_TEXT.failed : e.message, true); try { const j = await w1InvCall('get'); w1InvDraw(j); } catch (e2) { /* keep what is shown */ } }
+  finally { W1_INV.busy = false; }
+}
+function w1InvBuild() {
+  if (document.getElementById('w1inv-row')) return document.getElementById('w1inv-row');
+  const anchor = document.getElementById('biz-reply-delay-hint'); if (!anchor) return null;
+  const row = document.createElement('div'); row.id = 'w1inv-row'; row.style.display = 'none';
+  const h = document.createElement('label'); h.textContent = W1_INV_TEXT.title; row.appendChild(h);
+  const box = document.createElement('div'); box.id = 'w1inv-opts'; box.setAttribute('role', 'radiogroup'); row.appendChild(box);
+  const m = document.createElement('span'); m.id = 'w1inv-msg'; m.setAttribute('role', 'status'); row.appendChild(m);
+  anchor.insertAdjacentElement('afterend', row); return row;
+}
+async function w1InvLoad() {
+  if (!W1_INV.flag) return;
+  try { if (!w1InvBuild()) return; w1InvDraw(await w1InvCall('get')); }
+  catch (e) { const r = document.getElementById('w1inv-row'); if (r) r.style.display = 'none'; }
+}
+(function () {
+  if (typeof loadBizSettings !== 'function') return; const orig = loadBizSettings;
+  const wrapped = async function () { const r = await orig.apply(this, arguments); w1InvLoad(); return r; };
+  loadBizSettings = wrapped; window.loadBizSettings = wrapped;
+})();
+window.w1InvLoad = w1InvLoad;
+</script>
+<!-- w1-invoice-mode:js:end -->
 </body>
 </html>
