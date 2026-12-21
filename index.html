@@ -28838,5 +28838,101 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-rounding:js:start - Settings: how the second-currency amount is rounded (optional, the seller chooses) -->
+<style>
+/* w1-rounding:css:start */
+#w1rnd-row { margin-top: 12px; }
+#w1rnd-row select, #w1rnd-row input { box-sizing: border-box; width: 100%; min-height: 44px; }
+#w1rnd-step-wrap { margin-top: 8px; }
+.w1rnd-hint { display: block; font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+#w1rnd-msg { display: block; font-size: 12px; margin-top: 4px; color: var(--text-muted); }
+#w1rnd-msg.err { color: var(--danger, var(--text)); }
+/* w1-rounding:css:end */
+</style>
+<script>
+// The rounding choice is read and saved through F3a's delivery-fees door (POST /webhook/shipping-fees, port 5159): roundingGet {} -> { ok, mode, step, isDefault, example }, roundingSet { mode, step? } -> { ok, setting, previous },
+// roundingUndo { previous }. Body: token, action, mode, step only; the seller comes from the login. 503/404/502 = not available (the row stays hidden). With the switch OFF nothing is drawn and nothing is read.
+const W1_RND = { flag: false, busy: false, mode: 'exact', step: '' };
+const W1_RND_DOOR = { url: 'https://sparklly.site/webhook/shipping-fees', get: 'roundingGet', set: 'roundingSet', undo: 'roundingUndo' };
+const W1_RND_TEXT = {
+  label: 'Rounding of the second currency (optional)',
+  exact: 'Exactly as converted', up: 'Round up to a step', down: 'Round down to a step',
+  stepLabel: 'Step (for example 250 or 1000)', stepNeed: 'Type the step first, then the choice is saved.', stepBad: 'The step must be a number above zero.',
+  hint: 'Only the final total is rounded, once. Nothing is asked each time.', example: 'Example: ', becomes: ' becomes ',
+  relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.',
+  saving: 'Saving...', saved: 'Saved.', failed: 'The change was not saved. Nothing was changed. Please try again in a moment.'
+};
+function w1RndRound(x, mode, step) {
+  const n = Number(x); const st = Number(step);
+  if (!(n > 0) || !(st > 0) || (mode !== 'up' && mode !== 'down')) return n;
+  const q = n / st; const r = (mode === 'up' ? Math.ceil(q - 1e-9) : Math.floor(q + 1e-9)) * st;
+  return Math.round(r * 1e6) / 1e6;
+}
+function w1RndMsg(t, bad) { const m = document.getElementById('w1rnd-msg'); if (!m) return; m.textContent = t || ''; m.className = bad ? 'err' : ''; }
+function w1RndExample() {
+  const ex = document.getElementById('w1rnd-example'); if (!ex) return; const f = function (v) { return Number(v).toLocaleString(undefined, { maximumFractionDigits: 6 }); };
+  const st = Number(W1_RND.step); if ((W1_RND.mode === 'up' || W1_RND.mode === 'down') && st > 0) { const sample = st * 64.9; ex.textContent = W1_RND_TEXT.example + f(sample) + W1_RND_TEXT.becomes + f(w1RndRound(sample, W1_RND.mode, st)); } else ex.textContent = '';
+}
+function w1RndSync() {
+  const sel = document.getElementById('w1rnd-mode'), inp = document.getElementById('w1rnd-step'), wrap = document.getElementById('w1rnd-step-wrap'); if (!sel) return;
+  sel.value = W1_RND.mode; inp.value = W1_RND.step === null || W1_RND.step === undefined ? '' : String(W1_RND.step); wrap.style.display = W1_RND.mode === 'exact' ? 'none' : ''; w1RndExample();
+}
+async function w1RndCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) { const e = new Error(W1_RND_TEXT.relogin); throw e; }
+  let r; try { r = await fetch(W1_RND_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: W1_RND_DOOR[action] }, extra || {})) }); } catch (e) { throw new Error(W1_RND_TEXT.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) { const e = new Error(''); e.off = true; throw e; }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) throw new Error(j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_RND_TEXT.failed);
+  return j;
+}
+function w1RndTake(j) { const m = j.mode || (j.setting && j.setting.mode); const st = j.step !== undefined ? j.step : (j.setting ? j.setting.step : ''); W1_RND.mode = (m === 'up' || m === 'down') ? m : 'exact'; W1_RND.step = st == null ? '' : st; }
+async function w1RndChoose(mode) {
+  if (W1_RND.busy) return; const before = W1_RND.mode;
+  if (mode !== 'exact' && !(Number(W1_RND.step) > 0)) { W1_RND.mode = mode; w1RndSync(); w1RndMsg(W1_RND_TEXT.stepNeed, false); return; }
+  W1_RND.busy = true; w1RndMsg(W1_RND_TEXT.saving, false);
+  try { const j = await w1RndCall('set', mode === 'exact' ? { mode: 'exact' } : { mode: mode, step: String(W1_RND.step) }); w1RndTake(j); w1RndMsg(W1_RND_TEXT.saved, false); }
+  catch (e) { W1_RND.mode = before; w1RndMsg(e.off ? W1_RND_TEXT.failed : e.message, true); }
+  finally { W1_RND.busy = false; w1RndSync(); }
+}
+async function w1RndStep(raw) {
+  if (W1_RND.busy) return; const v = String(raw || '').replace(/,/g, '').trim(); const n = Number(v);
+  if (!(n > 0) || !isFinite(n)) { w1RndMsg(W1_RND_TEXT.stepBad, true); return; }
+  W1_RND.busy = true; w1RndMsg(W1_RND_TEXT.saving, false); const beforeStep = W1_RND.step;
+  try { if (W1_RND.mode !== 'exact') { const j = await w1RndCall('set', { mode: W1_RND.mode, step: String(n) }); w1RndTake(j); } else { W1_RND.step = n; } w1RndMsg(W1_RND_TEXT.saved, false); }
+  catch (e) { W1_RND.step = beforeStep; w1RndMsg(e.off ? W1_RND_TEXT.failed : e.message, true); }
+  finally { W1_RND.busy = false; w1RndSync(); }
+}
+function w1RndBuild() {
+  if (document.getElementById('w1rnd-row')) return document.getElementById('w1rnd-row');
+  const anchor = document.getElementById('biz-alt-currency-rate'); if (!anchor || !anchor.parentElement) return null;
+  const row = document.createElement('div'); row.id = 'w1rnd-row'; row.className = 'biz-field';
+  const lab = document.createElement('label'); lab.textContent = W1_RND_TEXT.label; row.appendChild(lab);
+  const sel = document.createElement('select'); sel.id = 'w1rnd-mode'; sel.setAttribute('data-w1rnd', 'mode');
+  [['exact', W1_RND_TEXT.exact], ['up', W1_RND_TEXT.up], ['down', W1_RND_TEXT.down]].forEach(function (o) { const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+  sel.addEventListener('change', function () { w1RndChoose(sel.value); }); row.appendChild(sel);
+  const wrap = document.createElement('div'); wrap.id = 'w1rnd-step-wrap'; wrap.style.display = 'none';
+  const l2 = document.createElement('label'); l2.textContent = W1_RND_TEXT.stepLabel; wrap.appendChild(l2);
+  const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.id = 'w1rnd-step'; inp.setAttribute('data-w1rnd', 'step'); inp.addEventListener('change', function () { w1RndStep(inp.value); }); wrap.appendChild(inp); row.appendChild(wrap);
+  const ex = document.createElement('span'); ex.id = 'w1rnd-example'; ex.className = 'w1rnd-hint'; row.appendChild(ex);
+  const h = document.createElement('span'); h.className = 'w1rnd-hint'; h.textContent = W1_RND_TEXT.hint; row.appendChild(h);
+  const m = document.createElement('span'); m.id = 'w1rnd-msg'; m.setAttribute('role', 'status'); row.appendChild(m);
+  anchor.parentElement.insertAdjacentElement('afterend', row); return row;
+}
+async function w1RndLoad() {
+  if (!W1_RND.flag) return;
+  try {
+    const row = w1RndBuild(); if (!row) return;
+    const j = await w1RndCall('get'); w1RndTake(j);
+    row.style.display = ''; w1RndSync();
+  } catch (e) { const row = document.getElementById('w1rnd-row'); if (row) row.style.display = 'none'; }
+}
+(function () {
+  if (typeof loadBizSettings !== 'function') return; const orig = loadBizSettings;
+  const wrapped = async function () { const r = await orig.apply(this, arguments); w1RndLoad(); return r; };
+  loadBizSettings = wrapped; window.loadBizSettings = wrapped;
+})();
+window.w1RndLoad = w1RndLoad; window.w1RndRound = w1RndRound;
+</script>
+<!-- w1-rounding:js:end -->
 </body>
 </html>
