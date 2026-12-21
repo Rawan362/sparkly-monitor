@@ -28838,5 +28838,124 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-order-asks:js:start - "What the AI asks customers": the lines the customer AI asks when taking an order (default or the seller's own); add, turn off with a plain warning, remove, undo -->
+<style>
+/* w1-order-asks:css:start - the window (theme tokens only) */
+#w1oa-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1oa-overlay.open { display: flex; }
+#w1oa-box { width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+#w1oa-head { display: flex; align-items: center; gap: 8px; }
+#w1oa-title { flex: 1; margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 500; }
+#w1oa-close { min-width: 44px; min-height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+.w1oa-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--button, var(--accent)); border-radius: 22px; background: transparent; color: var(--blue-text, var(--text)); font-size: 15px; font-weight: 600; cursor: pointer; }
+.w1oa-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+#w1oa-add, #w1oa-done { min-height: 48px; padding: 0 22px; border-radius: 24px; font-size: 16px; font-weight: 600; cursor: pointer; }
+#w1oa-add { border: 0; background: var(--button, var(--accent)); color: var(--button-text, var(--on-accent)); }
+#w1oa-add:disabled { opacity: 0.55; cursor: not-allowed; }
+#w1oa-done { background: transparent; color: var(--text); border: 1px solid var(--line, var(--border)); }
+#w1oa-close:focus-visible, .w1oa-btn:focus-visible, #w1oa-add:focus-visible, #w1oa-done:focus-visible, #w1oa-new:focus-visible { outline: 3px solid var(--blue-text, var(--accent)); outline-offset: 2px; }
+.w1oa-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-quiet, var(--text-muted)); overflow-wrap: anywhere; }
+.w1oa-note.error { color: var(--accent-red, var(--danger)); }
+.w1oa-item { border: 1px solid var(--line, var(--border)); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.w1oa-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.w1oa-text { margin: 0; flex: 1; min-width: 120px; overflow-wrap: anywhere; font-weight: 600; }
+.w1oa-text.off { text-decoration: line-through; font-weight: 400; color: var(--text-quiet, var(--text-muted)); }
+.w1oa-chip { font-size: 12px; padding: 2px 10px; border: 1px solid var(--line, var(--border)); border-radius: 12px; color: var(--text-quiet, var(--text-muted)); }
+#w1oa-new { flex: 1; min-width: 160px; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line, var(--border)); border-radius: 14px; background: var(--card, var(--panel)); color: var(--text); font-size: 15px; font-family: inherit; }
+/* w1-order-asks:css:end */
+</style>
+<script>
+// Every door and field name is in the ONE block below (door seller-order-asks, TF). The default list and the "needed by" warnings come from the door; nothing about a seller, product or market is named here.
+const W1_OA_DOOR = { url: 'https://sparklly.site/webhook/seller-order-asks', actions: { list: 'list', add: 'add', set: 'set', remove: 'remove', undo: 'undo' }, fields: { lines: 'lines', id: 'id', text: 'text', on: 'on', source: 'source', neededBy: 'neededBy', reason: 'reason', warning: 'warning', note: 'note', undoId: 'undoId', confirm: 'confirm', message: 'message', choices: 'choices' }, needsConfirm: 'needs_confirmation', sourceDefault: 'default', sourceSeller: 'seller' };
+const W1_OA = { flag: false, lines: [], note: '', undo: null, busy: false, seq: 0, pending: null };
+const W1_OA_TEXT = { open: 'What the AI asks customers...', title: 'What the AI asks customers', intro: 'These are the things the AI asks a customer when taking an order. They start from the platform default for your market. Your own choices always win.', loading: 'Loading...', empty: 'Nothing is set yet.', notAvailable: 'This is not available yet.', relogin: 'Please log in again.', failed: 'We could not load this. Try again.', saveFailed: 'That did not save. Nothing was changed. Try again.', newLabel: 'Add something to ask, in your own words', add: 'Add', remove: 'Remove', turnOff: 'Turn off', turnOn: 'Turn on', undo: 'Undo', done: 'Done', close: 'Close', fromDefault: 'Default', fromYou: 'Yours', neededInvoice: 'Needed for the invoice', neededCarrier: 'Needed by the carrier', offAnyway: 'Turn it off anyway', keep: 'Keep it', saved: 'Saved.', undone: 'Undone.', tooShort: 'Write what the AI should ask.' };
+function w1OaEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1OaStr(v, max) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max || 300) : ''; }
+async function w1OaCall(action, extra) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+  const F = W1_OA_DOOR.fields; const bad = function (m, code, extraProps) { const er = new Error(m); er.w1 = true; er.code = code || ''; if (extraProps) Object.assign(er, extraProps); return er; };
+  if (!token) throw bad(W1_OA_TEXT.relogin, 'not_logged_in');
+  let r; try { r = await fetch(W1_OA_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw bad(W1_OA_TEXT.notAvailable, 'not_available'); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw bad(W1_OA_TEXT.notAvailable, 'not_available');
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) {
+    const code = j && typeof j.error === 'string' ? j.error : ''; const msg = w1OaStr(j && j[F.message], 400);
+    if (code === W1_OA_DOOR.needsConfirm) throw bad(msg || W1_OA_TEXT.saveFailed, code, { needsConfirm: true });
+    if (code === 'not_available') throw bad(W1_OA_TEXT.notAvailable, code);
+    throw bad(msg || (action === W1_OA_DOOR.actions.list ? W1_OA_TEXT.failed : W1_OA_TEXT.saveFailed), code);
+  }
+  return j;
+}
+function w1OaNote(text, kind) { const n = document.getElementById('w1oa-note'); if (!n) return; n.textContent = text || ''; n.className = 'w1oa-note' + (kind ? ' ' + kind : ''); }
+function w1OaTake(j) { const F = W1_OA_DOOR.fields; if (Array.isArray(j[F.lines])) W1_OA.lines = j[F.lines]; W1_OA.note = w1OaStr(j[F.note], 300); const u = j[F.undoId]; if (typeof u === 'string' && u) W1_OA.undo = u; }
+function w1OaDraw() {
+  const list = document.getElementById('w1oa-list'); if (!list) return; list.textContent = ''; const F = W1_OA_DOOR.fields;
+  W1_OA.lines.slice(0, 60).forEach(function (l) {
+    const id = String(l[F.id]); const on = l[F.on] !== false; const box = w1OaEl('div', '', 'w1oa-item'); box.setAttribute('data-line', id);
+    const row = w1OaEl('div', '', 'w1oa-row'); row.appendChild(w1OaEl('p', w1OaStr(l[F.text], 200), 'w1oa-text' + (on ? '' : ' off')));
+    row.appendChild(w1OaEl('span', l[F.source] === W1_OA_DOOR.sourceSeller ? W1_OA_TEXT.fromYou : W1_OA_TEXT.fromDefault, 'w1oa-chip'));
+    if (l[F.neededBy] === 'invoice') row.appendChild(w1OaEl('span', W1_OA_TEXT.neededInvoice, 'w1oa-chip')); else if (l[F.neededBy] === 'carrier') row.appendChild(w1OaEl('span', W1_OA_TEXT.neededCarrier, 'w1oa-chip')); box.appendChild(row);
+    const why = w1OaStr(l[F.reason] || l[F.warning], 300); if (why) box.appendChild(w1OaEl('p', why, 'w1oa-note'));
+    const acts = w1OaEl('div', '', 'w1oa-row'); const t = w1OaEl('button', on ? W1_OA_TEXT.turnOff : W1_OA_TEXT.turnOn, 'w1oa-btn'); t.type = 'button'; t.setAttribute('data-w1oa', 'toggle'); t.addEventListener('click', function () { w1OaSet(id, !on, false); }); acts.appendChild(t);
+    if (/^x:/.test(id)) { const d = w1OaEl('button', W1_OA_TEXT.remove, 'w1oa-btn'); d.type = 'button'; d.setAttribute('data-w1oa', 'remove'); d.addEventListener('click', function () { w1OaRemove(id); }); acts.appendChild(d); }
+    box.appendChild(acts); list.appendChild(box);
+  });
+  if (!W1_OA.lines.length) w1OaNote(W1_OA_TEXT.empty, '');
+  const u = document.getElementById('w1oa-undo'); if (u) u.style.display = W1_OA.undo ? '' : 'none';
+}
+function w1OaAsk(id, message) {
+  const box = document.querySelector('[data-line="' + id.replace(/["\\]/g, '') + '"]'); if (!box || box.querySelector('.w1oa-confirm')) return;
+  const c = w1OaEl('div', '', 'w1oa-row w1oa-confirm'); c.setAttribute('role', 'alert'); c.appendChild(w1OaEl('p', message, 'w1oa-note error'));
+  const y = w1OaEl('button', W1_OA_TEXT.offAnyway, 'w1oa-btn'); y.type = 'button'; y.setAttribute('data-w1oa', 'anyway'); y.addEventListener('click', function () { c.remove(); w1OaSet(id, false, true); }); c.appendChild(y);
+  const n = w1OaEl('button', W1_OA_TEXT.keep, 'w1oa-btn'); n.type = 'button'; n.setAttribute('data-w1oa', 'keep'); n.addEventListener('click', function () { c.remove(); }); c.appendChild(n); box.appendChild(c);
+}
+async function w1OaSet(id, on, confirm) {
+  if (W1_OA.busy) return; const F = W1_OA_DOOR.fields; const body = { [F.id]: id, [F.on]: on }; if (confirm) body[F.confirm] = true; W1_OA.busy = true; w1OaNote('', '');
+  try { const j = await w1OaCall(W1_OA_DOOR.actions.set, body); w1OaTake(j); W1_OA.busy = false; w1OaDraw(); w1OaNote(W1_OA_TEXT.saved, ''); }
+  catch (e) { W1_OA.busy = false; if (e && e.needsConfirm) { w1OaAsk(id, e.message); return; } w1OaNote(e && e.w1 ? e.message : W1_OA_TEXT.saveFailed, 'error'); }
+}
+async function w1OaRemove(id) {
+  if (W1_OA.busy) return; const F = W1_OA_DOOR.fields; W1_OA.busy = true; w1OaNote('', '');
+  try { const j = await w1OaCall(W1_OA_DOOR.actions.remove, { [F.id]: id }); w1OaTake(j); W1_OA.busy = false; w1OaDraw(); w1OaNote(W1_OA_TEXT.saved, ''); }
+  catch (e) { W1_OA.busy = false; w1OaNote(e && e.w1 ? e.message : W1_OA_TEXT.saveFailed, 'error'); }
+}
+async function w1OaAdd() {
+  if (W1_OA.busy) return; const inp = document.getElementById('w1oa-new'); const text = w1OaStr(inp.value, 80); if (text.length < 2) { w1OaNote(W1_OA_TEXT.tooShort, 'error'); return; }
+  W1_OA.busy = true; w1OaNote('', '');
+  try { const j = await w1OaCall(W1_OA_DOOR.actions.add, { [W1_OA_DOOR.fields.text]: text }); w1OaTake(j); inp.value = ''; W1_OA.busy = false; w1OaDraw(); w1OaNote(W1_OA_TEXT.saved, ''); }
+  catch (e) { W1_OA.busy = false; w1OaNote(e && e.w1 ? e.message : W1_OA_TEXT.saveFailed, 'error'); }
+}
+async function w1OaUndo() {
+  if (W1_OA.busy || !W1_OA.undo) return; const id = W1_OA.undo; W1_OA.busy = true; w1OaNote('', '');
+  try { const j = await w1OaCall(W1_OA_DOOR.actions.undo, { [W1_OA_DOOR.fields.undoId]: id }); W1_OA.undo = null; w1OaTake(j); if (!Array.isArray(j[W1_OA_DOOR.fields.lines])) { const k = await w1OaCall(W1_OA_DOOR.actions.list); w1OaTake(k); } W1_OA.busy = false; w1OaDraw(); w1OaNote(W1_OA_TEXT.undone, ''); }
+  catch (e) { W1_OA.busy = false; w1OaNote(e && e.w1 ? e.message : W1_OA_TEXT.saveFailed, 'error'); }
+}
+async function w1OaLoad() {
+  const seq = ++W1_OA.seq; w1OaNote(W1_OA_TEXT.loading, ''); const a = document.getElementById('w1oa-add'); if (a) a.disabled = true;
+  try { const j = await w1OaCall(W1_OA_DOOR.actions.list); if (seq !== W1_OA.seq) return; w1OaTake(j); w1OaNote(W1_OA.note, ''); w1OaDraw(); if (a) a.disabled = false; if (W1_OA.note && !W1_OA.lines.length) w1OaNote(W1_OA.note, ''); }
+  catch (e) { if (seq !== W1_OA.seq) return; W1_OA.lines = []; w1OaDraw(); w1OaNote(e && e.w1 ? e.message : W1_OA_TEXT.failed, 'error'); }
+}
+function w1OaClose() { W1_OA.seq++; const o = document.getElementById('w1oa-overlay'); if (o) o.classList.remove('open'); }
+function w1OaBuild() {
+  if (document.getElementById('w1oa-overlay')) return;
+  const o = w1OaEl('div', '', '', 'w1oa-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1oa-title');
+  const box = w1OaEl('div', '', '', 'w1oa-box'); const head = w1OaEl('div', '', '', 'w1oa-head'); head.appendChild(w1OaEl('h2', W1_OA_TEXT.title, '', 'w1oa-title'));
+  const x = w1OaEl('button', '', '', 'w1oa-close'); x.type = 'button'; x.textContent = '\u00d7'; x.setAttribute('aria-label', W1_OA_TEXT.close); x.addEventListener('click', w1OaClose); head.appendChild(x); box.appendChild(head);
+  box.appendChild(w1OaEl('p', W1_OA_TEXT.intro, 'w1oa-note')); box.appendChild(w1OaEl('p', '', 'w1oa-note', 'w1oa-note')); box.appendChild(w1OaEl('div', '', '', 'w1oa-list'));
+  const row = w1OaEl('div', '', 'w1oa-row'); const lab = w1OaEl('label', W1_OA_TEXT.newLabel, 'w1oa-note'); lab.setAttribute('for', 'w1oa-new'); box.appendChild(lab);
+  const ni = document.createElement('input'); ni.type = 'text'; ni.id = 'w1oa-new'; ni.maxLength = 80; row.appendChild(ni); const ad = w1OaEl('button', W1_OA_TEXT.add, '', 'w1oa-add'); ad.type = 'button'; ad.disabled = true; ad.addEventListener('click', w1OaAdd); row.appendChild(ad); box.appendChild(row);
+  const un = w1OaEl('button', W1_OA_TEXT.undo, 'w1oa-btn', 'w1oa-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1OaUndo); box.appendChild(un);
+  const d = w1OaEl('button', W1_OA_TEXT.done, '', 'w1oa-done'); d.type = 'button'; d.addEventListener('click', w1OaClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1OaClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1OaClose(); }); document.body.appendChild(o);
+}
+function w1OaOpen() { if (!W1_OA.flag) return; w1OaBuild(); W1_OA.lines = []; W1_OA.undo = null; w1OaDraw(); document.getElementById('w1oa-overlay').classList.add('open'); w1OaLoad(); }
+window.w1OaOpen = w1OaOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_OA.flag) return; const sel = document.getElementById('biz-reply-delay'); const row = sel && sel.parentNode; if (!row || !row.parentNode) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1oa-entry'; b.className = 'w1oa-btn'; b.textContent = W1_OA_TEXT.open; b.style.margin = '8px 0'; b.addEventListener('click', w1OaOpen);
+  row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-order-asks:js:end -->
 </body>
 </html>
