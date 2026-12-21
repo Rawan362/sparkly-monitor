@@ -28838,5 +28838,39 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-currency-data:js:start - money shown in each currency's own symbol and decimals (browser Intl), for any currency -->
+<script>
+// Switch OFF = the three existing functions below behave exactly as before (they are only wrapped, their text is not changed).
+// ON = symbol and number of decimals come from the currency's own data (Intl), so a 0-decimal, 2-decimal or 3-decimal currency all show correctly. Nothing here names a currency.
+const W1_CUR = { flag: false };
+function w1CurInfo(code) {
+  const c = String(code || '').trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(c)) return null;
+  try {
+    const nf = new Intl.NumberFormat(undefined, { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' });
+    const part = nf.formatToParts(0).filter(function (p) { return p.type === 'currency'; })[0];
+    return { code: c, symbol: part ? part.value : c, digits: nf.resolvedOptions().maximumFractionDigits };
+  } catch (e) { return null; }
+}
+function w1CurFmt(v, code) {
+  const i = w1CurInfo(code); if (!i) return null; const n = Number(v); if (!isFinite(n)) return null;
+  return n.toLocaleString(undefined, { minimumFractionDigits: i.digits, maximumFractionDigits: i.digits });
+}
+(function () {
+  if (typeof currencyCodeToSymbol === 'function') { const o = currencyCodeToSymbol; currencyCodeToSymbol = function (code) { if (W1_CUR.flag) { const i = w1CurInfo(code); if (i) return i.symbol; } return o.apply(this, arguments); }; }
+  if (typeof invoiceFmtAlt === 'function') { const o = invoiceFmtAlt; invoiceFmtAlt = function (v, cur) { if (W1_CUR.flag) { const s = w1CurFmt(v, cur); if (s !== null) return s; } return o.apply(this, arguments); }; }
+  if (typeof convertToAltCurrency === 'function') {
+    const o = convertToAltCurrency;
+    convertToAltCurrency = function (amount) {
+      if (W1_CUR.flag && showAltCurrencyInPos && posAltCurrencyRate) {
+        const conv = posAltCurrencyOperation === 'divide' ? amount / posAltCurrencyRate : amount * posAltCurrencyRate; const s = w1CurFmt(conv, posAltCurrencyLabel);
+        if (s !== null) return posAltCurrencyLabel + ' ' + s;
+      }
+      return o.apply(this, arguments);
+    };
+  }
+  window.w1CurInfo = w1CurInfo; window.w1CurFmt = w1CurFmt;
+})();
+</script>
+<!-- w1-currency-data:js:end -->
 </body>
 </html>
