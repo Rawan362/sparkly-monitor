@@ -53,3 +53,16 @@ test('ON: the POS alternate amount follows the same data; OFF it keeps two decim
   const r = await page.evaluate(() => { showAltCurrencyInPos = true; posAltCurrencyLabel = 'KWD'; posAltCurrencyRate = 2; posAltCurrencyOperation = 'divide'; W1_CUR.flag = false; const off = convertToAltCurrency(9); W1_CUR.flag = true; const on = convertToAltCurrency(9); return { off, on }; });
   assert.equal(r.off, 'KWD 4.5'); assert.equal(r.on, 'KWD 4.500'); await page.close();
 });
+
+// Shared cases from the backend money function (copy of src/shared/money/vectors.json, backend PR 763): the web helper must give the same amounts.
+test('web helper gives the same amounts as the shared backend cases (rounding to a step is up = ceil, down = floor in the second currency)', { skip }, async () => {
+  const vectors = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'money-vectors.json'), 'utf8'));
+  const page = await open();
+  const rows = await page.evaluate((vs) => { W1_CUR.flag = true; return vs.map((v) => {
+    const s = v.seller; const t = Number(v.total); const main = w1CurFmt(t, s.main).replace(/,/g, ''); if (!s.second) return { main: main, got: null };
+    const conv = s.operation === 'divide' ? t / Number(s.rate) : t * Number(s.rate); const rd = s.rounding && s.rounding.mode !== 'exact' ? s.rounding : null;
+    const r = rd ? (rd.mode === 'up' ? Math.ceil(conv / Number(rd.step) - 1e-9) : Math.floor(conv / Number(rd.step) + 1e-9)) * Number(rd.step) : conv;
+    return { main: main, got: w1CurFmt(Math.round(r * 1e6) / 1e6, s.second).replace(/,/g, '') }; }); }, vectors);
+  rows.forEach((x, i) => { assert.equal(x.main, vectors[i].main, vectors[i].name + ' (main)'); assert.equal(x.got, vectors[i].second, vectors[i].name); });
+  await page.close();
+});
