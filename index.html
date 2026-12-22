@@ -28864,7 +28864,7 @@ async function w1OtLoadCfg() {
   W1_OT.busy = (async function () {
     const cfg = { show: false, label: '', rate: 0, op: 'multiply', mode: 'exact', step: 0 };
     try {
-      const r = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation', { headers: { apikey: SUPABASE_ANON_KEY } });
+      const url = SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation'; const r = await w1SrFetch(url, { headers: { apikey: SUPABASE_ANON_KEY } });
       const rows = r && r.ok ? await r.json() : []; const c = Array.isArray(rows) && rows[0] ? rows[0] : {};
       cfg.show = c.show_alt_currency_in_pos === true; cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = c.alt_currency_operation === 'divide' ? 'divide' : 'multiply';
     } catch (e) { /* second currency stays off */ }
