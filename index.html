@@ -28838,5 +28838,103 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-flat-fee:js:start - Shipping window: one flat delivery fee for all orders (the currency is the seller's own and is never sent) -->
+<style>
+/* w1-flat-fee:css:start */
+#w1ff-card { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+#w1ff-card .w1ff-title { font-weight: 700; font-size: 16px; }
+#w1ff-card .w1ff-line { font-size: 14px; margin-top: 6px; color: var(--text); }
+#w1ff-card .w1ff-sub { font-size: 13px; margin-top: 4px; color: var(--text-muted); }
+#w1ff-card .w1ff-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+#w1ff-card input { flex: 1; min-width: 120px; box-sizing: border-box; min-height: 44px; }
+#w1ff-card button { min-height: 44px; }
+#w1ff-msg { display: block; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
+#w1ff-msg.err { color: var(--danger, var(--text)); }
+/* w1-flat-fee:css:end */
+</style>
+<script>
+// Door (F3a, PR 754): POST /webhook/shipping-fees with { token, action, ... }. flatGet {} -> { ok, mode, amount, currency }; flatSet { amount, replace? } -> { ok, fee: { amount, currency }, previous };
+// error other_mode = another pricing is set: ask, then send replace:true. flatRemove {} -> { ok, previous }; flatUndo { previous } -> { ok, restored }. The currency comes from the seller's own settings; it is never sent.
+const W1_FF = { flag: false, busy: false, fee: null, previous: null, pending: null };
+const W1_FF_DOOR = { url: 'https://sparklly.site/webhook/shipping-fees', get: 'flatGet', set: 'flatSet', remove: 'flatRemove', undo: 'flatUndo' };
+const W1_FF_TEXT = {
+  title: 'Flat delivery fee', none: 'No flat fee is set.', hasFee: 'Every order gets a delivery fee of ', other: 'Delivery prices are set another way right now.',
+  hint: 'One fee for all orders, in your own currency. Free-shipping offers and per-product prices still work as you set them.', amountLabel: 'Fee amount', placeholder: 'e.g. 3',
+  save: 'Save fee', remove: 'Remove fee', undo: 'Undo', replace: 'Replace it', keep: 'Keep what is there',
+  saving: 'Saving...', saved: 'Saved.', removed: 'Removed.', undone: 'Put back.',
+  bad: 'Type a number above zero.', failed: 'The change was not saved. Nothing was changed. Please try again in a moment.',
+  relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.'
+};
+async function w1FfCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) throw new Error(W1_FF_TEXT.relogin);
+  let r; try { r = await fetch(W1_FF_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: W1_FF_DOOR[action] }, extra || {})) }); } catch (e) { throw new Error(W1_FF_TEXT.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) { const e = new Error(''); e.off = true; throw e; }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const e = new Error(j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_FF_TEXT.failed); e.code = j && typeof j.error === 'string' ? j.error : ''; if (e.code === 'not_available' || e.code === 'bad_action') e.off = true; throw e; }
+  return j;
+}
+function w1FfMsg(t, bad) { const m = document.getElementById('w1ff-msg'); if (!m) return; m.textContent = t || ''; m.className = bad ? 'err' : ''; }
+function w1FfNum(v) { const n = Number(v); return isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 6 }) : String(v); }
+function w1FfDraw() {
+  const card = document.getElementById('w1ff-card'); if (!card) return;
+  const line = card.querySelector('#w1ff-line'), rm = card.querySelector('#w1ff-remove'), un = card.querySelector('#w1ff-undo'), ask = card.querySelector('#w1ff-ask');
+  const f = W1_FF.fee;
+  if (f && f.amount != null && Number(f.amount) > 0) line.textContent = W1_FF_TEXT.hasFee + w1FfNum(f.amount) + (f.currency ? ' ' + String(f.currency).slice(0, 8) : '') + '.';
+  else line.textContent = f && f.other ? W1_FF_TEXT.other : W1_FF_TEXT.none;
+  rm.style.display = f && f.amount != null && Number(f.amount) > 0 ? '' : 'none'; un.style.display = W1_FF.previous ? '' : 'none'; if (!W1_FF.pending) ask.style.display = 'none';
+}
+function w1FfTake(j) {
+  const m = j && j.mode; const a = j && (j.amount != null ? j.amount : (j.fee ? j.fee.amount : null)); const c = j && (j.currency || (j.fee && j.fee.currency) || '');
+  W1_FF.fee = (a != null && Number(a) > 0) ? { amount: a, currency: c } : { amount: null, currency: c, other: !!(m && m !== 'flat' && m !== 'none') };
+}
+async function w1FfSave(replace) {
+  if (W1_FF.busy) return; const inp = document.getElementById('w1ff-amount'); const n = Number(String(inp.value || '').replace(/,/g, '').trim());
+  if (!(n > 0) || !isFinite(n)) { w1FfMsg(W1_FF_TEXT.bad, true); return; }
+  W1_FF.busy = true; w1FfMsg(W1_FF_TEXT.saving, false);
+  try { const j = await w1FfCall('set', replace ? { amount: String(n), replace: true } : { amount: String(n) }); W1_FF.previous = j.previous || null; w1FfTake(j); W1_FF.pending = null; inp.value = ''; w1FfMsg(W1_FF_TEXT.saved, false); }
+  catch (e) {
+    if (e.code === 'other_mode') { W1_FF.pending = true; const ask = document.getElementById('w1ff-ask'); ask.style.display = ''; ask.querySelector('.w1ff-askmsg').textContent = e.message; w1FfMsg('', false); }
+    else w1FfMsg(e.off ? W1_FF_TEXT.failed : e.message, true);
+  } finally { W1_FF.busy = false; w1FfDraw(); }
+}
+async function w1FfRemove() {
+  if (W1_FF.busy) return; W1_FF.busy = true; w1FfMsg(W1_FF_TEXT.saving, false);
+  try { const j = await w1FfCall('remove'); W1_FF.previous = j.previous || null; W1_FF.fee = { amount: null, currency: W1_FF.fee ? W1_FF.fee.currency : '' }; w1FfMsg(W1_FF_TEXT.removed, false); }
+  catch (e) { w1FfMsg(e.off ? W1_FF_TEXT.failed : e.message, true); } finally { W1_FF.busy = false; w1FfDraw(); }
+}
+async function w1FfUndo() {
+  if (W1_FF.busy || !W1_FF.previous) return; W1_FF.busy = true; w1FfMsg(W1_FF_TEXT.saving, false);
+  try { await w1FfCall('undo', { previous: W1_FF.previous }); W1_FF.previous = null; w1FfTake(await w1FfCall('get')); w1FfMsg(W1_FF_TEXT.undone, false); }
+  catch (e) { w1FfMsg(e.off ? W1_FF_TEXT.failed : e.message, true); } finally { W1_FF.busy = false; w1FfDraw(); }
+}
+function w1FfBtn(text, id, fn) { const b = document.createElement('button'); b.type = 'button'; b.id = id; b.textContent = text; b.addEventListener('click', fn); return b; }
+function w1FfBuild() {
+  if (document.getElementById('w1ff-card')) return document.getElementById('w1ff-card');
+  const mount = document.getElementById('w1sh-mount'); if (!mount || !mount.parentElement) return null;
+  const card = document.createElement('div'); card.id = 'w1ff-card'; card.style.display = 'none';
+  const t = document.createElement('div'); t.className = 'w1ff-title'; t.textContent = W1_FF_TEXT.title; card.appendChild(t);
+  const l = document.createElement('div'); l.id = 'w1ff-line'; l.className = 'w1ff-line'; card.appendChild(l);
+  const h = document.createElement('div'); h.className = 'w1ff-sub'; h.textContent = W1_FF_TEXT.hint; card.appendChild(h);
+  const row = document.createElement('div'); row.className = 'w1ff-row';
+  const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.id = 'w1ff-amount'; inp.placeholder = W1_FF_TEXT.placeholder; inp.setAttribute('aria-label', W1_FF_TEXT.amountLabel);
+  row.appendChild(inp); row.appendChild(w1FfBtn(W1_FF_TEXT.save, 'w1ff-save', function () { w1FfSave(false); })); card.appendChild(row);
+  const row2 = document.createElement('div'); row2.className = 'w1ff-row'; row2.appendChild(w1FfBtn(W1_FF_TEXT.remove, 'w1ff-remove', w1FfRemove)); row2.appendChild(w1FfBtn(W1_FF_TEXT.undo, 'w1ff-undo', w1FfUndo)); card.appendChild(row2);
+  const ask = document.createElement('div'); ask.id = 'w1ff-ask'; ask.style.display = 'none'; const am = document.createElement('div'); am.className = 'w1ff-askmsg w1ff-line'; ask.appendChild(am);
+  const r3 = document.createElement('div'); r3.className = 'w1ff-row'; r3.appendChild(w1FfBtn(W1_FF_TEXT.replace, 'w1ff-replace', function () { w1FfSave(true); })); r3.appendChild(w1FfBtn(W1_FF_TEXT.keep, 'w1ff-keep', function () { W1_FF.pending = null; w1FfDraw(); })); ask.appendChild(r3); card.appendChild(ask);
+  const m = document.createElement('span'); m.id = 'w1ff-msg'; m.setAttribute('role', 'status'); card.appendChild(m);
+  mount.parentElement.insertBefore(card, mount); return card;
+}
+async function w1FfLoad() {
+  if (!W1_FF.flag) return;
+  try { const card = w1FfBuild(); if (!card) return; W1_FF.previous = null; w1FfTake(await w1FfCall('get')); card.style.display = ''; w1FfDraw(); }
+  catch (e) { const c = document.getElementById('w1ff-card'); if (c) c.style.display = 'none'; }
+}
+(function () {
+  if (typeof window.openShippingWindow !== 'function') return; const orig = window.openShippingWindow;
+  window.openShippingWindow = async function () { const r = await orig.apply(this, arguments); w1FfLoad(); return r; };
+  window.w1FfLoad = w1FfLoad;
+})();
+</script>
+<!-- w1-flat-fee:js:end -->
 </body>
 </html>
