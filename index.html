@@ -28838,5 +28838,105 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-tracking:js:start - Shipment tracking window: open parcels, problems, one parcel's steps (read-only, F3a's shipping-reads door) -->
+<style>
+/* w1-tracking:css:start */
+#w1trk-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1trk-overlay.open { display: flex; }
+#w1trk-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+#w1trk-head { display: flex; align-items: center; gap: 8px; }
+#w1trk-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1trk-close, #w1trk-done, #w1trk-back, .w1trk-btn, #w1trk-tabs button { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+#w1trk-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+#w1trk-tabs button[aria-pressed="true"] { border: 2px solid var(--accent, var(--text)); }
+#w1trk-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+#w1trk-note.err { color: var(--danger, var(--text)); }
+.w1trk-row { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; background: transparent; color: var(--text); text-align: start; width: 100%; box-sizing: border-box; }
+.w1trk-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.w1trk-sub { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.w1trk-chip { font-size: 11px; border: 1px solid var(--line, var(--border)); border-radius: 10px; padding: 2px 8px; }
+.w1trk-chip.bad { border-color: var(--danger, var(--text)); color: var(--danger, var(--text)); }
+/* w1-tracking:css:end */
+</style>
+<script>
+// Door (F3a, merged): POST /webhook/shipping-reads with { token, action: 'list' | 'detail' | 'summary', ... }. list { open?, status?, order_id?, before?, limit<=200, lang? } -> { ok, count, truncated, shipments:[...] };
+// detail { shipment_id, lang? } -> { ok, shipment, events:[...] }; summary {} -> { ok, byStatus, flagged, cod:[per currency], badAmounts }. 503 not_ready = not available yet. Errors { ok:false, error, message }. No seller id is sent. Read-only.
+const W1_TRK = { flag: false, seq: 0, tab: 'open', stack: [] };
+const W1_TRK_DOOR = { url: 'https://sparklly.site/webhook/shipping-reads', problemStatuses: ['failed_attempt', 'refused', 'on_hold', 'returned'], limit: 50 };
+const W1_TRK_TEXT = {
+  title: 'Parcels', open: 'Parcels...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...',
+  tabs: { open: 'On the way', problems: 'Problems', all: 'All' }, none: 'No parcels to show here.', order: 'Order: ', tracking: 'Tracking number: ', place: 'Where: ', updated: 'Last update: ', expected: 'Expected: ', reason: 'Reason: ',
+  cod: 'Cash to collect: ', collected: 'collected', steps: 'Steps', noSteps: 'No steps yet.', more: 'Only the newest are shown. Pick a shorter list to see the others.',
+  off: 'Parcel tracking is not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'The parcels could not be loaded. Nothing was changed. Press a tab to try again.'
+};
+function w1TrkEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1TrkNote(t, bad) { const n = document.getElementById('w1trk-note'); if (!n) return; n.textContent = t || ''; n.className = bad ? 'err' : ''; }
+function w1TrkDate(v) { if (!v) return ''; const d = new Date(v); return isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
+async function w1TrkCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) throw new Error(W1_TRK_TEXT.relogin);
+  let r; try { r = await fetch(W1_TRK_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_TRK_TEXT.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_TRK_TEXT.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { if (j && (j.error === 'not_available' || j.error === 'bad_action')) throw new Error(W1_TRK_TEXT.off); if (j && j.error === 'not_logged_in') throw new Error(W1_TRK_TEXT.relogin); throw new Error(j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_TRK_TEXT.failed); }
+  return j;
+}
+function w1TrkIsBad(s) { return W1_TRK_DOOR.problemStatuses.indexOf(s.status) >= 0 || (s.flags && typeof s.flags === 'object' && (Array.isArray(s.flags) ? s.flags.length > 0 : Object.keys(s.flags).some(function (k) { return s.flags[k] === true; }))); }
+function w1TrkDrawList(j, body, tab) {
+  let rows = Array.isArray(j.shipments) ? j.shipments : []; if (tab === 'problems') rows = rows.filter(w1TrkIsBad); rows = rows.slice(0, 200);
+  if (!rows.length) { body.appendChild(w1TrkEl('p', W1_TRK_TEXT.none, 'w1trk-sub')); return; }
+  rows.forEach(function (s) {
+    const b = w1TrkEl('button', '', 'w1trk-row'); b.type = 'button'; b.setAttribute('data-w1trk', 'row'); const m = w1TrkEl('div', '', 'w1trk-main');
+    m.appendChild(w1TrkEl('div', s.orderId != null ? W1_TRK_TEXT.order + String(s.orderId).slice(0, 40) : String(s.trackingNumber || '').slice(0, 60)));
+    if (s.trackingNumber) m.appendChild(w1TrkEl('div', W1_TRK_TEXT.tracking + String(s.trackingNumber).slice(0, 60), 'w1trk-sub'));
+    if (s.location) m.appendChild(w1TrkEl('div', W1_TRK_TEXT.place + String(s.location).slice(0, 120), 'w1trk-sub'));
+    const u = w1TrkDate(s.lastUpdateAt || s.updatedAt); if (u) m.appendChild(w1TrkEl('div', W1_TRK_TEXT.updated + u, 'w1trk-sub'));
+    b.appendChild(m); b.appendChild(w1TrkEl('span', String(s.statusLabel || s.status || '').slice(0, 40), 'w1trk-chip' + (w1TrkIsBad(s) ? ' bad' : '')));
+    const id = s.shipmentId != null ? String(s.shipmentId).slice(0, 80) : ''; b.addEventListener('click', function () { if (id) w1TrkGo({ kind: 'detail', id: id }, true); }); body.appendChild(b);
+  });
+  if (j.truncated === true) body.appendChild(w1TrkEl('p', W1_TRK_TEXT.more, 'w1trk-sub'));
+}
+function w1TrkDrawDetail(j, body) {
+  const s = j.shipment || {}; body.appendChild(w1TrkEl('div', s.orderId != null ? W1_TRK_TEXT.order + String(s.orderId).slice(0, 40) : '', 'w1trk-main'));
+  body.appendChild(w1TrkEl('span', String(s.statusLabel || s.status || '').slice(0, 40), 'w1trk-chip' + (w1TrkIsBad(s) ? ' bad' : '')));
+  if (s.trackingNumber) body.appendChild(w1TrkEl('div', W1_TRK_TEXT.tracking + String(s.trackingNumber).slice(0, 60), 'w1trk-sub'));
+  if (s.location) body.appendChild(w1TrkEl('div', W1_TRK_TEXT.place + String(s.location).slice(0, 120), 'w1trk-sub'));
+  const e1 = w1TrkDate(s.expectedAt); if (e1) body.appendChild(w1TrkEl('div', W1_TRK_TEXT.expected + e1, 'w1trk-sub'));
+  if (s.reason) body.appendChild(w1TrkEl('div', W1_TRK_TEXT.reason + String(s.reason).slice(0, 300), 'w1trk-sub'));
+  if (s.cod && typeof s.cod === 'object') body.appendChild(w1TrkEl('div', W1_TRK_TEXT.cod + String(s.cod.amount).slice(0, 30) + ' ' + String(s.cod.currency || '').slice(0, 8) + (s.cod.collected ? ' (' + W1_TRK_TEXT.collected + ')' : ''), 'w1trk-sub'));
+  body.appendChild(w1TrkEl('div', W1_TRK_TEXT.steps, 'w1trk-main')); const ev = Array.isArray(j.events) ? j.events.slice(0, 50) : [];
+  if (!ev.length) body.appendChild(w1TrkEl('p', W1_TRK_TEXT.noSteps, 'w1trk-sub'));
+  ev.forEach(function (x) { const t = [x.statusLabel || x.status || x.rawStatus, x.location, w1TrkDate(x.at || x.occurredAt || x.createdAt)].filter(Boolean).map(function (v) { return String(v).slice(0, 120); }).join(' | '); if (t) body.appendChild(w1TrkEl('div', t, 'w1trk-sub')); });
+}
+async function w1TrkGo(view, push) {
+  const body = document.getElementById('w1trk-body'); if (!body) return; const seq = ++W1_TRK.seq; if (push) W1_TRK.stack.push(view);
+  body.textContent = ''; w1TrkNote(W1_TRK_TEXT.loading, false);
+  try {
+    let j; if (view.kind === 'detail') j = await w1TrkCall('detail', { shipment_id: view.id }); else j = await w1TrkCall('list', view.tab === 'open' ? { open: true, limit: W1_TRK_DOOR.limit } : { limit: W1_TRK_DOOR.limit });
+    if (seq !== W1_TRK.seq) return; body.textContent = ''; w1TrkNote('', false); if (view.kind === 'detail') w1TrkDrawDetail(j, body); else w1TrkDrawList(j, body, view.tab);
+  } catch (e) { if (seq !== W1_TRK.seq) return; body.textContent = ''; w1TrkNote(e.message || W1_TRK_TEXT.failed, true); }
+  const back = document.getElementById('w1trk-back'); if (back) back.style.display = view.kind === 'detail' ? '' : 'none'; const tabs = document.getElementById('w1trk-tabs'); if (tabs) tabs.style.display = view.kind === 'detail' ? 'none' : '';
+}
+function w1TrkTab(tab) { W1_TRK.tab = tab; W1_TRK.stack = []; document.querySelectorAll('#w1trk-tabs button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tab') === tab ? 'true' : 'false'); }); w1TrkGo({ kind: 'list', tab: tab }, true); }
+function w1TrkBack() { W1_TRK.stack.pop(); w1TrkTab(W1_TRK.tab); }
+function w1TrkClose() { const o = document.getElementById('w1trk-overlay'); if (o) o.classList.remove('open'); W1_TRK.seq++; }
+function w1TrkBuild() {
+  if (document.getElementById('w1trk-overlay')) return;
+  const o = w1TrkEl('div', '', '', 'w1trk-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1trk-title');
+  const box = w1TrkEl('div', '', '', 'w1trk-box'); const head = w1TrkEl('div', '', '', 'w1trk-head'); head.appendChild(w1TrkEl('h2', W1_TRK_TEXT.title, '', 'w1trk-title'));
+  const x = w1TrkEl('button', '\u00d7', '', 'w1trk-close'); x.type = 'button'; x.setAttribute('aria-label', W1_TRK_TEXT.close); x.addEventListener('click', w1TrkClose); head.appendChild(x); box.appendChild(head);
+  const tabs = w1TrkEl('div', '', '', 'w1trk-tabs'); ['open', 'problems', 'all'].forEach(function (t) { const b = w1TrkEl('button', W1_TRK_TEXT.tabs[t], 'w1trk-btn'); b.type = 'button'; b.setAttribute('data-tab', t); b.setAttribute('aria-pressed', t === W1_TRK.tab ? 'true' : 'false'); b.addEventListener('click', function () { w1TrkTab(t); }); tabs.appendChild(b); }); box.appendChild(tabs);
+  const back = w1TrkEl('button', W1_TRK_TEXT.back, 'w1trk-btn', 'w1trk-back'); back.type = 'button'; back.style.display = 'none'; back.addEventListener('click', w1TrkBack); box.appendChild(back);
+  const note = w1TrkEl('p', '', '', 'w1trk-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1TrkEl('div', '', '', 'w1trk-body'));
+  const d = w1TrkEl('button', W1_TRK_TEXT.done, 'w1trk-btn', 'w1trk-done'); d.type = 'button'; d.addEventListener('click', w1TrkClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1TrkClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1TrkClose(); }); document.body.appendChild(o);
+}
+function w1TrkOpen() { if (!W1_TRK.flag) return; w1TrkBuild(); document.getElementById('w1trk-overlay').classList.add('open'); w1TrkTab(W1_TRK.tab); const c = document.getElementById('w1trk-close'); if (c) c.focus(); }
+window.w1TrkOpen = w1TrkOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_TRK.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1TrkEl('div', '', 'settings-row', 'w1trk-entry'); b.appendChild(w1TrkEl('span', W1_TRK_TEXT.open)); b.addEventListener('click', w1TrkOpen); row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-tracking:js:end -->
 </body>
 </html>
