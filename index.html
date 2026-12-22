@@ -28966,5 +28966,52 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <!-- w1-ads-results:js:end -->
+<!-- w1-ads-tracking:js:start - Ads results: "Today" status in plain words and the rejected ads with the reason (F2's reports door) -->
+<script>
+// Door (F2, PR 777): POST /webhook/seller-ads-reports with { token, action: 'status_today' | 'rejected', parentId? }. Answers: status_today -> { ok, label, day, currency, numbers, ads:{total,active,paused,inReview,rejected,needsPayment,other}, adSets:{checked,learning,outOfBudget}|null, adSetsNote?, text, next[] };
+// rejected -> { ok, count, ads:[{id,name,status,why[],next}], text }. Off = bad_action: the extra parts stay hidden. Read-only. Own switch, OFF; it only adds to the Ads results window.
+const W1_ART = { flag: false };
+const W1_ART_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-reports' };
+const W1_ART_TEXT = { today: 'Today', rejectedBtn: 'Rejected ads', rejectedTitle: 'Rejected ads', none: 'No ad was rejected.', active: 'Active', paused: 'Paused', inReview: 'In review', rejected: 'Rejected', needsPayment: 'Needs payment', learning: 'Learning', outOfBudget: 'Out of budget', why: 'Why: ', next: 'What to do: ', noReason: 'Meta gave no reason for this one.', failed: 'This could not be loaded right now.' };
+async function w1ArtCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) return null;
+  try { const r = await fetch(W1_ART_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); if (!r.ok) return null; const j = await r.json(); return j && j.ok === true ? j : (j && typeof j.message === 'string' ? { error: j.why || j.message } : null); } catch (e) { return null; }
+}
+function w1ArtLine(label, n) { return typeof n === 'number' && isFinite(n) ? label + ': ' + n : ''; }
+async function w1ArtFillToday(box) {
+  const j = await w1ArtCall('status_today'); if (!j || j.error) { box.remove(); return; }
+  box.textContent = ''; box.appendChild(w1ArsEl('div', W1_ART_TEXT.today, 'w1ars-sect'));
+  if (typeof j.text === 'string' && j.text) box.appendChild(w1ArsEl('p', j.text.slice(0, 400), ''));
+  const a = j.ads || {}; const parts = [w1ArtLine(W1_ART_TEXT.active, a.active), w1ArtLine(W1_ART_TEXT.paused, a.paused), w1ArtLine(W1_ART_TEXT.inReview, a.inReview), w1ArtLine(W1_ART_TEXT.rejected, a.rejected), w1ArtLine(W1_ART_TEXT.needsPayment, a.needsPayment)].filter(Boolean);
+  if (parts.length) box.appendChild(w1ArsEl('div', parts.join(' | '), 'w1ars-sub'));
+  if (j.adSets && typeof j.adSets === 'object') { const s = [w1ArtLine(W1_ART_TEXT.learning, j.adSets.learning), w1ArtLine(W1_ART_TEXT.outOfBudget, j.adSets.outOfBudget)].filter(Boolean); if (s.length) box.appendChild(w1ArsEl('div', s.join(' | '), 'w1ars-sub')); }
+  if (typeof j.adSetsNote === 'string' && j.adSetsNote) box.appendChild(w1ArsEl('div', j.adSetsNote.slice(0, 300), 'w1ars-sub'));
+  (Array.isArray(j.next) ? j.next.slice(0, 5) : []).forEach(function (n) { if (typeof n === 'string' && n) box.appendChild(w1ArsEl('div', n.slice(0, 300), 'w1ars-sub')); });
+}
+async function w1ArtShowRejected(view, push) {
+  const body = document.getElementById('w1ars-body'); if (!body) return; const seq = ++W1_ARS.seq; if (push) W1_ARS.stack.push(view);
+  body.textContent = ''; w1ArsNote(W1_ARS_TEXT.loading, false); const j = await w1ArtCall('rejected', view.parentId ? { parentId: view.parentId } : {}); if (seq !== W1_ARS.seq) return;
+  w1ArsNote('', false);
+  if (!j || j.error) { w1ArsNote((j && j.error) || W1_ART_TEXT.failed, true); }
+  else {
+    body.appendChild(w1ArsEl('div', W1_ART_TEXT.rejectedTitle, 'w1ars-sect')); const ads = Array.isArray(j.ads) ? j.ads.slice(0, 100) : [];
+    if (!ads.length) body.appendChild(w1ArsEl('p', W1_ART_TEXT.none, 'w1ars-sub'));
+    ads.forEach(function (a) { const c = w1ArsEl('div', '', 'w1ars-row'); const m = w1ArsEl('div', '', 'w1ars-main'); m.appendChild(w1ArsEl('div', String(a.name || a.id || '').slice(0, 120)));
+      const why = Array.isArray(a.why) && a.why.length ? a.why.slice(0, 5).map(function (x) { return String(x).slice(0, 300); }).join(' ') : W1_ART_TEXT.noReason; m.appendChild(w1ArsEl('div', W1_ART_TEXT.why + why, 'w1ars-sub'));
+      if (a.next) m.appendChild(w1ArsEl('div', W1_ART_TEXT.next + String(Array.isArray(a.next) ? a.next.join(' ') : a.next).slice(0, 300), 'w1ars-sub')); c.appendChild(m); body.appendChild(c); });
+  }
+  const back = document.getElementById('w1ars-back'); if (back) back.style.display = W1_ARS.stack.length > 1 ? '' : 'none';
+}
+(function () {
+  if (typeof w1ArsDrawOverview !== 'function' || typeof w1ArsGo !== 'function') return;
+  const od = w1ArsDrawOverview; w1ArsDrawOverview = function (j, body) {
+    od.apply(this, arguments); if (!W1_ART.flag) return;
+    const box = w1ArsEl('div', '', '', 'w1art-today'); body.insertBefore(box, body.firstChild); w1ArtFillToday(box);
+    const b = w1ArsEl('button', W1_ART_TEXT.rejectedBtn, 'w1ars-btn'); b.type = 'button'; b.setAttribute('data-w1art', 'rejected'); b.addEventListener('click', function () { w1ArtShowRejected({ action: 'rejected' }, true); }); body.appendChild(b);
+  };
+  const og = w1ArsGo; w1ArsGo = function (view, push) { if (W1_ART.flag && view && view.action === 'rejected') return w1ArtShowRejected(view, push); return og.apply(this, arguments); };
+})();
+</script>
+<!-- w1-ads-tracking:js:end -->
 </body>
 </html>
