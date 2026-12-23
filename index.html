@@ -28838,5 +28838,83 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-steps:js:start - Order steps window: when an order goes to the shipping company, review before invoice, automatic sending (F3a's shipping-stages door) -->
+<style>
+/* w1-steps:css:start */
+#w1stp-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1stp-overlay.open { display: flex; }
+#w1stp-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+#w1stp-head { display: flex; align-items: center; gap: 8px; }
+#w1stp-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1stp-close, #w1stp-done, #w1stp-undo, #w1stp-box select, #w1stp-box input[type="checkbox"], .w1stp-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+.w1stp-field { display: flex; flex-direction: column; gap: 4px; }
+.w1stp-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.w1stp-sub { font-size: 12px; color: var(--text-muted); }
+#w1stp-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+#w1stp-note.err { color: var(--danger, var(--text)); }
+/* w1-steps:css:end */
+</style>
+<script>
+// Door (F3a, merged): POST /webhook/shipping-stages { token, action: 'get' | 'set', sendAfter?, reviewBeforeInvoice?, autoSend? } (null puts a setting back to the platform default).
+// get -> { ok, settings, own, defaults }; set -> { ok, settings, own, previous } or { ok:false, error, message }. The seller comes only from the login. 503 = not available yet. Nothing is saved before the seller taps Save.
+const W1_STP = { flag: false, seq: 0, state: null, undo: null, busy: false };
+const W1_STP_DOOR = { url: 'https://sparklly.site/webhook/shipping-stages', keys: ['sendAfter', 'reviewBeforeInvoice', 'autoSend'] };
+const W1_STP_TEXT = {
+  title: 'Order steps', open: 'Order steps...', close: 'Close', done: 'Done', save: 'Save', undo: 'Undo', loading: 'Loading...', saved: 'Saved.', undone: 'Put back as it was.',
+  sendAfter: 'When does an order go to the shipping company by itself?',
+  review: 'I look at each prepared order before its invoice goes out', auto: 'Send orders to the shipping company automatically', def: 'Default', mine: 'Your choice',
+  noEffect: 'Note: the sending time only matters while automatic sending is on.', backDefault: 'Use the default',
+  off: 'Order steps are not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'The settings could not be loaded or saved. Nothing was changed. Please try again in a minute.'
+};
+function w1StpEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1StpNote(t, bad) { const n = document.getElementById('w1stp-note'); if (!n) return; n.textContent = t || ''; n.className = bad ? 'err' : ''; }
+async function w1StpCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) throw new Error(W1_STP_TEXT.relogin);
+  let r; try { r = await fetch(W1_STP_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_STP_TEXT.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_STP_TEXT.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { if (j && (j.error === 'not_available' || j.error === 'bad_action')) throw new Error(W1_STP_TEXT.off); if (j && j.error === 'not_logged_in') throw new Error(W1_STP_TEXT.relogin); throw new Error(j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_STP_TEXT.failed); }
+  return j;
+}
+function w1StpDraw() {
+  const st = W1_STP.state; if (!st) return; const s = st.settings || {}; const own = st.own || {}; const def = st.defaults || {};
+  const sel = document.getElementById('w1stp-sendafter'); if (sel) { const opts = Array.isArray(st.options) ? st.options.filter(function (o) { return o && typeof o.value === 'string' && typeof o.label === 'string'; }).slice(0, 12) : []; if (!opts.some(function (o) { return o.value === s.sendAfter; }) && typeof s.sendAfter === 'string') opts.push({ value: s.sendAfter, label: s.sendAfter }); sel.textContent = ''; opts.forEach(function (o) { const op = document.createElement('option'); op.value = o.value; op.textContent = o.label.slice(0, 120); if (typeof o.example === 'string' && o.example) op.title = o.example.slice(0, 200); sel.appendChild(op); }); sel.value = s.sendAfter; }
+  const rv = document.getElementById('w1stp-review'); if (rv) rv.checked = s.reviewBeforeInvoice === true; const au = document.getElementById('w1stp-auto'); if (au) au.checked = s.autoSend === true;
+  [['sendAfter', 'w1stp-sendafter-src'], ['reviewBeforeInvoice', 'w1stp-review-src'], ['autoSend', 'w1stp-auto-src']].forEach(function (p) { const e = document.getElementById(p[1]); if (e) e.textContent = Object.prototype.hasOwnProperty.call(own, p[0]) ? W1_STP_TEXT.mine : W1_STP_TEXT.def; });
+  const ne = document.getElementById('w1stp-noeffect'); if (ne) ne.style.display = s.autoSend !== true ? '' : 'none';
+  const un = document.getElementById('w1stp-undo'); if (un) un.style.display = W1_STP.undo ? '' : 'none';
+}
+async function w1StpLoad() { const seq = ++W1_STP.seq; w1StpNote(W1_STP_TEXT.loading, false); try { const j = await w1StpCall('get'); if (seq !== W1_STP.seq) return; W1_STP.state = j; w1StpNote('', false); w1StpDraw(); } catch (e) { if (seq !== W1_STP.seq) return; w1StpNote(e.message || W1_STP_TEXT.failed, true); } }
+async function w1StpSave() {
+  if (W1_STP.busy || !W1_STP.state) return; const cur = W1_STP.state.settings || {}; const patch = {};
+  const sa = document.getElementById('w1stp-sendafter').value; const rv = document.getElementById('w1stp-review').checked; const au = document.getElementById('w1stp-auto').checked;
+  if (sa !== cur.sendAfter) patch.sendAfter = sa; if (rv !== (cur.reviewBeforeInvoice === true)) patch.reviewBeforeInvoice = rv; if (au !== (cur.autoSend === true)) patch.autoSend = au;
+  if (!Object.keys(patch).length) { w1StpNote('', false); return; }
+  W1_STP.busy = true; try { const j = await w1StpCall('set', patch); const prev = j.previous && typeof j.previous === 'object' ? j.previous : {}; const undo = {}; Object.keys(patch).forEach(function (k) { undo[k] = Object.prototype.hasOwnProperty.call(prev, k) ? prev[k] : null; }); W1_STP.undo = undo; W1_STP.state = Object.assign({}, W1_STP.state, { settings: j.settings || cur, own: j.own || {} }); w1StpDraw(); w1StpNote(W1_STP_TEXT.saved, false); } catch (e) { w1StpNote(e.message || W1_STP_TEXT.failed, true); } W1_STP.busy = false;
+}
+async function w1StpUndo() { if (W1_STP.busy || !W1_STP.undo) return; W1_STP.busy = true; try { const j = await w1StpCall('set', W1_STP.undo); W1_STP.undo = null; W1_STP.state = Object.assign({}, W1_STP.state, { settings: j.settings || {}, own: j.own || {} }); w1StpDraw(); w1StpNote(W1_STP_TEXT.undone, false); } catch (e) { w1StpNote(e.message || W1_STP_TEXT.failed, true); } W1_STP.busy = false; }
+function w1StpClose() { const o = document.getElementById('w1stp-overlay'); if (o) o.classList.remove('open'); W1_STP.seq++; }
+function w1StpBuild() {
+  if (document.getElementById('w1stp-overlay')) return;
+  const o = w1StpEl('div', '', '', 'w1stp-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1stp-title');
+  const box = w1StpEl('div', '', '', 'w1stp-box'); const head = w1StpEl('div', '', '', 'w1stp-head'); head.appendChild(w1StpEl('h2', W1_STP_TEXT.title, '', 'w1stp-title'));
+  const x = w1StpEl('button', '\u00d7', '', 'w1stp-close'); x.type = 'button'; x.setAttribute('aria-label', W1_STP_TEXT.close); x.addEventListener('click', w1StpClose); head.appendChild(x); box.appendChild(head);
+  const f1 = w1StpEl('label', '', 'w1stp-field'); f1.appendChild(w1StpEl('span', W1_STP_TEXT.sendAfter)); const sel = document.createElement('select'); sel.id = 'w1stp-sendafter'; f1.appendChild(sel); f1.appendChild(w1StpEl('span', '', 'w1stp-sub', 'w1stp-sendafter-src')); box.appendChild(f1);
+  [['w1stp-review', W1_STP_TEXT.review], ['w1stp-auto', W1_STP_TEXT.auto]].forEach(function (p) { const l = w1StpEl('label', '', 'w1stp-check'); const c = document.createElement('input'); c.type = 'checkbox'; c.id = p[0]; l.appendChild(c); l.appendChild(w1StpEl('span', p[1])); l.appendChild(w1StpEl('span', '', 'w1stp-sub', p[0] + '-src')); box.appendChild(l); });
+  const ne = w1StpEl('p', W1_STP_TEXT.noEffect, 'w1stp-sub', 'w1stp-noeffect'); ne.style.display = 'none'; box.appendChild(ne);
+  const sv = w1StpEl('button', W1_STP_TEXT.save, 'w1stp-btn', 'w1stp-save'); sv.type = 'button'; sv.addEventListener('click', w1StpSave); box.appendChild(sv);
+  const un = w1StpEl('button', W1_STP_TEXT.undo, 'w1stp-btn', 'w1stp-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1StpUndo); box.appendChild(un);
+  const note = w1StpEl('p', '', '', 'w1stp-note'); note.setAttribute('role', 'status'); box.appendChild(note);
+  const d = w1StpEl('button', W1_STP_TEXT.done, 'w1stp-btn', 'w1stp-done'); d.type = 'button'; d.addEventListener('click', w1StpClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1StpClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1StpClose(); }); document.body.appendChild(o);
+}
+function w1StpOpen() { if (!W1_STP.flag) return; w1StpBuild(); W1_STP.undo = null; document.getElementById('w1stp-overlay').classList.add('open'); w1StpLoad(); const c = document.getElementById('w1stp-close'); if (c) c.focus(); }
+window.w1StpOpen = w1StpOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_STP.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1StpEl('div', '', 'settings-row', 'w1stp-entry'); b.appendChild(w1StpEl('span', W1_STP_TEXT.open)); b.addEventListener('click', w1StpOpen); row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-steps:js:end -->
 </body>
 </html>

@@ -1,0 +1,58 @@
+// Run with:  node --test tests/order-steps.test.mjs
+// Order steps window, behind switch W1_STP (OFF). The shipping-stages door is faked; test data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let chromium = null;
+try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) { try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; } }
+const skip = chromium ? false : 'Playwright is not installed';
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+let server; let browser; let base;
+test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const s = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); s.listen(0, '127.0.0.1', () => resolve(s)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
+async function open(flag, handler) {
+  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const calls = [];
+  await page.route('**/*', (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
+    if (u.includes('/webhook/shipping-stages')) { const b = JSON.parse(route.request().postData()); calls.push(b); const a = handler ? handler(b) : { status: 503, json: { ok: false, code: 'not_ready' } }; return route.fulfill({ status: a.status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(a.json) }); }
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: '[]' }); });
+  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(600);
+  await page.evaluate((f) => { getValidAuthToken = async function() { return 'test-token'; }; W1_STP.flag = f; }, flag);
+  return { page, calls };
+}
+test('switch OFF, ASCII, one address, no seller id, no currency named', () => {
+  assert.match(html, /const W1_STP = \{ flag: false,/);
+  const js = html.slice(html.indexOf('w1-steps:js:start'), html.indexOf('w1-steps:js:end'));
+  assert.equal([...js].filter((c) => c.charCodeAt(0) > 127).length, 0);
+  assert.ok((js.match(/https:\/\/sparklly/g) || []).length === 1 && js.includes('/webhook/shipping-stages'));
+  assert.ok(!/innerHTML|rest\/v1|localStorage|seller_id|chat_id|\b(IQD|USD|EUR|GBP)\b/.test(js));
+});
+function makeDoor() {
+  const own = { reviewBeforeInvoice: false };
+  const defaults = { sendAfter: 'invoice_approved', reviewBeforeInvoice: false, autoSend: false };
+  const cur = () => Object.assign({}, defaults, own);
+  return (b) => {
+    if (b.action === 'get') return { json: { ok: true, settings: cur(), own: Object.assign({}, own), defaults, options: [{ value: 'invoice_sent', label: 'Test: when the invoice reaches the customer', example: 'e' }, { value: 'invoice_approved', label: 'Test: after the customer approves' }, { value: 'seller_ok', label: 'Test: after I approve' }, { value: 'manual', label: 'Test: never by itself' }] } };
+    if (b.action === 'set') { const prev = Object.assign({}, own); if (b.sendAfter === 'bad') return { json: { ok: false, error: 'bad_value', message: 'That value is not allowed.' } }; for (const k of ['sendAfter', 'reviewBeforeInvoice', 'autoSend']) { if (k in b) { if (b[k] === null) delete own[k]; else own[k] = b[k]; } } return { json: { ok: true, settings: cur(), own: Object.assign({}, own), previous: prev } }; }
+  };
+}
+const val = (page, sel, prop) => page.evaluate(([s, p]) => document.querySelector(s)[p], [sel, prop]);
+test('OFF: no entry, cannot open, no door call', { skip }, async () => { const { page, calls } = await open(false, makeDoor()); assert.equal(await page.evaluate(() => { w1StpOpen(); return !!document.getElementById('w1stp-overlay') || !!document.getElementById('w1stp-entry'); }), false); assert.equal(calls.length, 0); await page.close(); });
+test('ON: shows her values and the default marks; Save sends only what changed; Undo puts it back (null for a setting she had not chosen); no seller id', { skip }, async () => {
+  const { page, calls } = await open(true, makeDoor()); await page.evaluate(() => w1StpOpen()); await page.waitForTimeout(500);
+  assert.deepEqual(calls[0], { token: 'test-token', action: 'get' }); assert.equal(await val(page, '#w1stp-sendafter', 'value'), 'invoice_approved'); assert.equal(await val(page, '#w1stp-auto', 'checked'), false); assert.equal(await page.evaluate(() => document.querySelectorAll('#w1stp-sendafter option').length), 4); assert.match(await page.evaluate(() => document.querySelector('#w1stp-sendafter option').textContent), /^Test:/);
+  assert.equal(await val(page, '#w1stp-sendafter-src', 'textContent'), 'Default'); assert.equal(await val(page, '#w1stp-review-src', 'textContent'), 'Your choice'); assert.notEqual(await page.evaluate(() => document.getElementById('w1stp-noeffect').style.display), 'none');
+  await page.evaluate(() => { document.getElementById('w1stp-sendafter').value = 'seller_ok'; document.getElementById('w1stp-auto').checked = true; }); await page.click('#w1stp-save', { force: true }); await page.waitForTimeout(400);
+  assert.deepEqual(calls[1], { token: 'test-token', action: 'set', sendAfter: 'seller_ok', autoSend: true }); assert.match(await val(page, '#w1stp-note', 'textContent'), /Saved\./); assert.equal(await val(page, '#w1stp-sendafter-src', 'textContent'), 'Your choice');
+  await page.click('#w1stp-undo', { force: true }); await page.waitForTimeout(400); assert.deepEqual(calls[2], { token: 'test-token', action: 'set', sendAfter: null, autoSend: null }); assert.equal(await val(page, '#w1stp-sendafter', 'value'), 'invoice_approved'); assert.equal(await val(page, '#w1stp-auto', 'checked'), false);
+  assert.ok(!JSON.stringify(calls).match(/seller_id|"seller"|chat_id/)); await page.click('#w1stp-done'); assert.equal(await page.evaluate(() => document.getElementById('w1stp-overlay').classList.contains('open')), false); await page.close();
+});
+test('ON: nothing changed sends nothing; a refusal shows the door words; door off says not available yet', { skip }, async () => {
+  const a = await open(true, makeDoor()); await a.page.evaluate(() => w1StpOpen()); await a.page.waitForTimeout(400); await a.page.click('#w1stp-save', { force: true }); await a.page.waitForTimeout(300); assert.equal(a.calls.length, 1); await a.page.close();
+  const b = await open(true, (x) => x.action === 'get' ? makeDoor()(x) : { json: { ok: false, error: 'not_saved', message: 'The setting could not be saved, so nothing was changed.' } }); await b.page.evaluate(() => w1StpOpen()); await b.page.waitForTimeout(400); await b.page.evaluate(() => { document.getElementById('w1stp-auto').checked = true; }); await b.page.click('#w1stp-save', { force: true }); await b.page.waitForTimeout(400); assert.match(await val(b.page, '#w1stp-note', 'textContent'), /nothing was changed/); await b.page.close();
+  const c = await open(true); await c.page.evaluate(() => w1StpOpen()); await c.page.waitForTimeout(400); assert.match(await val(c.page, '#w1stp-note', 'textContent'), /not available yet/); await c.page.close();
+});
