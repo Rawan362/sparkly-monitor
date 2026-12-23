@@ -28838,5 +28838,101 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-package-size:js:start - Package size of a product, chosen from the shipping company's own list (F3a's carrier door) -->
+<style>
+/* w1-package-size:css:start */
+#w1psz-box { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+#w1psz-box select, #w1psz-box button { min-height: 44px; box-sizing: border-box; max-width: 100%; }
+#w1psz-box select { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px; font: inherit; }
+#w1psz-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+#w1psz-acts button { background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; font: inherit; cursor: pointer; }
+#w1psz-hint, #w1psz-note, #w1psz-msg { margin: 0; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+#w1psz-msg.err { color: var(--danger); }
+/* w1-package-size:css:end */
+</style>
+<script>
+// Doors (F3a): the seller's own connections come from shipping-reads { action:'connections' }; the size from shipping-carrier-api { action:'productSize'|'setProductSize', connectionId, productId, sizeId? }.
+// The seller comes only from the login. Door off (503, not_enabled, bad_action, not_available) or a company without sizes (not_offered): the field stays hidden. Only the door's own choices are shown.
+// The size has its own Save: the product's own Save button and what it sends are not touched.
+const W1_PSZ = { flag: false, seq: 0, productId: '', conn: '', conns: [], size: null, note: '', undo: null, busy: false };
+const W1_PSZ_DOOR = { conns: 'https://sparklly.site/webhook/shipping-reads', size: 'https://sparklly.site/webhook/shipping-carrier-api', ready: 'connected', hide: ['not_enabled', 'bad_action', 'not_available', 'not_offered'] };
+const W1_PSZ_TEXT = { label: 'Package size', company: 'Shipping company', hint: 'Used when a parcel is made for this product. It has its own Save button.', none: 'No size (ask me for each parcel)', save: 'Save size', undo: 'Undo', loading: 'Loading...', saving: 'Saving...', saved: 'Package size saved.', undone: 'Put back as it was.', same: 'Nothing changed.', noSizes: 'This shipping company has no package sizes to choose from.', failed: 'The package size could not be loaded or saved. Please open the product again and check it.' };
+function w1PszEl(tag, text, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (id) e.id = id; return e; }
+function w1PszMsg(t, bad) { const m = document.getElementById('w1psz-msg'); if (m) { m.textContent = t || ''; m.className = bad ? 'err' : ''; } }
+function w1PszRemove() { W1_PSZ.seq++; W1_PSZ.undo = null; W1_PSZ.busy = false; const b = document.getElementById('w1psz-box'); if (b) b.remove(); }
+async function w1PszCall(url, body) {
+  try {
+    const token = await getValidAuthToken(); if (!token) return { hide: true };
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) });
+    if (r.status === 503 || r.status === 404 || r.status === 502) return { hide: true };
+    const j = await r.json(); if (j && j.ok === true) return j;
+    if (j && W1_PSZ_DOOR.hide.indexOf(j.error) >= 0) return { hide: true };
+    const words = j ? [j.message, j.help].filter(function (x) { return typeof x === 'string' && x; }).join(' ') : '';
+    return { bad: (words || W1_PSZ_TEXT.failed).slice(0, 400), choices: j && j.choices };
+  } catch (e) { return { bad: W1_PSZ_TEXT.failed }; }
+}
+function w1PszChoices(list) {
+  const sel = document.getElementById('w1psz-size'); if (!sel) return; sel.textContent = '';
+  const none = w1PszEl('option', W1_PSZ_TEXT.none); none.value = ''; sel.appendChild(none);
+  (Array.isArray(list) ? list : []).slice(0, 300).forEach(function (c) { if (!c || c.id == null || c.id === '') return; const o = w1PszEl('option', String(c.name || c.id).slice(0, 120)); o.value = String(c.id); sel.appendChild(o); });
+}
+function w1PszShow(j) {
+  if (Array.isArray(j.choices)) w1PszChoices(j.choices);
+  W1_PSZ.size = j.size && j.size.id != null ? String(j.size.id) : null; W1_PSZ.note = typeof j.note === 'string' ? j.note : '';
+  const sel = document.getElementById('w1psz-size'); if (sel) sel.value = W1_PSZ.size || '';
+  const n = document.getElementById('w1psz-note'); if (n) { n.textContent = W1_PSZ.note.slice(0, 300); n.style.display = W1_PSZ.note ? '' : 'none'; }
+  const u = document.getElementById('w1psz-undo'); if (u) u.style.display = W1_PSZ.undo ? '' : 'none';
+}
+function w1PszLock(on) { ['w1psz-size', 'w1psz-save', 'w1psz-undo', 'w1psz-conn'].forEach(function (id) { const e = document.getElementById(id); if (e) e.disabled = on; }); }
+function w1PszBuild() {
+  const save = document.getElementById('product-save-btn'); if (!save || !save.parentNode) return false;
+  const box = w1PszEl('div', '', 'w1psz-box');
+  if (W1_PSZ.conns.length > 1) {
+    const cl = w1PszEl('label', W1_PSZ_TEXT.company); cl.htmlFor = 'w1psz-conn'; box.appendChild(cl); const cs = w1PszEl('select', '', 'w1psz-conn');
+    W1_PSZ.conns.forEach(function (c) { const o = w1PszEl('option', String(c.label || c.id).slice(0, 120)); o.value = c.id; cs.appendChild(o); }); cs.value = W1_PSZ.conn;
+    cs.addEventListener('change', function () { W1_PSZ.conn = cs.value; W1_PSZ.undo = null; w1PszLoad(); }); box.appendChild(cs);
+  }
+  const l = w1PszEl('label', W1_PSZ_TEXT.label); l.htmlFor = 'w1psz-size'; box.appendChild(l); box.appendChild(w1PszEl('select', '', 'w1psz-size'));
+  box.appendChild(w1PszEl('p', W1_PSZ_TEXT.hint, 'w1psz-hint')); box.appendChild(w1PszEl('p', '', 'w1psz-note'));
+  const acts = w1PszEl('div', '', 'w1psz-acts'); const s = w1PszEl('button', W1_PSZ_TEXT.save, 'w1psz-save'); s.type = 'button'; s.addEventListener('click', function () { w1PszSave(false); }); acts.appendChild(s);
+  const u = w1PszEl('button', W1_PSZ_TEXT.undo, 'w1psz-undo'); u.type = 'button'; u.style.display = 'none'; u.addEventListener('click', function () { w1PszSave(true); }); acts.appendChild(u); box.appendChild(acts);
+  const m = w1PszEl('p', '', 'w1psz-msg'); m.setAttribute('role', 'status'); box.appendChild(m); save.parentNode.insertBefore(box, save); return true;
+}
+async function w1PszLoad() {
+  const seq = ++W1_PSZ.seq; if (document.getElementById('w1psz-box')) { w1PszLock(true); w1PszMsg(W1_PSZ_TEXT.loading, false); }
+  const j = await w1PszCall(W1_PSZ_DOOR.size, { action: 'productSize', connectionId: W1_PSZ.conn, productId: W1_PSZ.productId }); if (seq !== W1_PSZ.seq) return;
+  // With one company a hidden answer means no field at all; with several, another company may still offer sizes, so the company choice stays.
+  if (j.hide && W1_PSZ.conns.length < 2) { w1PszRemove(); return; }
+  if (!document.getElementById('w1psz-box') && !w1PszBuild()) return;
+  w1PszLock(false);
+  if (j.hide || j.bad) { w1PszShow({ choices: Array.isArray(j.choices) ? j.choices : [], size: null }); document.getElementById('w1psz-size').disabled = true; document.getElementById('w1psz-save').disabled = true; w1PszMsg(j.bad || W1_PSZ_TEXT.noSizes, !!j.bad); return; }
+  w1PszShow(j); w1PszMsg('', false);
+}
+async function w1PszSave(undo) {
+  if (W1_PSZ.busy) return; const sel = document.getElementById('w1psz-size'); if (!sel) return;
+  if (undo && !W1_PSZ.undo) return; const want = undo ? W1_PSZ.undo.id : (sel.value || null);
+  // A saved size that belongs to another company shows as "no size" with a note; saving "no size" then really clears it, so it is sent.
+  if (!undo && want === W1_PSZ.size && !W1_PSZ.note) { w1PszMsg(W1_PSZ_TEXT.same, false); return; }
+  const seq = W1_PSZ.seq; const hadNote = !!W1_PSZ.note; W1_PSZ.busy = true; w1PszLock(true); w1PszMsg(W1_PSZ_TEXT.saving, false);
+  const j = await w1PszCall(W1_PSZ_DOOR.size, { action: 'setProductSize', connectionId: W1_PSZ.conn, productId: W1_PSZ.productId, sizeId: want }); if (seq !== W1_PSZ.seq) return;
+  W1_PSZ.busy = false; w1PszLock(false);
+  if (j.hide || j.bad) { if (Array.isArray(j.choices)) { w1PszChoices(j.choices); sel.value = W1_PSZ.size || ''; } w1PszMsg(j.bad || W1_PSZ_TEXT.failed, true); return; }
+  // Undo is offered only when the door can really put the old value back (not when the old size belonged to another company).
+  W1_PSZ.undo = undo || hadNote ? null : { id: j.previous && j.previous.id != null ? String(j.previous.id) : null };
+  w1PszShow(j); w1PszMsg(undo ? W1_PSZ_TEXT.undone : W1_PSZ_TEXT.saved, false);
+}
+async function w1PszOpen(product) {
+  w1PszRemove(); if (!W1_PSZ.flag || !product || product.id == null) return; const seq = W1_PSZ.seq;
+  const c = await w1PszCall(W1_PSZ_DOOR.conns, { action: 'connections' }); if (seq !== W1_PSZ.seq || !Array.isArray(c.connections)) return;
+  W1_PSZ.conns = c.connections.filter(function (x) { return x && typeof x.id === 'string' && x.state === W1_PSZ_DOOR.ready; }).slice(0, 50); if (!W1_PSZ.conns.length) return;
+  W1_PSZ.productId = String(product.id); W1_PSZ.conn = W1_PSZ.conns[0].id; await w1PszLoad();
+}
+(function () {
+  if (typeof window.openProductForm !== 'function' || typeof window.closeProductForm !== 'function') return;
+  const oo = window.openProductForm; window.openProductForm = function (product) { const r = oo.apply(this, arguments); if (W1_PSZ.flag) w1PszOpen(product); return r; };
+  const oc = window.closeProductForm; window.closeProductForm = function () { const r = oc.apply(this, arguments); if (W1_PSZ.flag) w1PszRemove(); return r; };
+})();
+</script>
+<!-- w1-package-size:js:end -->
 </body>
 </html>
