@@ -36,7 +36,7 @@ function makeDoor() {
   const defaults = { sendAfter: 'invoice_approved', reviewBeforeInvoice: false, autoSend: false };
   const cur = () => Object.assign({}, defaults, own);
   return (b) => {
-    if (b.action === 'get') return { json: { ok: true, settings: cur(), own: Object.assign({}, own), defaults } };
+    if (b.action === 'get') return { json: { ok: true, settings: cur(), own: Object.assign({}, own), defaults, options: [{ value: 'invoice_sent', label: 'Test: when the invoice reaches the customer', example: 'e' }, { value: 'invoice_approved', label: 'Test: after the customer approves' }, { value: 'seller_ok', label: 'Test: after I approve' }, { value: 'manual', label: 'Test: never by itself' }] } };
     if (b.action === 'set') { const prev = Object.assign({}, own); if (b.sendAfter === 'bad') return { json: { ok: false, error: 'bad_value', message: 'That value is not allowed.' } }; for (const k of ['sendAfter', 'reviewBeforeInvoice', 'autoSend']) { if (k in b) { if (b[k] === null) delete own[k]; else own[k] = b[k]; } } return { json: { ok: true, settings: cur(), own: Object.assign({}, own), previous: prev } }; }
   };
 }
@@ -44,12 +44,12 @@ const val = (page, sel, prop) => page.evaluate(([s, p]) => document.querySelecto
 test('OFF: no entry, cannot open, no door call', { skip }, async () => { const { page, calls } = await open(false, makeDoor()); assert.equal(await page.evaluate(() => { w1StpOpen(); return !!document.getElementById('w1stp-overlay') || !!document.getElementById('w1stp-entry'); }), false); assert.equal(calls.length, 0); await page.close(); });
 test('ON: shows her values and the default marks; Save sends only what changed; Undo puts it back (null for a setting she had not chosen); no seller id', { skip }, async () => {
   const { page, calls } = await open(true, makeDoor()); await page.evaluate(() => w1StpOpen()); await page.waitForTimeout(500);
-  assert.deepEqual(calls[0], { token: 'test-token', action: 'get' }); assert.equal(await val(page, '#w1stp-sendafter', 'value'), 'invoice_approved'); assert.equal(await val(page, '#w1stp-auto', 'checked'), false);
+  assert.deepEqual(calls[0], { token: 'test-token', action: 'get' }); assert.equal(await val(page, '#w1stp-sendafter', 'value'), 'invoice_approved'); assert.equal(await val(page, '#w1stp-auto', 'checked'), false); assert.equal(await page.evaluate(() => document.querySelectorAll('#w1stp-sendafter option').length), 4); assert.match(await page.evaluate(() => document.querySelector('#w1stp-sendafter option').textContent), /^Test:/);
   assert.equal(await val(page, '#w1stp-sendafter-src', 'textContent'), 'Default'); assert.equal(await val(page, '#w1stp-review-src', 'textContent'), 'Your choice'); assert.notEqual(await page.evaluate(() => document.getElementById('w1stp-noeffect').style.display), 'none');
-  await page.evaluate(() => { document.getElementById('w1stp-sendafter').value = 'customer_yes'; document.getElementById('w1stp-auto').checked = true; }); await page.click('#w1stp-save', { force: true }); await page.waitForTimeout(400);
-  assert.deepEqual(calls[1], { token: 'test-token', action: 'set', sendAfter: 'customer_yes', autoSend: true }); assert.match(await val(page, '#w1stp-note', 'textContent'), /Saved\./); assert.equal(await val(page, '#w1stp-sendafter-src', 'textContent'), 'Your choice');
+  await page.evaluate(() => { document.getElementById('w1stp-sendafter').value = 'seller_ok'; document.getElementById('w1stp-auto').checked = true; }); await page.click('#w1stp-save', { force: true }); await page.waitForTimeout(400);
+  assert.deepEqual(calls[1], { token: 'test-token', action: 'set', sendAfter: 'seller_ok', autoSend: true }); assert.match(await val(page, '#w1stp-note', 'textContent'), /Saved\./); assert.equal(await val(page, '#w1stp-sendafter-src', 'textContent'), 'Your choice');
   await page.click('#w1stp-undo', { force: true }); await page.waitForTimeout(400); assert.deepEqual(calls[2], { token: 'test-token', action: 'set', sendAfter: null, autoSend: null }); assert.equal(await val(page, '#w1stp-sendafter', 'value'), 'invoice_approved'); assert.equal(await val(page, '#w1stp-auto', 'checked'), false);
-  assert.ok(!JSON.stringify(calls).match(/seller|chat_id/)); await page.click('#w1stp-done'); assert.equal(await page.evaluate(() => document.getElementById('w1stp-overlay').classList.contains('open')), false); await page.close();
+  assert.ok(!JSON.stringify(calls).match(/seller_id|"seller"|chat_id/)); await page.click('#w1stp-done'); assert.equal(await page.evaluate(() => document.getElementById('w1stp-overlay').classList.contains('open')), false); await page.close();
 });
 test('ON: nothing changed sends nothing; a refusal shows the door words; door off says not available yet', { skip }, async () => {
   const a = await open(true, makeDoor()); await a.page.evaluate(() => w1StpOpen()); await a.page.waitForTimeout(400); await a.page.click('#w1stp-save', { force: true }); await a.page.waitForTimeout(300); assert.equal(a.calls.length, 1); await a.page.close();
