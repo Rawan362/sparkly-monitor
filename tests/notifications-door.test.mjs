@@ -28,7 +28,7 @@ test('this test file and the new block are ASCII; the door call sends no seller 
   assert.ok(!/[^\x00-\x7f]/.test(block) && !/console\./.test(block) && !/\/rest\/v1\//.test(block));
   const call = block.slice(block.indexOf('async function w1NfTry'), block.indexOf('// A quiet mark-read'));
   assert.ok(!/seller/i.test(call.replace(/Seller Notifications|SELLER_NOTIFICATIONS_URL|seller-notifications/g, '')) && !/SUPABASE_ANON_KEY/.test(call));
-  assert.equal((html.match(/w1NfQuietRead\(/g) || []).length, 5, 'the three navigation buttons, discuss, and the helper');
+  assert.equal((html.match(/w1NfQuietRead\(/g) || []).length, 6, 'the three navigation buttons, discuss, the helper, and the broadcast heads-up tap');
 });
 
 function makeServer() {

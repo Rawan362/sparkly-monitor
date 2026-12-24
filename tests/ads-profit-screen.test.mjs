@@ -234,3 +234,16 @@ test('an ad row shows the one product it promotes (productName) under its name; 
   assert.match(await page.$eval('#w1-pf-notes', (e) => e.textContent), /2 returned orders were returned in part/);
   assert.match(await page.$eval('[data-w1-pf="noad"]', (e) => e.textContent), /^Not tied to an ad/);
 });
+
+test('ad spend and days: the note, the conversion, the days and the time zone are shown as the door says; missing fields add nothing', { skip }, async () => {
+  const show = async (over) => { const { page } = await openApp(FLOW(() => ({ json: ANSWER(over) })), []); await load(page); const t = await page.$eval('#w1-pf-notes', (e) => e.textContent); const s = await valueOf(page, 'total', 'Ad spend'); await page.close(); return [t, s]; };
+  const plain = await show({}); assert.ok(!/Days: |Days are in|converted/.test(plain[0]));
+  const a = await show({ range: { from: 'x', to: 'y', since: '2026-01-01', until: '2026-01-30' }, timeZone: 'Test/Zone', adSpendConverted: { from: 'AAA', to: 'BBB', rate: 12.5 } });
+  assert.match(a[0], /Days: 2026-01-01 to 2026-01-30/); assert.match(a[0], /Days are in Test\/Zone time/); assert.match(a[0], /1 AAA = 12\.5 BBB\./);
+  const b = await show({ timeZone: null, timeZoneNote: 'Test: no ad account.', adSpendNote: { code: 'no_rate', message: 'Test: no exchange rate.' }, total: ROW({ adSpend: null, realProfit: null }) });
+  assert.match(b[0], /Test: no ad account\./); assert.match(b[0], /Test: no exchange rate\./); assert.equal(b[1], 'unknown');
+});
+test('a refusal about the time zone is shown in the words of the door with Try again, which loads the numbers', { skip }, async () => {
+  let n = 0; const { page } = await openApp((b) => (n++ ? { json: ANSWER() } : { json: { ok: false, error: 'timeZoneUnreadable', message: 'Test: zone not read.' } }), []); await load(page);
+  assert.match(await text(page), /Test: zone not read\./); await page.evaluate(() => document.getElementById('w1-pf-again').click()); await page.waitForTimeout(400); assert.equal(await valueOf(page, 'total', 'Ad spend'), '100 IQD'); await page.close();
+});

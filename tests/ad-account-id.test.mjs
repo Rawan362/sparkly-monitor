@@ -97,6 +97,13 @@ async function openApp(answer, calls, direct, token) {
       break;
     } catch (e) { if (attempt === 5) throw e; await page.waitForTimeout(500); }
   }
+  // On a slow machine the app's own start-up can hide the business tab again after the set-up above; show it again until the box is really visible.
+  for (let i = 0; i < 80; i++) {
+    const vis = await page.evaluate(() => { const e = document.getElementById('biz-ad-account-id'); return !!(e && e.getClientRects().length); }).catch(() => false);
+    if (vis) break;
+    await page.evaluate(() => { document.getElementById('app').style.display = 'flex'; document.querySelectorAll('[id*="land"], [class*="land-"]').forEach((el) => { el.style.display = 'none'; }); document.getElementById('business-tab-content').style.display = 'flex'; }).catch(() => {});
+    await page.waitForTimeout(100);
+  }
   return { page, errors };
 }
 const asked = (calls, a) => calls.filter((c) => c.action === a);
