@@ -28838,5 +28838,145 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-shop-time-zone:js:start - the seller's own time zone: Business settings, after first-time setup, the notice and the reports -->
+<style>
+/* w1-shop-time-zone:css:start */
+#w1stz-row { scroll-margin-top: 80px; }
+#w1stz-field { padding: 0 20px 14px; }
+.w1stz-box p { margin: 0 0 8px; color: var(--text); font-size: 14px; line-height: 1.5; }
+.w1stz-box p.w1stz-sub { color: var(--text-muted); font-size: 12.5px; }
+.w1stz-box input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; font-size: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text); }
+.w1stz-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.w1stz-btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text); cursor: pointer; font-family: inherit; font-size: 14px; }
+.w1stz-msg { min-height: 1em; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.w1stz-msg.err { color: var(--danger, var(--text)); }
+#w1stz-win { position: fixed; inset: 0; z-index: 10050; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--w1stz-shade, color-mix(in srgb, var(--bg) 80%, transparent)); }
+#w1stz-card { width: 100%; max-width: 440px; max-height: 90vh; overflow-y: auto; box-sizing: border-box; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); }
+.w1stz-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text); font-weight: 600; }
+/* w1-shop-time-zone:css:end */
+</style>
+<script>
+// Door (P1, switch SELLER_TIME_ZONE): POST /webhook/seller-order-asks with { token, action: time_zone_get | time_zone_set | time_zone_undo, value?, confirm?, undoId? }.
+// There is no default: the zone of the phone is only offered as a button, and nothing is saved before the seller answers Yes to the question of the door
+// (it shows the clock of that zone). The login decides the seller; no seller id is sent. 503/404/502 or not_available = nothing is shown.
+const W1_STZ = { flag: false, busy: false, lastReport: null, setup: false };
+const W1_STZ_DOOR = { url: 'https://sparklly.site/webhook/seller-order-asks', get: 'time_zone_get', set: 'time_zone_set', undo: 'time_zone_undo', needed: 'time_zone_needed', noticeType: 'system_alert', noticeTitle: 'Which time zone is your shop in?' };
+const W1_STZ_TEXT = {
+  title: 'Shop time zone', ask: 'Which time zone is your shop in?', why: 'Offers with dates and your daily numbers follow this clock.', none: 'Not chosen yet.',
+  now: ['Your shop is in ', '. It is now ', ' there.'], place: 'City or time zone, for example Asia/Tokyo', phone: ['Use ', ' (from this phone)'], next: 'Continue',
+  several: 'Which one do you mean?', empty: 'Type your city or choose a time zone from the list first.', yes: 'Yes, this is my shop\'s time', no: 'No, choose another', saving: 'Checking...', saved: 'Saved.', undo: 'Undo', undone: 'Undone.',
+  close: 'Close', done: 'Done', later: 'Not now', laterHint: 'You can choose it any time in Business settings.', choose: 'Choose your time zone',
+  relogin: 'Please sign out and sign in again, then try once more.', off: 'This is not available yet. Nothing was changed.',
+  noConnection: 'Could not reach the server, so we do not know if it was saved. Check your connection and open this again.', failed: 'Something went wrong and we cannot tell if it was saved. Open this again to see your time zone.'
+};
+function w1StzEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1StzBtn(text, name, fn) { const b = w1StzEl('button', text, 'w1stz-btn'); b.type = 'button'; b.setAttribute('data-w1stz', name); b.addEventListener('click', fn); return b; }
+async function w1StzCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) return { ok: false, message: W1_STZ_TEXT.relogin };
+  let r; try { r = await fetch(W1_STZ_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: W1_STZ_DOOR[action] }, extra || {})) }); } catch (e) { return { ok: false, message: W1_STZ_TEXT.noConnection }; }
+  if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true, message: W1_STZ_TEXT.off };
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, message: W1_STZ_TEXT.failed };
+  if (j.ok === true) return j;
+  const code = j.error || j.code;
+  return { ok: false, off: code === 'not_available' || code === 'bad_action' || code === 'not_enabled', confirm: code === 'needs_confirmation', value: j.value, message: typeof j.message === 'string' && j.message ? j.message.slice(0, 400) : W1_STZ_TEXT.failed };
+}
+function w1StzZones() { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return []; } }
+function w1StzPhone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
+// What was typed -> the zones it can mean. An exact name wins; else names holding every typed word; nothing found = the typed text goes to the door, which explains.
+function w1StzFind(typed) {
+  const plain = function (s) { return s.toLowerCase().replace(/[_\/\s,]+/g, ' ').trim(); }; const q = plain(typed); if (!q) return []; const all = w1StzZones();
+  const exact = all.filter(function (z) { return plain(z) === q || plain(z.split('/').pop()) === q; }); if (exact.length) return exact;
+  return all.filter(function (z) { const p = plain(z); return q.split(' ').every(function (w) { return p.indexOf(w) >= 0; }); });
+}
+// Draws the field into `box`. `onSaved` runs after a save that the door confirmed.
+function w1StzDraw(box, state, onSaved) {
+  box.textContent = ''; box.classList.add('w1stz-box');
+  const now = w1StzEl('p', state.answered === true && state.value ? W1_STZ_TEXT.now[0] + String(state.value) + W1_STZ_TEXT.now[1] + String(state.localTime || '') + W1_STZ_TEXT.now[2] : W1_STZ_TEXT.none, 'w1stz-now'); box.appendChild(now);
+  box.appendChild(w1StzEl('p', W1_STZ_TEXT.why, 'w1stz-sub'));
+  const inp = document.createElement('input'); inp.type = 'text'; inp.autocomplete = 'off'; inp.maxLength = 64; inp.placeholder = W1_STZ_TEXT.place; inp.setAttribute('aria-label', W1_STZ_TEXT.title); inp.setAttribute('data-w1stz', 'place');
+  const list = document.createElement('datalist'); list.id = 'w1stz-list-' + (box.id || 'x'); w1StzZones().forEach(function (z) { const o = document.createElement('option'); o.value = z; list.appendChild(o); }); inp.setAttribute('list', list.id);
+  const row = w1StzEl('div', '', 'w1stz-btns'); const msg = w1StzEl('div', '', 'w1stz-msg'); msg.setAttribute('role', 'status'); const ask = w1StzEl('div', '', 'w1stz-btns');
+  const say = function (t, bad) { msg.textContent = t || ''; msg.className = 'w1stz-msg' + (bad ? ' err' : ''); };
+  const send = async function (action, extra) {
+    if (W1_STZ.busy) return; W1_STZ.busy = true; ask.textContent = ''; say(W1_STZ_TEXT.saving);
+    let j; try { j = await w1StzCall(action, extra); } catch (e) { j = { ok: false, message: W1_STZ_TEXT.failed }; } finally { W1_STZ.busy = false; }
+    if (j.ok) {
+      w1StzDraw(box, j, onSaved); const m = box.querySelector('.w1stz-msg'); m.textContent = action === 'undo' ? W1_STZ_TEXT.undone : W1_STZ_TEXT.saved;
+      if (action === 'set' && typeof j.undoId === 'string') box.querySelector('.w1stz-ask').appendChild(w1StzBtn(W1_STZ_TEXT.undo, 'undo', function () { box._w1stzSend('undo', { undoId: j.undoId }); }));
+      if (onSaved) onSaved(j); return;
+    }
+    say(j.message, !j.confirm);
+    if (j.confirm && !(extra && extra.confirm)) {
+      const value = typeof j.value === 'string' && j.value ? j.value : extra.value;
+      ask.appendChild(w1StzBtn(W1_STZ_TEXT.yes, 'yes', function () { send('set', { value: value, confirm: true }); }));
+      ask.appendChild(w1StzBtn(W1_STZ_TEXT.no, 'no', function () { ask.textContent = ''; say(''); inp.value = ''; inp.focus(); }));
+    }
+  };
+  box._w1stzSend = send;
+  const go = function () {
+    if (W1_STZ.busy) return; const typed = inp.value.trim(); ask.textContent = ''; if (!typed) { say(W1_STZ_TEXT.empty, true); return; }
+    const found = w1StzFind(typed); if (found.length <= 1) { send('set', { value: found[0] || typed }); return; }
+    say(W1_STZ_TEXT.several); found.slice(0, 8).forEach(function (z) { ask.appendChild(w1StzBtn(z, 'pick', function () { inp.value = z; send('set', { value: z }); })); });
+  };
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  const phone = w1StzPhone(); if (phone && phone !== state.value) row.appendChild(w1StzBtn(W1_STZ_TEXT.phone[0] + phone + W1_STZ_TEXT.phone[1], 'phone', function () { inp.value = phone; send('set', { value: phone }); }));
+  row.appendChild(w1StzBtn(W1_STZ_TEXT.next, 'next', go)); ask.classList.add('w1stz-ask');
+  [inp, list, row, msg, ask].forEach(function (e) { box.appendChild(e); });
+}
+// Business settings: its own section under the currency fields.
+async function w1StzLoad() {
+  if (!W1_STZ.flag) return; const cur = document.getElementById('biz-alt-currency-rate'); const anchor = cur && cur.closest('.biz-fields'); if (!anchor) return;
+  let j; try { j = await w1StzCall('get'); } catch (e) { return; }
+  let row = document.getElementById('w1stz-row'); if (j.off) { if (row) row.remove(); return; }
+  if (row && (row.contains(document.activeElement) || row.querySelector('.w1stz-ask button'))) return; // the seller is busy in it
+  if (!row) { row = w1StzEl('div', ''); row.id = 'w1stz-row'; row.appendChild(w1StzEl('div', W1_STZ_TEXT.title, 'settings-section-label')); const b = w1StzEl('div', ''); b.id = 'w1stz-field'; row.appendChild(b); anchor.insertAdjacentElement('afterend', row); }
+  const field = document.getElementById('w1stz-field');
+  if (!j.ok) { field.textContent = ''; field.classList.add('w1stz-box'); field.appendChild(w1StzEl('p', j.message, 'w1stz-msg err')); return; }
+  w1StzDraw(field, j);
+}
+async function w1StzGoToField() {
+  if (typeof window.openBusinessPanel === 'function') await window.openBusinessPanel();
+  await w1StzLoad(); const row = document.getElementById('w1stz-row'); if (row) row.scrollIntoView();
+}
+// First-time setup: one extra step after the setup chat is finished. Not after "Skip for now", and not when it is already answered.
+async function w1StzSetupStep() {
+  if (!W1_STZ.flag || document.getElementById('w1stz-win')) return; let j; try { j = await w1StzCall('get'); } catch (e) { return; }
+  if (!j.ok || j.answered !== false || document.getElementById('w1stz-win')) return;
+  const win = w1StzEl('div', ''); win.id = 'w1stz-win'; const card = w1StzEl('div', ''); card.id = 'w1stz-card'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', W1_STZ_TEXT.ask);
+  const shut = function () { win.remove(); }; const head = w1StzEl('div', '', 'w1stz-head'); head.appendChild(w1StzEl('span', W1_STZ_TEXT.ask)); const x = w1StzBtn('\u00d7', 'close', shut); x.setAttribute('aria-label', W1_STZ_TEXT.close); head.appendChild(x);
+  const box = w1StzEl('div', ''); box.id = 'w1stz-setup'; const end = w1StzBtn(W1_STZ_TEXT.later, 'done', shut); const hint = w1StzEl('p', W1_STZ_TEXT.laterHint, ''); hint.style.color = 'var(--text-muted)'; hint.style.fontSize = '12.5px';
+  w1StzDraw(box, j, function (s) { end.textContent = s.answered ? W1_STZ_TEXT.done : W1_STZ_TEXT.later; });
+  [head, box, hint, end].forEach(function (e) { card.appendChild(e); }); win.appendChild(card); document.body.appendChild(win);
+}
+(function () {
+  const load = window.loadBizSettings;
+  if (typeof load === 'function') window.loadBizSettings = async function () { const out = await load.apply(this, arguments); w1StzLoad(); return out; };
+  // The one notice of the backend opens the field. Every other notice keeps its own tap.
+  const tap = window.w1NoticeTap;
+  if (typeof tap === 'function') window.w1NoticeTap = function (n) { return W1_STZ.flag && n && n.type === W1_STZ_DOOR.noticeType && n.title === W1_STZ_DOOR.noticeTitle ? 'w1StzFromNotice(' + Number(n.id) + ')' : tap.apply(this, arguments); };
+  // Reports: the refusal of the door stays as it is, with a button to the field under it.
+  const ask = window.callSellerReports; const status = window.srSetStatus;
+  if (typeof ask === 'function' && typeof status === 'function') {
+    window.callSellerReports = async function () { const r = await ask.apply(this, arguments); W1_STZ.lastReport = r; return r; };
+    window.srSetStatus = function (text, isError) {
+      const out = status.apply(this, arguments); const r = W1_STZ.lastReport; const box = document.getElementById('sr-content');
+      if (W1_STZ.flag && isError && box && r && r.ok !== true && r.error === W1_STZ_DOOR.needed) { const d = w1StzEl('div', '', 'w1stz-btns'); d.appendChild(w1StzBtn(W1_STZ_TEXT.choose, 'report', function () { window.closeSalesScreen(); w1StzGoToField(); })); box.appendChild(d); }
+      return out;
+    };
+  }
+  const start = window.startOnboardingChat; const skip = window.skipOnboarding; const over = document.getElementById('onboarding-overlay');
+  if (typeof start !== 'function' || typeof skip !== 'function' || !over) return;
+  window.startOnboardingChat = function () { W1_STZ.setup = true; return start.apply(this, arguments); };
+  window.skipOnboarding = function () { W1_STZ.setup = false; return skip.apply(this, arguments); };
+  new MutationObserver(function () { if (W1_STZ.setup && over.style.display === 'none') { W1_STZ.setup = false; w1StzSetupStep(); } }).observe(over, { attributes: true, attributeFilter: ['style'] });
+})();
+window.w1StzFromNotice = async function (id) {
+  try { await w1NfQuietRead(id, function () { return fetch(SUPABASE_URL + '/rest/v1/seller_notifications?id=eq.' + id, { method: 'PATCH', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ is_read: true }) }); }); } catch (e) { /* the field still opens */ }
+  try { checkNotificationsDot(); } catch (e) { /* not important */ }
+  closeNotificationsPanel(); await w1StzGoToField();
+};
+</script>
+<!-- w1-shop-time-zone:js:end -->
 </body>
 </html>
