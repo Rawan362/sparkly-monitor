@@ -23053,7 +23053,7 @@ async function w1OrCall(action, extra) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1OrNotAvailable();
     const err = new Error(code === 'not_logged_in' ? W1_OR_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_OR_TEXT.failed));
-    err.code = code; throw err;
+    err.code = code; err.body = j; throw err;
   }
   return j;
 }
@@ -28842,12 +28842,12 @@ window.w1MdOpen = w1MdOpen;
 <script>
 // OFF: the order window is exactly as before. ON: (1) an AWAITING_SHIPPING order shows "Shipping price" at the top; it is saved by the same function as in the
 // Orders box. (2) A payment is asked about when the order has no shipping price yet, or when it is more than what is still open. Nothing is saved before the answer.
-const W1_SF = { flag: false, busy: false };
+const W1_SF = { flag: false, busy: false, told: null };
 const W1_SF_TEXT = {
   title: 'This order waits for its shipping price', help: 'The customer gets the invoice on WhatsApp as soon as you save it.', price: 'Shipping price', send: 'Send invoice', free: 'Free shipping',
   saved: 'The shipping price is saved. The invoice is being made.', payHint: 'Only for money you received from the customer. The shipping price goes in the box at the top.',
   askWaiting: 'Is {n} a payment you received, or the shipping price?', askWaitingHelp: 'This order has no shipping price yet. If it is the shipping price, the customer gets the invoice on WhatsApp.',
-  askMore: 'Did you really receive {n}?', askMoreHelp: 'Only {open} is still open on this order.', isPayment: 'A payment I received', isShipping: 'The shipping price', yes: 'Yes, save the payment', cancel: 'Cancel', close: 'Close'
+  askMore: 'Did you really receive {n}?', askMoreHelp: 'Only {open} is still open on this order.', isPayment: 'A payment I received', isShipping: 'The shipping price', yes: 'Yes, save the payment', cancel: 'Cancel', close: 'Close', no: 'No', goPrice: 'No, it is the shipping price', notSaved: 'You did not confirm it, so nothing was saved.'
 };
 function w1SfOrder(id) { return (typeof allLoadedOrders !== 'undefined' && allLoadedOrders || []).find(function (x) { return x.id === id; }) || null; }
 function w1SfWaits(o) { return !!o && o.order_status === 'AWAITING_SHIPPING' && o.shipping_confirmed !== true; }
@@ -28869,13 +28869,13 @@ function w1SfShow(id) {
   const pay = document.getElementById('order-amount-received-field'); if (pay) pay.appendChild(w1SfEl('div', T.payHint, 'font-size:12.5px;color:var(--text-muted);margin-top:6px;'));
 }
 // One question, answered by a tap: 'payment', 'shipping' or '' (closed).
-function w1SfAsk(title, help, buttons) {
+function w1SfAsk(title, help, buttons, no) {
   return new Promise(function (done) {
     const T = W1_SF_TEXT; const back = w1SfEl('div', '', 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;'); back.id = 'w1sf-ask'; back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-labelledby', 'w1sf-q');
     const end = function (v) { back.remove(); done(v); }; const box = w1SfEl('div', '', 'background:var(--panel);color:var(--text);border-radius:16px;padding:16px;max-width:380px;width:100%;position:relative;');
     const x = w1SfEl('button', '\u00d7', 'position:absolute;top:8px;right:10px;border:0;background:transparent;color:var(--text);font-size:22px;cursor:pointer;'); x.type = 'button'; x.setAttribute('aria-label', T.close); x.addEventListener('click', function () { end(''); }); box.appendChild(x);
     const q = w1SfEl('div', title, 'font-weight:700;padding-right:28px;'); q.id = 'w1sf-q'; box.appendChild(q); box.appendChild(w1SfEl('div', help, 'font-size:13.5px;color:var(--text-muted);margin:6px 0 12px;'));
-    buttons.concat([['', T.cancel]]).forEach(function (b) { const e = w1SfEl('button', b[1], '', 'order-action-btn'); e.type = 'button'; e.dataset.w1sfAnswer = b[0] || 'cancel'; e.addEventListener('click', function () { end(b[0]); }); box.appendChild(e); });
+    buttons.concat([['', no || T.cancel]]).forEach(function (b) { const e = w1SfEl('button', b[1], '', 'order-action-btn'); e.type = 'button'; e.dataset.w1sfAnswer = b[0] || 'cancel'; e.addEventListener('click', function () { end(b[0]); }); box.appendChild(e); });
     back.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') end(''); }); back.appendChild(box); document.body.appendChild(back); x.focus();
   });
 }
@@ -28885,6 +28885,7 @@ async function w1SfCheck(id) {
   await refreshLoadedOrder(id); const o = w1SfOrder(id); if (!o) return 'go'; const T = W1_SF_TEXT; const open = Math.round(Math.max(0, (Number(o.order_total) || 0) - (Number(o.amount_received) || 0)) * 1e6) / 1e6; let a = 'payment';
   if (w1SfWaits(o)) a = await w1SfAsk(T.askWaiting.replace('{n}', n.toLocaleString()), T.askWaitingHelp, [['payment', T.isPayment], ['shipping', T.isShipping]]);
   else if (n > open + 0.005) a = await w1SfAsk(T.askMore.replace('{n}', n.toLocaleString()), T.askMoreHelp.replace('{open}', open.toLocaleString()), [['payment', T.yes]]);
+  W1_SF.told = a === 'payment' && document.getElementById('order-amount-received-input') ? { amount: n, total: Number(o.order_total) || 0, waiting: w1SfWaits(o) } : null;
   if (a === 'shipping' && currentOrderId === id) await w1SfSave(id, { value: String(n) }, false, null);
   return a === 'payment' && currentOrderId === id ? 'go' : 'stop';
 }
@@ -28895,9 +28896,26 @@ async function w1SfCheck(id) {
     window[name] = async function () {
       if (!W1_SF.flag || !currentOrderId) return f.apply(this, arguments); if (asking) return; asking = true; let a;
       try { a = await w1SfCheck(currentOrderId); } finally { asking = false; }
-      if (a === 'go') return f.apply(this, arguments);
+      if (a === 'go') { try { return await f.apply(this, arguments); } finally { W1_SF.told = null; } }
     };
   });
+  // The server can ask too (confirm_payment, with what it saw). Yes sends the same payment again with exactly that; a new question is shown again.
+  // A question the seller has just answered here, about the same numbers, is not asked twice.
+  const run = window.w1OrRun;
+  window.w1OrRun = async function (action, extra, direct, emptyCodes) {
+    if (!W1_SF.flag || action !== 'recordPayment') return run.apply(this, arguments); let send = extra;
+    for (;;) {
+      try { return await run.call(this, action, send, direct, emptyCodes); } catch (e) {
+        const seen = e && e.code === 'confirm_payment' && e.body ? e.body.seen : null; if (!seen || typeof seen !== 'object') throw e;
+        const T = W1_SF_TEXT; const t = W1_SF.told; W1_SF.told = null; const price = seen.waiting === true && document.getElementById('w1sf-price');
+        const same = !!t && t.waiting === (seen.waiting === true) && t.total === Number(seen.total) && (Number(seen.amount) === t.amount || Number(seen.amount) === Number(extra.amountReceived));
+        const a = same ? 'payment' : await w1SfAsk(e.message, '', [['payment', T.yes]].concat(price ? [['price', T.goPrice]] : []), T.no);
+        if (a === 'payment') { send = Object.assign({}, extra, { confirmPayment: seen }); continue; }
+        if (a === 'price') { const inp = document.getElementById('w1sf-price'); if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); } }
+        const stop = new Error(T.notSaved); stop.code = 'not_confirmed'; throw stop;
+      }
+    }
+  };
 })();
 </script>
 <!-- w1-shipping-first:js:end -->
