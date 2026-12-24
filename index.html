@@ -28558,6 +28558,134 @@ async function w1AdmOpenSeller() {
 })();
 </script>
 <!-- w1-admin-view:js:end -->
+<!-- w1-invoice-again:js:start - Failed invoice on the order: the plain reason and "Make invoice again" (P1's door) -->
+<style>
+/* w1-invoice-again:css:start */
+.w1ina-mark { display: inline-block; font-size: 11px; font-weight: 700; color: var(--danger); border: 1px solid var(--danger); border-radius: 10px; padding: 2px 8px; margin-top: 4px; }
+#w1ina-box { border: 1px solid var(--danger); border-radius: 12px; padding: 12px; margin: 0 0 12px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+#w1ina-box.calm { border-color: var(--border); }
+#w1ina-box p { margin: 0; font-size: 13.5px; }
+#w1ina-box .w1ina-title { font-weight: 700; font-size: 15px; }
+#w1ina-box .w1ina-sub { font-size: 12.5px; color: var(--text-muted); }
+#w1ina-box button, #w1ina-box input, #w1ina-box a { min-height: 44px; box-sizing: border-box; font: inherit; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--text); padding: 8px 14px; }
+#w1ina-box a { display: inline-flex; align-items: center; text-decoration: none; align-self: flex-start; }
+#w1ina-box button { cursor: pointer; }
+#w1ina-box button:disabled { opacity: 0.6; }
+#w1ina-box .w1ina-main { border: 2px solid var(--accent); font-weight: 700; }
+#w1ina-box input { flex: 1; min-width: 110px; }
+.w1ina-line { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* w1-invoice-again:css:end */
+</style>
+<script>
+// Door (P1): POST /webhook/seller-invoice-again, login token only (no seller id). list { orderIds (1..200) } -> { ok, orders:[{orderId,state}] }; check { orderId, shippingCost? } -> { ok, state, canRetry, reasonText, nextStep, missing:[{field,label}],
+// total, currency, willSendToCustomer, sendNote, confirmToken, invoiceUrl? }; make { orderId, shippingCost?, confirmToken } -> { ok, state, invoiceUrl, sentToCustomer, message }. state: failed | in_progress | made | not_expected.
+// The door decides what failed; an order without an invoice is never called failed here. 503 or not_available = everything stays hidden. The button only asks; the invoice is made after the seller sees the total and says yes.
+const W1_INA = { flag: false, seq: 0, busy: false, ship: null, polls: 0, offUntil: 0, pollMs: 15000, maxPolls: 8 };
+const W1_INA_DOOR = { url: 'https://sparklly.site/webhook/seller-invoice-again', max: 200, hide: ['not_available', 'bad_action'] };
+const W1_INA_TEXT = {
+  mark: 'Invoice failed', title: 'The invoice was not made', missing: 'Missing: ', again: 'Make invoice again', price: 'Shipping price', use: 'Use this price', free: 'Free shipping', badPrice: 'Type the shipping price first, or tap "Free shipping".',
+  total: 'Total: ', ask: 'Make the invoice with this total?', yes: 'Yes, make the invoice', no: 'Cancel', sends: 'It will be sent to the customer.', keeps: 'It will not be sent to the customer by itself.',
+  checking: 'Checking...', making: 'The invoice is being made. This usually takes a few seconds.', slow: 'The invoice is still being made. Open this order again in a few minutes to see it.', made: 'The invoice is made.', open: 'Open the invoice',
+  lost: 'The answer did not arrive, so it is not known yet if the invoice was made. Checking the order again...', failed: 'The invoice of this order could not be checked. Please open the order again in a minute.'
+};
+function w1InaEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1InaBtn(text, fn, main) { const b = w1InaEl('button', text, main ? 'w1ina-main' : ''); b.type = 'button'; b.addEventListener('click', fn); return b; }
+async function w1InaCall(action, extra) {
+  if (Date.now() < W1_INA.offUntil) return { hide: true };
+  const token = await getValidAuthToken(); if (!token) return { hide: true };
+  let r; try { r = await fetch(W1_INA_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { return { lost: true }; }
+  if (r.status === 503 || r.status === 404) { W1_INA.offUntil = Date.now() + 60000; return { hide: true }; }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j) return { lost: true }; if (j.ok === true) return j;
+  const code = typeof j.code === 'string' ? j.code : String(j.error || ''); if (W1_INA_DOOR.hide.indexOf(code) >= 0) { W1_INA.offUntil = Date.now() + 60000; return { hide: true }; }
+  return { code: code, bad: typeof j.message === 'string' && j.message ? j.message.slice(0, 400) : W1_INA_TEXT.failed };
+}
+async function w1InaFailed(ids) {
+  const out = {}; const all = ids.filter(function (x) { return x != null; });
+  for (let i = 0; i < all.length; i += W1_INA_DOOR.max) { const j = await w1InaCall('list', { orderIds: all.slice(i, i + W1_INA_DOOR.max) }); if (!Array.isArray(j.orders)) return out; j.orders.forEach(function (o) { if (o && o.state === 'failed') out[String(o.orderId)] = true; }); }
+  return out;
+}
+function w1InaMark(place) { if (place && !place.querySelector('.w1ina-mark')) place.appendChild(w1InaEl('span', W1_INA_TEXT.mark, 'w1ina-mark')); }
+async function w1InaMarkList() {
+  const listEl = document.getElementById('orders-list'); if (!listEl) return;
+  let orders = currentOrderStatusFilter ? allLoadedOrders.filter(function (o) { return o.order_status === currentOrderStatusFilter; }) : allLoadedOrders;
+  if (currentOrderPhoneFilter) orders = orders.filter(function (o) { return o.phone === currentOrderPhoneFilter; });
+  // The very cards drawn for these orders are kept, so a list redrawn while the door answers never gets a mark on the wrong order.
+  const cards = Array.from(listEl.querySelectorAll(':scope > .order-card')); if (!cards.length || cards.length !== orders.length) return;
+  const bad = await w1InaFailed(orders.map(function (o) { return o.id; })); orders.forEach(function (o, i) { if (bad[String(o.id)]) w1InaMark(cards[i].querySelector('.order-card-main')); });
+}
+async function w1InaMarkBox() {
+  const cards = Array.from(document.querySelectorAll('#orders-box-list > .ob-card[data-order-id]')); if (!cards.length) return;
+  const byId = {}; ordersBoxOrders.forEach(function (o) { byId[String(o.id)] = o.id; }); const ids = cards.map(function (c) { return byId[c.getAttribute('data-order-id')]; });
+  const bad = await w1InaFailed(ids); cards.forEach(function (c) { if (bad[c.getAttribute('data-order-id')]) w1InaMark(c.querySelector('.ob-items') || c); });
+}
+function w1InaBox(calm) {
+  const f = document.getElementById('order-detail-fields'); if (!f) return null; let b = document.getElementById('w1ina-box');
+  if (!b) { b = w1InaEl('div'); b.id = 'w1ina-box'; b.setAttribute('role', 'status'); f.insertBefore(b, f.firstChild); } b.textContent = ''; b.className = calm ? 'calm' : ''; return b;
+}
+function w1InaGone() { const b = document.getElementById('w1ina-box'); if (b) b.remove(); }
+function w1InaSay(text) { const b = w1InaBox(true); if (b) b.appendChild(w1InaEl('p', text)); }
+function w1InaHere(orderId, seq) { return seq === W1_INA.seq && currentOrderId === orderId; }
+async function w1InaCheck(orderId, note, quiet) {
+  const seq = ++W1_INA.seq; if (!quiet) w1InaSay(W1_INA_TEXT.checking);
+  const j = await w1InaCall('check', W1_INA.ship === null ? { orderId: orderId } : { orderId: orderId, shippingCost: W1_INA.ship }); if (!w1InaHere(orderId, seq)) return;
+  if (j.hide) { w1InaGone(); return; }
+  if (j.lost || j.bad) { w1InaSay(j.bad || W1_INA_TEXT.failed); if (W1_INA.ship !== null && j.code === 'bad_shipping') { W1_INA.ship = null; const b = document.getElementById('w1ina-box'); if (b) w1InaPrice(b, orderId, ''); } return; }
+  if (j.state === 'in_progress') { w1InaWait(orderId, seq); return; }
+  if (j.state === 'made') { if (note || W1_INA.polls) w1InaMade(j); else w1InaGone(); return; }
+  if (j.state !== 'failed') { w1InaGone(); return; }
+  w1InaDraw(orderId, j, note);
+}
+function w1InaMade(j) {
+  const b = w1InaBox(true); if (!b) return; b.appendChild(w1InaEl('p', W1_INA_TEXT.made, 'w1ina-title')); W1_INA.polls = 0;
+  if (typeof j.invoiceUrl === 'string' && /^https:\/\//.test(j.invoiceUrl)) { const a = w1InaEl('a', W1_INA_TEXT.open); a.href = j.invoiceUrl; a.target = '_blank'; a.rel = 'noopener'; b.appendChild(a); }
+}
+function w1InaWait(orderId, seq) {
+  if (W1_INA.polls >= W1_INA.maxPolls) { w1InaSay(W1_INA_TEXT.slow); return; }
+  W1_INA.polls++; w1InaSay(W1_INA_TEXT.making); setTimeout(function () { if (w1InaHere(orderId, seq)) w1InaCheck(orderId, '', true); }, W1_INA.pollMs);
+}
+function w1InaMoney(j) { const n = Number(j.total); if (j.total == null || !isFinite(n)) return ''; return n.toLocaleString(undefined, { maximumFractionDigits: 4 }) + (j.currency ? ' ' + String(j.currency).slice(0, 24) : ''); }
+function w1InaPrice(b, orderId, currency) {
+  const line = w1InaEl('div', '', 'w1ina-line'); const i = document.createElement('input'); i.type = 'number'; i.min = '0'; i.step = 'any'; i.inputMode = 'decimal'; i.id = 'w1ina-ship'; i.placeholder = W1_INA_TEXT.price; i.setAttribute('aria-label', W1_INA_TEXT.price + (currency ? ' ' + currency : ''));
+  line.appendChild(i); if (currency) line.appendChild(w1InaEl('span', currency, 'w1ina-sub')); const err = w1InaEl('p', '', 'w1ina-sub');
+  line.appendChild(w1InaBtn(W1_INA_TEXT.use, function () { const v = String(i.value || '').trim(); const n = Number(v); if (v === '' || !isFinite(n) || n < 0) { err.textContent = W1_INA_TEXT.badPrice; return; } W1_INA.ship = n; w1InaCheck(orderId, ''); }));
+  line.appendChild(w1InaBtn(W1_INA_TEXT.free, function () { W1_INA.ship = 0; w1InaCheck(orderId, ''); })); b.appendChild(line); b.appendChild(err);
+}
+function w1InaDraw(orderId, j, note) {
+  const b = w1InaBox(false); if (!b) return; const cur = j.currency ? String(j.currency).slice(0, 24) : ''; const missing = Array.isArray(j.missing) ? j.missing.filter(function (m) { return m && m.field; }) : [];
+  b.appendChild(w1InaEl('p', W1_INA_TEXT.title, 'w1ina-title')); if (note) b.appendChild(w1InaEl('p', note));
+  if (j.reasonText) b.appendChild(w1InaEl('p', String(j.reasonText).slice(0, 500)));
+  if (missing.length) b.appendChild(w1InaEl('p', W1_INA_TEXT.missing + missing.map(function (m) { return String(m.label || m.field).slice(0, 120); }).join('; ')));
+  if (j.nextStep) b.appendChild(w1InaEl('p', String(j.nextStep).slice(0, 500), 'w1ina-sub'));
+  if (missing.some(function (m) { return m.field === 'shipping'; })) w1InaPrice(b, orderId, cur);
+  const money = w1InaMoney(j); if (j.canRetry !== true || !j.confirmToken || !money) return;
+  b.appendChild(w1InaEl('p', W1_INA_TEXT.total + money));
+  // A typed price can be changed again before saying yes.
+  if (W1_INA.ship !== null && !missing.some(function (m) { return m.field === 'shipping'; })) w1InaPrice(b, orderId, cur);
+  const go = w1InaBtn(W1_INA_TEXT.again, function () {
+    go.remove(); b.querySelectorAll('.w1ina-line').forEach(function (x) { x.remove(); }); b.appendChild(w1InaEl('p', W1_INA_TEXT.ask)); b.appendChild(w1InaEl('p', (j.willSendToCustomer === true ? W1_INA_TEXT.sends : W1_INA_TEXT.keeps) + (j.sendNote ? ' ' + String(j.sendNote).slice(0, 400) : ''), 'w1ina-sub'));
+    const line = w1InaEl('div', '', 'w1ina-line'); line.appendChild(w1InaBtn(W1_INA_TEXT.yes, function () { w1InaMake(orderId, j.confirmToken); }, true)); line.appendChild(w1InaBtn(W1_INA_TEXT.no, function () { w1InaDraw(orderId, j, ''); })); b.appendChild(line);
+  }, true); go.id = 'w1ina-again'; b.appendChild(go);
+}
+async function w1InaMake(orderId, confirmToken) {
+  if (W1_INA.busy) return; W1_INA.busy = true; const seq = ++W1_INA.seq; W1_INA.polls = 0; w1InaSay(W1_INA_TEXT.making);
+  let j; try { j = await w1InaCall('make', Object.assign({ orderId: orderId, confirmToken: confirmToken }, W1_INA.ship === null ? {} : { shippingCost: W1_INA.ship })); } catch (e) { j = { lost: true }; } W1_INA.busy = false;
+  if (!w1InaHere(orderId, seq)) return;
+  if (j.hide) { w1InaGone(); return; }
+  // Lost answer: never sent a second time by itself, the order is only looked at again.
+  if (j.lost) { w1InaSay(W1_INA_TEXT.lost); setTimeout(function () { if (w1InaHere(orderId, seq)) { W1_INA.polls = 1; w1InaCheck(orderId, '', true); } }, Math.min(5000, W1_INA.pollMs)); return; }
+  if (j.bad) { if (j.code === 'make_off') { w1InaSay(j.bad); return; } w1InaCheck(orderId, j.bad); return; }
+  if (j.state === 'made') { W1_INA.ship = null; w1InaMade(j); return; }
+  if (j.state === 'in_progress') { W1_INA.ship = null; w1InaWait(orderId, seq); return; }
+  w1InaCheck(orderId, typeof j.message === 'string' ? j.message.slice(0, 400) : '');
+}
+(function () {
+  if (typeof renderOrdersList === 'function') { const f = renderOrdersList; renderOrdersList = function () { const r = f.apply(this, arguments); if (W1_INA.flag) w1InaMarkList(); return r; }; }
+  if (typeof loadOrdersBox === 'function') { const f = loadOrdersBox; loadOrdersBox = async function () { const r = await f.apply(this, arguments); if (W1_INA.flag) w1InaMarkBox(); return r; }; }
+  if (typeof window.openOrderDetail === 'function') { const f = window.openOrderDetail; window.openOrderDetail = async function (id) { const r = await f.apply(this, arguments); if (W1_INA.flag && currentOrderId === id) { W1_INA.ship = null; W1_INA.polls = 0; w1InaCheck(id, '', true); } return r; }; }
+})();
+</script>
+<!-- w1-invoice-again:js:end -->
 <!-- w1-my-rules:js:start - "My rules": the rules the seller taught the AI, in their own words (see, add, edit, remove with a check, strict, undo) -->
 <style>
 /* w1-my-rules:css:start - the My rules window (theme tokens only) */

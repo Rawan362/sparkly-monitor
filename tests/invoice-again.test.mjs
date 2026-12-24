@@ -1,0 +1,81 @@
+// Run with:  node --test tests/invoice-again.test.mjs
+// Failed invoice on the order, behind switch W1_INA (OFF). P1's door and the storage are faked; test data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let chromium = null;
+try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) { try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; } }
+const skip = chromium ? false : 'Playwright is not installed';
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+let server; let browser; let base;
+test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const s = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); s.listen(0, '127.0.0.1', () => resolve(s)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
+async function open(flag, opts) {
+  const o = opts || {}; const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const calls = []; const reads = [];
+  await page.route('**/*', async (route) => {
+    const u = route.request().url(); if (u.startsWith(base)) return route.continue();
+    const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
+    if (u.includes('/webhook/seller-invoice-again')) { const b = JSON.parse(route.request().postData()); calls.push(b); const a = o.door ? await o.door(b) : { status: 503, json: { ok: false } }; if (a === 'lost') return route.abort(); return route.fulfill({ status: a.status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(a.json) }); }
+    if (u.includes('/webhook/')) return route.fulfill({ status: 404, headers: h, body: '' });
+    reads.push(route.request().method() + ' ' + u); let rows = []; if (u.includes('/rest/v1/')) rows = (o.rows && o.rows(u)) || [];
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify(rows) });
+  });
+  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(500);
+  await page.evaluate((f) => { getValidAuthToken = async function () { return 'test-token'; }; W1_INA.flag = f; W1_INA.pollMs = 150; }, flag); reads.length = 0; calls.length = 0;
+  return { page, calls, reads };
+}
+const js = html.slice(html.indexOf('w1-invoice-again:js:start'), html.indexOf('w1-invoice-again:js:end'));
+test('switch OFF, ASCII, one address, no seller id, names no currency', () => {
+  assert.match(js, /const W1_INA = \{ flag: false,/); assert.equal([...js].filter((c) => c.charCodeAt(0) > 127).length, 0);
+  assert.equal((js.match(/https:\/\/sparklly/g) || []).length, 1); assert.ok(!/innerHTML|rest\/v1|localStorage|seller_id|chat_id|\b(IQD|USD|EUR|GBP|KWD)\b/.test(js));
+});
+const ORDERS = ['o1', 'o2'].map((id) => ({ id, phone: 'Test ' + id, product_name: 'Test item', order_total: 10, order_status: 'PENDING', created_at: '2026-12-01T10:00:00Z' }));
+const rows = (u) => (u.includes('/orders?') ? ORDERS : []);
+const failed = (x) => ({ json: Object.assign({ ok: true, orderId: 'o1', state: 'failed', canRetry: true, reasonText: 'Test reason.', nextStep: 'Test next step.', missing: [], total: 12.5, currency: 'KWD', willSendToCustomer: true, sendNote: 'Test send note.', confirmToken: 'tok-1' }, x || {}) });
+const list = (b) => ({ json: { ok: true, orders: b.orderIds.map((id) => ({ orderId: id, state: id === 'o1' ? 'failed' : 'not_expected' })) } });
+const show = async (page, id) => { await page.evaluate(async (i) => { await loadOrders(); await openOrderDetail(i); }, id || 'o1'); await page.waitForTimeout(300); };
+const box = (page) => page.evaluate(() => { const b = document.getElementById('w1ina-box'); return b ? b.textContent : null; });
+const tap = async (page, t) => { await page.evaluate((x) => { const b = Array.from(document.querySelectorAll('#w1ina-box button')).find((e) => e.textContent === x); if (!b) throw new Error('no button ' + x); b.click(); }, t); await page.waitForTimeout(100); };
+const of = (calls, a) => calls.filter((c) => c.action === a);
+test('OFF: no mark, no box, no door call', { skip }, async () => { const { page, calls } = await open(false, { rows, door: () => failed() }); await show(page); await page.evaluate(async () => { await loadOrdersBox(); }); assert.equal(await box(page), null); assert.equal(await page.evaluate(() => document.querySelectorAll('.w1ina-mark').length), 0); assert.equal(calls.length, 0); await page.close(); });
+test('ON: only the order the door calls failed gets a mark, in the list and in the Orders box, with one call each', { skip }, async () => {
+  const { page, calls } = await open(true, { rows, door: (b) => (b.action === 'list' ? list(b) : failed()) }); await page.evaluate(async () => { await loadOrders(); }); await page.waitForTimeout(300); assert.deepEqual(calls, [{ token: 'test-token', action: 'list', orderIds: ['o1', 'o2'] }]);
+  assert.deepEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#orders-list .order-card')).map((c) => !!c.querySelector('.w1ina-mark'))), [true, false]);
+  await page.evaluate(async () => { await loadOrdersBox(); }); await page.waitForTimeout(300); assert.equal(await page.evaluate(() => Array.from(document.querySelectorAll('#orders-box-list .w1ina-mark')).map((m) => m.closest('.ob-card').getAttribute('data-order-id')).join()), 'o1'); assert.equal(calls.length, 2); await page.close();
+});
+test('ON: reason, total and the send note come first; nothing is made before "Yes"; then it waits and shows the invoice', { skip }, async () => {
+  let made = false; const door = (b) => { if (b.action === 'list') return list(b); if (b.action === 'make') { made = true; return { json: { ok: true, state: 'in_progress', invoiceUrl: null, sentToCustomer: false, message: 'x' } }; } return made ? { json: { ok: true, state: 'made', invoiceUrl: 'https://example.test/i.pdf' } } : failed(); };
+  const { page, calls } = await open(true, { rows, door }); await show(page); let t = await box(page); assert.match(t, /Test reason\./); assert.match(t, /Test next step\./); assert.match(t, /Total: 12\.5 KWD/);
+  await tap(page, 'Make invoice again'); t = await box(page); assert.match(t, /Test send note\./); assert.match(t, /will be sent to the customer/); assert.equal(of(calls, 'make').length, 0);
+  await tap(page, 'Cancel'); assert.equal(of(calls, 'make').length, 0); await tap(page, 'Make invoice again');
+  await page.evaluate(() => { const y = document.querySelector('#w1ina-box .w1ina-main'); y.click(); y.click(); }); await page.waitForTimeout(700);
+  assert.deepEqual(of(calls, 'make'), [{ token: 'test-token', action: 'make', orderId: 'o1', confirmToken: 'tok-1' }]); assert.match(await box(page), /The invoice is made\./); assert.equal(await page.evaluate(() => document.querySelector('#w1ina-box a').getAttribute('href')), 'https://example.test/i.pdf'); await page.close();
+});
+test('ON: a missing shipping price is typed next to the currency, checked, and the same price is sent; free shipping sends 0', { skip }, async () => {
+  const door = (b) => { if (b.action === 'list') return list(b); if (b.action === 'make') return { json: { ok: true, state: 'made', invoiceUrl: null } }; return b.shippingCost === undefined ? failed({ canRetry: false, confirmToken: null, missing: [{ field: 'shipping', label: 'Test shipping price' }] }) : failed({ total: 10 + b.shippingCost, confirmToken: 'tok-' + b.shippingCost }); };
+  const { page, calls } = await open(true, { rows, door }); await show(page); let t = await box(page); assert.match(t, /Missing: Test shipping price/); assert.match(t, /KWD/); assert.ok(!/Make invoice again/.test(t));
+  await tap(page, 'Use this price'); assert.match(await box(page), /Type the shipping price first/); assert.equal(of(calls, 'check').length, 1);
+  await page.evaluate(() => { document.getElementById('w1ina-ship').value = '3'; }); await tap(page, 'Use this price'); await page.waitForTimeout(200); assert.match(await box(page), /Total: 13 KWD/);
+  await tap(page, 'Free shipping'); await page.waitForTimeout(200); assert.equal(of(calls, 'check')[2].shippingCost, 0); assert.match(await box(page), /Total: 10 KWD/);
+  await tap(page, 'Make invoice again'); await tap(page, 'Yes, make the invoice'); await page.waitForTimeout(200); assert.deepEqual(of(calls, 'make'), [{ token: 'test-token', action: 'make', orderId: 'o1', shippingCost: 0, confirmToken: 'tok-0' }]); await page.close();
+});
+test('ON: "changed" shows the new total and asks again; "make_off" says why without a button; canRetry false has no button', { skip }, async () => {
+  let n = 0; const a = await open(true, { rows, door: (b) => (b.action === 'list' ? list(b) : b.action === 'make' ? { json: { ok: false, code: 'changed', message: 'Test: the order changed.' } } : failed(n++ ? { total: 99, confirmToken: 'tok-2' } : {})) }); await show(a.page); await tap(a.page, 'Make invoice again'); await tap(a.page, 'Yes, make the invoice'); await a.page.waitForTimeout(300);
+  assert.match(await box(a.page), /Test: the order changed\./); assert.match(await box(a.page), /Total: 99 KWD/); assert.equal(of(a.calls, 'make').length, 1); await a.page.close();
+  const b = await open(true, { rows, door: (x) => (x.action === 'list' ? list(x) : x.action === 'make' ? { json: { ok: false, code: 'make_off', message: 'Test: not switched on.' } } : failed()) }); await show(b.page); await tap(b.page, 'Make invoice again'); await tap(b.page, 'Yes, make the invoice'); await b.page.waitForTimeout(200); assert.equal(await box(b.page), 'Test: not switched on.'); await b.page.close();
+  const c = await open(true, { rows, door: (x) => (x.action === 'list' ? list(x) : failed({ canRetry: false, confirmToken: null })) }); await show(c.page); assert.match(await box(c.page), /Test reason/); assert.equal(await c.page.evaluate(() => document.querySelectorAll('#w1ina-box button').length), 0); await c.page.close();
+});
+test('ON: a lost answer is never sent twice, only looked at again', { skip }, async () => {
+  let made = false; const { page, calls } = await open(true, { rows, door: (b) => { if (b.action === 'list') return list(b); if (b.action === 'make') { made = true; return 'lost'; } return made ? { json: { ok: true, state: 'made', invoiceUrl: null } } : failed(); } });
+  await show(page); await tap(page, 'Make invoice again'); await tap(page, 'Yes, make the invoice'); await page.waitForTimeout(600); assert.equal(of(calls, 'make').length, 1); assert.match(await box(page), /The invoice is made/); await page.close();
+});
+test('ON: a normal order and a door that is off show nothing; a slow answer never lands on another order', { skip }, async () => {
+  const a = await open(true, { rows, door: (b) => (b.action === 'list' ? list(b) : { json: { ok: true, state: 'not_expected' } }) }); await show(a.page); assert.equal(await box(a.page), null); await a.page.close();
+  const b = await open(true, { rows }); await show(b.page); assert.equal(await box(b.page), null); assert.equal(await b.page.evaluate(() => document.querySelectorAll('.w1ina-mark').length), 0); assert.equal(b.calls.length, 1, 'no repeated calls while off'); await b.page.close();
+  const c = await open(true, { rows, door: async (x) => { if (x.action === 'list') return list(x); if (x.orderId === 'o1') { await new Promise((r) => setTimeout(r, 400)); return failed(); } return { json: { ok: true, state: 'not_expected' } }; } }); await c.page.evaluate(async () => { await loadOrders(); await openOrderDetail('o1'); await openOrderDetail('o2'); }); await c.page.waitForTimeout(700); assert.equal(await box(c.page), null); await c.page.close();
+});
