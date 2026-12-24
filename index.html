@@ -14042,7 +14042,7 @@ window.submitShippingPrice = async function(notifId, orderId, free) {
   try {
     const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
     // Only an order that is still waiting can be completed, so a double tap or a stale screen changes nothing.
-    const r = await w1OrRun('submitShipping', { orderId: orderId, shippingCost: amount, notificationId: notifId }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING', {
+    const r = await w1OrRun('submitShipping', { orderId: orderId, shippingCost: amount, notificationId: String(notifId) }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING', {
       method: 'PATCH', headers, body: JSON.stringify({ shipping_cost: amount, shipping_confirmed: true })
     }); }, ['not_waiting']);
     const rows = r.ok ? await r.json() : null;

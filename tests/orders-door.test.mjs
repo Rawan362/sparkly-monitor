@@ -152,6 +152,13 @@ test('shipping price: the Orders box and the notification card use submitShippin
   await page.close(); await w.page.close();
 });
 
+test('shipping price card: a card id that is a number goes to the door as text (the door refuses a number)', { skip }, async () => {
+  const { page, door, direct, alerts } = await open({ door: (b) => (b.notificationId !== undefined && typeof b.notificationId !== 'string') ? { status: 200, json: { ok: false, error: 'bad_input', message: 'Test refusal.' } } : { status: 200, json: { ok: true, count: 1, notificationMarked: true } } });
+  await page.evaluate(async () => { document.body.insertAdjacentHTML('beforeend', '<input id="ship-input-7" value="2">'); await submitShippingPrice(7, 'o1', false); });
+  assert.deepEqual(door[0].body, { token: T, action: 'submitShipping', orderId: 'o1', shippingCost: 2, notificationId: '7' }); assert.deepEqual([direct.length, alerts.length], [0, 0]);
+  await page.close();
+});
+
 test('mark shipped from the Orders box: setStatus SHIPPED', { skip }, async () => {
   const { page, door, direct } = await open();
   await page.evaluate(async () => { ordersBoxOrders = [{ id: 'o1' }]; await markBoxOrderShipped('o1', null, false); });
