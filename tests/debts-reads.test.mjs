@@ -20,7 +20,7 @@ try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch 
 const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
-test('this test file and the new block are ASCII; the door call sends no seller id and not the public key; the block reads nothing directly; the 12 reads use the helper', () => {
+test('this test file and the new block are ASCII; the door call sends no seller id and not the public key; the block reads nothing directly; the 13 reads use the helper', () => {
   assert.equal([...fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')].filter((c) => c.charCodeAt(0) > 127).length, 0);
   const a = html.indexOf('w1-debts-reads:js:start'); const b = html.indexOf('w1-debts-reads:js:end');
   assert.ok(a > 0 && b > a);
@@ -29,7 +29,7 @@ test('this test file and the new block are ASCII; the door call sends no seller 
   assert.ok(!/fetch\(SUPABASE_URL|apikey/.test(block), 'the block makes no direct read of its own');
   const call = block.slice(block.indexOf('async function w1RdTry'), block.indexOf('// A drop-in'));
   assert.ok(!/seller/i.test(call.replace(/Seller Debts Reads|SELLER_DEBTS_READS_URL|seller-debts-reads|no_seller/g, '')) && !/SUPABASE_ANON_KEY/.test(call));
-  assert.equal((html.match(/w1RdFetch\(SUPABASE_URL/g) || []).length, 12);
+  assert.equal((html.match(/w1RdFetch\(SUPABASE_URL/g) || []).length, 13);
 });
 
 function makeServer() {
