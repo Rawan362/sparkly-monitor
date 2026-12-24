@@ -28891,7 +28891,7 @@ async function w1ArsCall(action, extra) {
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
   if (!j || j.ok !== true) { const e = new Error(w1ArsZoneBad(j) ? String(j.message || W1_ARS_TEXT.failed).slice(0, 400) : w1ArsPlain(j)); e.retry = w1ArsZoneBad(j); throw e; } return j;
 }
-// The days follow the ad account's own time zone (F2, ADS_ACCOUNT_TIME). Field missing (switch off) or null = no line, never a guess; a note of the door is shown as it is.
+// The days follow the ad account's own time zone (F2, SELLER_TIME_ZONE). Field missing (switch off) or null = no line, never a guess; a note of the door is shown as it is.
 function w1ArsZoneBad(j) { return !!j && (j.code === 'timeZoneUnreadable' || j.error === 'timeZoneUnreadable'); }
 function w1ArsZone(j, body) { const t = typeof j.timeZone === 'string' && j.timeZone ? W1_ARS_TEXT.zone[0] + j.timeZone.slice(0, 64) + W1_ARS_TEXT.zone[1] : (typeof j.timeZoneNote === 'string' ? j.timeZoneNote.slice(0, 300) : ''); if (t) body.insertBefore(w1ArsEl('p', t, 'w1ars-sub w1ars-zone'), body.firstChild); }
 function w1ArsRetry(fn) { const b = w1ArsEl('button', W1_ARS_TEXT.retry, 'w1ars-btn w1ars-retry'); b.type = 'button'; b.addEventListener('click', fn); return b; }
