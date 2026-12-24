@@ -28838,5 +28838,137 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-ads-results:js:start - Ads results: spend, results and status per campaign, ad set and ad (read-only) -->
+<style>
+/* w1-ads-results:css:start */
+#w1ars-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1ars-overlay.open { display: flex; }
+#w1ars-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+#w1ars-head { display: flex; align-items: center; gap: 8px; }
+#w1ars-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1ars-close, #w1ars-done, #w1ars-back, #w1ars-box select, .w1ars-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+#w1ars-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+#w1ars-note.err { color: var(--danger, var(--text)); }
+.w1ars-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.w1ars-tile { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; }
+.w1ars-tile b { display: block; font-size: 17px; }
+.w1ars-tile span, .w1ars-sub { font-size: 12px; color: var(--text-muted); }
+.w1ars-row { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; background: transparent; color: var(--text); text-align: start; width: 100%; box-sizing: border-box; }
+.w1ars-row .w1ars-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.w1ars-chip { font-size: 11px; border: 1px solid var(--line, var(--border)); border-radius: 10px; padding: 2px 8px; }
+.w1ars-sect { font-weight: 700; font-size: 14px; margin-top: 4px; }
+.w1ars-thumb { max-width: 160px; max-height: 160px; border-radius: 10px; }
+/* w1-ads-results:css:end */
+</style>
+<script>
+// Door (F2, merged): POST /webhook/seller-ads-read with { token, action: overview | campaigns | adsets | ads | ad_detail, range, parentId?, adId? }; the login decides the seller, no seller id is sent.
+// 503 not_ready = not available yet. Errors: { ok:false, code, message, why?, next? }. Money is shown in the account's own currency (answer.currency). Read-only: this screen never changes anything.
+const W1_ARS = { flag: false, seq: 0, range: 'last_7d', stack: [] };
+const W1_ARS_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-read', ranges: ['today', 'yesterday', 'last_7d', 'last_30d'], levelNext: { campaigns: 'adsets', adsets: 'ads', ads: 'ad_detail' } };
+const W1_ARS_TEXT = {
+  title: 'Ads results', open: 'Ads results...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...', retry: 'Try again', to: ' to ', zone: ['Days are in ', ' time, your ad account\'s time zone.'],
+  ranges: { today: 'Today', yesterday: 'Yesterday', last_7d: 'Last 7 days', last_30d: 'Last 30 days' },
+  fromMeta: 'From Meta', ownOrders: 'Your own orders', spend: 'Spent', impressions: 'Shown', clicks: 'Clicks', conversations: 'Conversations', perConv: 'Cost per conversation',
+  delivered: 'Delivered orders', revenue: 'Revenue', profit: 'Calculated profit', campaigns: 'Campaigns', adsets: 'Ad sets', ads: 'Ads', none: 'Nothing to show for this period.',
+  daily: 'Daily budget: ', lifetime: 'Total budget: ', creative: 'The ad', product: 'Product: ', unknownProduct: 'Not known',
+  relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.',
+  off: 'Ads results are not available yet. Please try again later.', failed: 'The results could not be loaded. Nothing was changed. Press Back or choose the period again.',
+  codes: { notConnected: 'Facebook is not connected yet. Connect it in the Ads manager first.', noAccount: 'No ad account was found. Connect one in the Ads manager first.', unavailable: 'Meta did not answer. Please try again in a moment.', notFound: 'That item was not found. Press Back.', login: 'Please sign out and sign in again, then try once more.' }
+};
+function w1ArsEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1ArsNum(v) { const n = Number(v); return isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '-'; }
+function w1ArsMoney(v, cur) {
+  const n = Number(v); if (v === null || v === undefined || !isFinite(n)) return '-'; let d = 2;
+  if (cur) { try { d = new Intl.NumberFormat(undefined, { style: 'currency', currency: String(cur).toUpperCase() }).resolvedOptions().maximumFractionDigits; } catch (e) { d = 2; } }
+  return n.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) + (cur ? ' ' + String(cur).toUpperCase().slice(0, 8) : '');
+}
+function w1ArsNote(t, bad) { const n = document.getElementById('w1ars-note'); if (!n) return; n.textContent = t || ''; n.className = bad ? 'err' : ''; }
+function w1ArsPlain(j) { const c = j && typeof j.code === 'string' ? j.code : ''; return (j && typeof j.why === 'string' && j.why ? j.why.slice(0, 300) + (typeof j.next === 'string' && j.next ? ' ' + j.next.slice(0, 200) : '') : '') || (W1_ARS_TEXT.codes[c] ? W1_ARS_TEXT.codes[c] : (j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_ARS_TEXT.failed)); }
+async function w1ArsCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) { const e = new Error(W1_ARS_TEXT.relogin); throw e; }
+  let r; try { r = await fetch(W1_ARS_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action, range: W1_ARS.range }, extra || {})) }); } catch (e) { throw new Error(W1_ARS_TEXT.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_ARS_TEXT.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const e = new Error(w1ArsZoneBad(j) ? String(j.message || W1_ARS_TEXT.failed).slice(0, 400) : w1ArsPlain(j)); e.retry = w1ArsZoneBad(j); throw e; } return j;
+}
+// The days follow the ad account's own time zone (F2, SELLER_TIME_ZONE). Field missing (switch off) or null = no line, never a guess; a note of the door is shown as it is.
+function w1ArsZoneBad(j) { return !!j && (j.code === 'timeZoneUnreadable' || j.error === 'timeZoneUnreadable'); }
+function w1ArsZone(j, body) { const t = typeof j.timeZone === 'string' && j.timeZone ? W1_ARS_TEXT.zone[0] + j.timeZone.slice(0, 64) + W1_ARS_TEXT.zone[1] : (typeof j.timeZoneNote === 'string' ? j.timeZoneNote.slice(0, 300) : ''); const d = /^\d{4}-\d\d-\d\d$/; if (t && d.test(j.since) && d.test(j.until)) body.insertBefore(w1ArsEl('p', j.since === j.until ? j.since : j.since + W1_ARS_TEXT.to + j.until, 'w1ars-sub w1ars-days'), body.firstChild); if (t) body.insertBefore(w1ArsEl('p', t, 'w1ars-sub w1ars-zone'), body.firstChild); }
+function w1ArsRetry(fn) { const b = w1ArsEl('button', W1_ARS_TEXT.retry, 'w1ars-btn w1ars-retry'); b.type = 'button'; b.addEventListener('click', fn); return b; }
+function w1ArsTile(label, value) { const t = w1ArsEl('div', '', 'w1ars-tile'); t.appendChild(w1ArsEl('b', value)); t.appendChild(w1ArsEl('span', label)); return t; }
+function w1ArsHidden(j, body) { const m = j && j.amountsHiddenReason && typeof j.amountsHiddenReason.message === 'string' ? j.amountsHiddenReason.message : (j && j.currencySupported === false && typeof j.currencyNotice === 'string' ? j.currencyNotice : ''); if (m) body.appendChild(w1ArsEl('p', m.slice(0, 300), 'w1ars-sub')); }
+function w1ArsDrawOverview(j, body) {
+  const cur = j.currency || ''; const m = j.meta || {};
+  body.appendChild(w1ArsEl('div', (m.label || W1_ARS_TEXT.fromMeta).slice(0, 80), 'w1ars-sect'));
+  const g = w1ArsEl('div', '', 'w1ars-tiles'); g.appendChild(w1ArsTile(W1_ARS_TEXT.spend, w1ArsMoney(m.spend, cur))); g.appendChild(w1ArsTile(W1_ARS_TEXT.impressions, w1ArsNum(m.impressions))); g.appendChild(w1ArsTile(W1_ARS_TEXT.clicks, w1ArsNum(m.clicks))); g.appendChild(w1ArsTile(W1_ARS_TEXT.conversations, w1ArsNum(m.conversations))); g.appendChild(w1ArsTile(W1_ARS_TEXT.perConv, m.costPerConversation == null ? '-' : w1ArsMoney(m.costPerConversation, cur))); body.appendChild(g);
+  const b = j.business;
+  if (b && typeof b === 'object') {
+    body.appendChild(w1ArsEl('div', (b.label || W1_ARS_TEXT.ownOrders).slice(0, 80), 'w1ars-sect')); const g2 = w1ArsEl('div', '', 'w1ars-tiles');
+    g2.appendChild(w1ArsTile(W1_ARS_TEXT.delivered, w1ArsNum(b.deliveredOrders))); g2.appendChild(w1ArsTile(W1_ARS_TEXT.revenue, w1ArsNum(b.revenue)));
+    if (b.calculatedProfit && b.calculatedProfit.value != null) g2.appendChild(w1ArsTile((b.calculatedProfit.label || W1_ARS_TEXT.profit).slice(0, 60), w1ArsNum(b.calculatedProfit.value))); body.appendChild(g2);
+    if (typeof b.note === 'string' && b.note) body.appendChild(w1ArsEl('p', b.note.slice(0, 300), 'w1ars-sub'));
+  } else if (typeof j.businessNote === 'string' && j.businessNote) body.appendChild(w1ArsEl('p', j.businessNote.slice(0, 300), 'w1ars-sub'));
+  const bt = w1ArsEl('button', W1_ARS_TEXT.campaigns, 'w1ars-btn'); bt.type = 'button'; bt.setAttribute('data-w1ars', 'campaigns'); bt.addEventListener('click', function () { w1ArsGo({ action: 'campaigns' }, true); }); body.appendChild(bt);
+}
+function w1ArsDrawList(j, body, view) {
+  const cur = j.currency || ''; const rows = Array.isArray(j.rows) ? j.rows.slice(0, 200) : []; w1ArsHidden(j, body);
+  body.appendChild(w1ArsEl('div', (W1_ARS_TEXT[view.action] || j.label || '').toString().slice(0, 80), 'w1ars-sect'));
+  if (!rows.length) { body.appendChild(w1ArsEl('p', W1_ARS_TEXT.none, 'w1ars-sub')); return; }
+  rows.forEach(function (r) {
+    const m = r.metrics || {}; const next = W1_ARS_DOOR.levelNext[view.action]; const b = w1ArsEl('button', '', 'w1ars-row'); b.type = 'button'; b.setAttribute('data-w1ars', 'row');
+    const main = w1ArsEl('div', '', 'w1ars-main'); main.appendChild(w1ArsEl('div', String(r.name || r.id || '').slice(0, 120)));
+    main.appendChild(w1ArsEl('div', W1_ARS_TEXT.spend + ': ' + w1ArsMoney(m.spend, cur) + ' | ' + W1_ARS_TEXT.conversations + ': ' + w1ArsNum(m.conversations) + ' | ' + W1_ARS_TEXT.perConv + ': ' + (m.costPerConversation == null ? '-' : w1ArsMoney(m.costPerConversation, cur)), 'w1ars-sub'));
+    const bud = (r.dailyBudget != null ? W1_ARS_TEXT.daily + w1ArsMoney(r.dailyBudget, cur) : '') + (r.lifetimeBudget != null ? (r.dailyBudget != null ? ' | ' : '') + W1_ARS_TEXT.lifetime + w1ArsMoney(r.lifetimeBudget, cur) : ''); if (bud) main.appendChild(w1ArsEl('div', bud, 'w1ars-sub'));
+    b.appendChild(main); if (r.status) b.appendChild(w1ArsEl('span', String(r.status).slice(0, 30), 'w1ars-chip'));
+    const id = String(r.id || '').replace(/[^0-9]/g, '');
+    b.addEventListener('click', function () { if (!id) return; if (view.action === 'ads') w1ArsGo({ action: 'ad_detail', adId: id }, true); else if (next) w1ArsGo({ action: next, parentId: id }, true); });
+    body.appendChild(b);
+  });
+}
+function w1ArsDrawDetail(j, body) {
+  const cur = j.currency || ''; const a = j.ad || {}; w1ArsHidden(j, body);
+  body.appendChild(w1ArsEl('div', String(a.name || '').slice(0, 120), 'w1ars-sect')); const m = a.metrics || {}; const g = w1ArsEl('div', '', 'w1ars-tiles');
+  g.appendChild(w1ArsTile(W1_ARS_TEXT.spend, w1ArsMoney(m.spend, cur))); g.appendChild(w1ArsTile(W1_ARS_TEXT.conversations, w1ArsNum(m.conversations))); g.appendChild(w1ArsTile(W1_ARS_TEXT.perConv, m.costPerConversation == null ? '-' : w1ArsMoney(m.costPerConversation, cur))); body.appendChild(g);
+  const c = a.creative; if (c && typeof c === 'object') { body.appendChild(w1ArsEl('div', W1_ARS_TEXT.creative, 'w1ars-sect')); if (c.title) body.appendChild(w1ArsEl('div', String(c.title).slice(0, 200))); if (c.body) body.appendChild(w1ArsEl('div', String(c.body).slice(0, 600), 'w1ars-sub'));
+    if (typeof c.thumbnailUrl === 'string' && /^https:\/\//.test(c.thumbnailUrl)) { const im = document.createElement('img'); im.src = c.thumbnailUrl; im.alt = ''; im.className = 'w1ars-thumb'; body.appendChild(im); } }
+  body.appendChild(w1ArsEl('div', W1_ARS_TEXT.product + (j.linkedProduct && j.linkedProduct !== 'unknown' ? String(j.linkedProduct).slice(0, 120) : W1_ARS_TEXT.unknownProduct), 'w1ars-sub'));
+  const o = j.orders;
+  if (o && typeof o === 'object') { body.appendChild(w1ArsEl('div', (o.label || W1_ARS_TEXT.ownOrders).slice(0, 80), 'w1ars-sect')); const g2 = w1ArsEl('div', '', 'w1ars-tiles'); g2.appendChild(w1ArsTile(W1_ARS_TEXT.delivered, w1ArsNum(o.deliveredOrders))); g2.appendChild(w1ArsTile(W1_ARS_TEXT.revenue, w1ArsNum(o.revenue)));
+    if (o.calculatedProfit && o.calculatedProfit.value != null) g2.appendChild(w1ArsTile((o.calculatedProfit.label || W1_ARS_TEXT.profit).slice(0, 60), w1ArsNum(o.calculatedProfit.value))); body.appendChild(g2); if (o.caution) body.appendChild(w1ArsEl('p', String(o.caution).slice(0, 300), 'w1ars-sub')); }
+  else if (typeof j.ordersNote === 'string' && j.ordersNote) body.appendChild(w1ArsEl('p', j.ordersNote.slice(0, 300), 'w1ars-sub'));
+}
+async function w1ArsGo(view, push) {
+  const body = document.getElementById('w1ars-body'); if (!body) return; const seq = ++W1_ARS.seq;
+  if (push && W1_ARS.stack.length && W1_ARS.stack[W1_ARS.stack.length - 1].action !== view.action) { /* kept */ }
+  if (push) W1_ARS.stack.push(view); body.textContent = ''; w1ArsNote(W1_ARS_TEXT.loading, false);
+  try {
+    const extra = {}; if (view.parentId) extra.parentId = view.parentId; if (view.adId) extra.adId = view.adId; const j = await w1ArsCall(view.action, extra); if (seq !== W1_ARS.seq) return;
+    body.textContent = ''; w1ArsNote('', false); if (view.action === 'overview') w1ArsDrawOverview(j, body); else if (view.action === 'ad_detail') w1ArsDrawDetail(j, body); else w1ArsDrawList(j, body, view); w1ArsZone(j, body);
+  } catch (e) { if (seq !== W1_ARS.seq) return; body.textContent = ''; w1ArsNote(e.message || W1_ARS_TEXT.failed, true); if (e.retry) body.appendChild(w1ArsRetry(function () { w1ArsGo(view, false); })); }
+  const back = document.getElementById('w1ars-back'); if (back) back.style.display = W1_ARS.stack.length > 1 ? '' : 'none';
+}
+function w1ArsBack() { if (W1_ARS.stack.length > 1) { W1_ARS.stack.pop(); const v = W1_ARS.stack.pop(); w1ArsGo(v, true); } }
+function w1ArsClose() { const o = document.getElementById('w1ars-overlay'); if (o) o.classList.remove('open'); W1_ARS.seq++; }
+function w1ArsBuild() {
+  if (document.getElementById('w1ars-overlay')) return;
+  const o = w1ArsEl('div', '', '', 'w1ars-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1ars-title');
+  const box = w1ArsEl('div', '', '', 'w1ars-box'); const head = w1ArsEl('div', '', '', 'w1ars-head'); head.appendChild(w1ArsEl('h2', W1_ARS_TEXT.title, '', 'w1ars-title'));
+  const x = w1ArsEl('button', '\u00d7', '', 'w1ars-close'); x.type = 'button'; x.setAttribute('aria-label', W1_ARS_TEXT.close); x.addEventListener('click', w1ArsClose); head.appendChild(x); box.appendChild(head);
+  const sel = document.createElement('select'); sel.id = 'w1ars-range'; sel.setAttribute('aria-label', W1_ARS_TEXT.title);
+  W1_ARS_DOOR.ranges.forEach(function (r) { const op = document.createElement('option'); op.value = r; op.textContent = W1_ARS_TEXT.ranges[r]; sel.appendChild(op); }); sel.value = W1_ARS.range;
+  sel.addEventListener('change', function () { W1_ARS.range = sel.value; const v = W1_ARS.stack.pop() || { action: 'overview' }; w1ArsGo(v, true); }); box.appendChild(sel);
+  const back = w1ArsEl('button', W1_ARS_TEXT.back, 'w1ars-btn', 'w1ars-back'); back.type = 'button'; back.style.display = 'none'; back.addEventListener('click', w1ArsBack); box.appendChild(back);
+  const note = w1ArsEl('p', '', '', 'w1ars-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1ArsEl('div', '', '', 'w1ars-body'));
+  const d = w1ArsEl('button', W1_ARS_TEXT.done, 'w1ars-btn', 'w1ars-done'); d.type = 'button'; d.addEventListener('click', w1ArsClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1ArsClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1ArsClose(); }); document.body.appendChild(o);
+}
+function w1ArsOpen() { if (!W1_ARS.flag) return; w1ArsBuild(); W1_ARS.stack = []; document.getElementById('w1ars-overlay').classList.add('open'); w1ArsGo({ action: 'overview' }, true); const c = document.getElementById('w1ars-close'); if (c) c.focus(); }
+window.w1ArsOpen = w1ArsOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_ARS.flag) return; const row = document.getElementById('w1ad-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1ArsEl('div', '', 'settings-row', 'w1ars-entry'); b.appendChild(w1ArsEl('span', W1_ARS_TEXT.open)); b.addEventListener('click', w1ArsOpen); row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-ads-results:js:end -->
 </body>
 </html>
