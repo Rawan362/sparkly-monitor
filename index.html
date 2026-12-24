@@ -28838,5 +28838,68 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-shipping-first:js:start - order window: an order that waits for its shipping price shows that price first, and an unusual payment is asked about before it is saved -->
+<script>
+// OFF: the order window is exactly as before. ON: (1) an AWAITING_SHIPPING order shows "Shipping price" at the top; it is saved by the same function as in the
+// Orders box. (2) A payment is asked about when the order has no shipping price yet, or when it is more than what is still open. Nothing is saved before the answer.
+const W1_SF = { flag: false, busy: false };
+const W1_SF_TEXT = {
+  title: 'This order waits for its shipping price', help: 'The customer gets the invoice on WhatsApp as soon as you save it.', price: 'Shipping price', send: 'Send invoice', free: 'Free shipping',
+  saved: 'The shipping price is saved. The invoice is being made.', payHint: 'Only for money you received from the customer. The shipping price goes in the box at the top.',
+  askWaiting: 'Is {n} a payment you received, or the shipping price?', askWaitingHelp: 'This order has no shipping price yet. If it is the shipping price, the customer gets the invoice on WhatsApp.',
+  askMore: 'Did you really receive {n}?', askMoreHelp: 'Only {open} is still open on this order.', isPayment: 'A payment I received', isShipping: 'The shipping price', yes: 'Yes, save the payment', cancel: 'Cancel', close: 'Close'
+};
+function w1SfOrder(id) { return (typeof allLoadedOrders !== 'undefined' && allLoadedOrders || []).find(function (x) { return x.id === id; }) || null; }
+function w1SfWaits(o) { return !!o && o.order_status === 'AWAITING_SHIPPING' && o.shipping_confirmed !== true; }
+function w1SfEl(tag, text, css, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; if (cls) e.className = cls; return e; }
+async function w1SfSave(id, input, free, btn) {
+  if (W1_SF.busy) return; W1_SF.busy = true;
+  try { await window.submitBoxShipping(id, input, free, btn); await refreshLoadedOrder(id); } finally { W1_SF.busy = false; }
+  if (currentOrderId === id && !w1SfWaits(w1SfOrder(id))) await openOrderDetail(id); else if (btn) btn.disabled = false;   // still waiting: the typed price stays
+}
+function w1SfShow(id) {
+  const o = w1SfOrder(id); const box = document.getElementById('order-detail-fields'); if (!o || !box || currentOrderId !== id || o.order_status !== 'AWAITING_SHIPPING' || document.getElementById('w1sf-box')) return; const T = W1_SF_TEXT;
+  const c = w1SfEl('div', '', 'border:2px solid var(--accent, #2563eb);border-radius:12px;padding:12px;margin-bottom:14px;'); c.id = 'w1sf-box';
+  if (o.shipping_confirmed === true) { c.appendChild(w1SfEl('div', T.saved)); box.insertBefore(c, box.firstChild); return; }
+  c.appendChild(w1SfEl('div', T.title, 'font-weight:700;')); c.appendChild(w1SfEl('div', T.help, 'font-size:13px;color:var(--text-muted);margin:4px 0 8px;'));
+  const lab = w1SfEl('label', T.price, 'display:block;font-size:13px;margin-bottom:4px;'); lab.htmlFor = 'w1sf-price'; c.appendChild(lab);
+  const inp = w1SfEl('input', '', 'width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--panel);color:var(--text);font-size:16px;margin-bottom:8px;'); inp.id = 'w1sf-price'; inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal'; c.appendChild(inp);
+  [[T.send, false, ' primary'], [T.free, true, '']].forEach(function (x) { const b = w1SfEl('button', x[0], '', 'order-action-btn' + x[2]); b.type = 'button'; b.dataset.w1sf = x[1] ? 'free' : 'send'; b.addEventListener('click', function () { w1SfSave(id, inp, x[1], b); }); c.appendChild(b); });
+  box.insertBefore(c, box.firstChild);
+  const pay = document.getElementById('order-amount-received-field'); if (pay) pay.appendChild(w1SfEl('div', T.payHint, 'font-size:12.5px;color:var(--text-muted);margin-top:6px;'));
+}
+// One question, answered by a tap: 'payment', 'shipping' or '' (closed).
+function w1SfAsk(title, help, buttons) {
+  return new Promise(function (done) {
+    const T = W1_SF_TEXT; const back = w1SfEl('div', '', 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;'); back.id = 'w1sf-ask'; back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-labelledby', 'w1sf-q');
+    const end = function (v) { back.remove(); done(v); }; const box = w1SfEl('div', '', 'background:var(--panel);color:var(--text);border-radius:16px;padding:16px;max-width:380px;width:100%;position:relative;');
+    const x = w1SfEl('button', '\u00d7', 'position:absolute;top:8px;right:10px;border:0;background:transparent;color:var(--text);font-size:22px;cursor:pointer;'); x.type = 'button'; x.setAttribute('aria-label', T.close); x.addEventListener('click', function () { end(''); }); box.appendChild(x);
+    const q = w1SfEl('div', title, 'font-weight:700;padding-right:28px;'); q.id = 'w1sf-q'; box.appendChild(q); box.appendChild(w1SfEl('div', help, 'font-size:13.5px;color:var(--text-muted);margin:6px 0 12px;'));
+    buttons.concat([['', T.cancel]]).forEach(function (b) { const e = w1SfEl('button', b[1], '', 'order-action-btn'); e.type = 'button'; e.dataset.w1sfAnswer = b[0] || 'cancel'; e.addEventListener('click', function () { end(b[0]); }); box.appendChild(e); });
+    back.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') end(''); }); back.appendChild(box); document.body.appendChild(back); x.focus();
+  });
+}
+// 'go': save it as a payment, as before. 'stop': closed, or it was the shipping price (then that is what is saved).
+async function w1SfCheck(id) {
+  const inp = document.getElementById('order-amount-received-input'); const raw = inp ? inp.value.trim() : ''; const n = Number(raw.replace(/[^\d.-]/g, '')); if (!raw || isNaN(n) || n <= 0) return 'go';   // empty, not a number, or a correction: as before
+  await refreshLoadedOrder(id); const o = w1SfOrder(id); if (!o) return 'go'; const T = W1_SF_TEXT; const open = Math.round(Math.max(0, (Number(o.order_total) || 0) - (Number(o.amount_received) || 0)) * 1e6) / 1e6; let a = 'payment';
+  if (w1SfWaits(o)) a = await w1SfAsk(T.askWaiting.replace('{n}', n.toLocaleString()), T.askWaitingHelp, [['payment', T.isPayment], ['shipping', T.isShipping]]);
+  else if (n > open + 0.005) a = await w1SfAsk(T.askMore.replace('{n}', n.toLocaleString()), T.askMoreHelp.replace('{open}', open.toLocaleString()), [['payment', T.yes]]);
+  if (a === 'shipping' && currentOrderId === id) await w1SfSave(id, { value: String(n) }, false, null);
+  return a === 'payment' && currentOrderId === id ? 'go' : 'stop';
+}
+(function () {
+  const show = window.openOrderDetail; window.openOrderDetail = async function (id) { const r = await show.apply(this, arguments); if (W1_SF.flag) w1SfShow(id); return r; };
+  ['saveAmountReceived', 'updateOrderStatus'].forEach(function (name) {   // a status button also saves an amount that is still in the payment box
+    const f = window[name]; let asking = false;
+    window[name] = async function () {
+      if (!W1_SF.flag || !currentOrderId) return f.apply(this, arguments); if (asking) return; asking = true; let a;
+      try { a = await w1SfCheck(currentOrderId); } finally { asking = false; }
+      if (a === 'go') return f.apply(this, arguments);
+    };
+  });
+})();
+</script>
+<!-- w1-shipping-first:js:end -->
 </body>
 </html>
