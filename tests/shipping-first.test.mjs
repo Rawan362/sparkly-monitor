@@ -92,3 +92,10 @@ test('the server asks too: the same question is not asked twice; another one is 
   // the server also sees something the question here did not say (now above the total, because another payment came in): its question is shown
   now = { amount: 5, total: 8, waiting: true }; r = await open(true, {}, asks(() => now)); await r.pay('5'); await r.page.waitForTimeout(250); assert.doesNotMatch(await r.page.textContent('#w1sf-ask'), /still open/); now = { amount: 9, total: 8, waiting: true }; await r.tap('[data-w1sf-answer="payment"]'); await r.page.waitForTimeout(300); assert.match(await r.page.textContent('#w1sf-ask'), /Test really 8\?/); await r.page.close();
 });
+test('Debts: a payment up to the total of a waiting order is not asked about again (it is already in the payment list); above the total it is', { skip }, async () => {
+  for (const [value, asks] of [[8, false], [9, true]]) {
+    const r = await open(true, {}, (b) => (b.action !== 'recordPayment' || b.confirmPayment ? { ok: true } : { ok: false, error: 'confirm_payment', message: 'Test?', seen: { amount: b.amountReceived, total: 8, waiting: true } }));
+    await r.page.evaluate((v) => { W1_SW.pausedUntil = Date.now() + 60000; currentDebtDetailOrders = [{ id: 'o1', order_total: v, amount_received: 0, remaining: v }]; currentDebtDetailPhone = 'test-1'; [['input', 'debt-payment-amount-input'], ['button', 'debt-record-payment-btn']].forEach(([tag, id]) => { if (!document.getElementById(id)) { const e = document.createElement(tag); e.id = id; document.body.appendChild(e); } }); document.getElementById('debt-payment-amount-input').value = String(v); recordDebtPayment(); }, value); await r.page.waitForTimeout(700);
+    assert.equal(await r.has('#w1sf-ask'), asks, String(value)); assert.equal(r.calls.filter((c) => c.action === 'recordPayment' && c.confirmPayment).length, asks ? 0 : 1); await r.page.close();
+  }
+});
