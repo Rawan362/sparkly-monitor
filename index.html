@@ -28879,11 +28879,11 @@ async function w1CnmCall(action, extra) {
   const code = j && (j.error || j.code); const said = j && typeof j.message === 'string' && j.message;
   return { ok: false, off: W1_CNM_DOOR.off.indexOf(code) >= 0, again: code === 'changed' || code === 'read_failed' || !said, message: said ? said.slice(0, 400) : W1_CNM_TEXT.failed };
 }
-// The view-only part: whatever labelled lines the door sends, in its order, as plain text. No list = nothing is drawn.
-function w1CnmCard(list, box) {
+// The view-only part: whatever labelled lines the door sends, in its order, as plain text; `cardMessage` is shown when the orders could not be read. Neither = nothing is drawn.
+function w1CnmCard(list, box, said) {
   const text = function (v) { return typeof v === 'string' ? v.trim() : typeof v === 'number' && isFinite(v) ? String(v) : ''; };
-  const rows = (Array.isArray(list) ? list : []).filter(function (x) { return x && typeof x === 'object' && text(x.value); }).slice(0, 60); if (!rows.length) return;
-  box.appendChild(w1CnmEl('h3', W1_CNM_TEXT.card)); box.appendChild(w1CnmEl('p', W1_CNM_TEXT.cardHint));
+  const rows = (Array.isArray(list) ? list : []).filter(function (x) { return x && typeof x === 'object' && text(x.value); }).slice(0, 60); if (!rows.length && !text(said)) return;
+  box.appendChild(w1CnmEl('h3', W1_CNM_TEXT.card)); if (rows.length) box.appendChild(w1CnmEl('p', W1_CNM_TEXT.cardHint)); if (text(said)) box.appendChild(w1CnmEl('p', text(said).slice(0, 300), 'w1cnm-said'));
   rows.forEach(function (x) { const r = w1CnmEl('div', '', 'w1cnm-fact'); if (text(x.label)) r.appendChild(w1CnmEl('span', text(x.label).slice(0, 80))); const v = w1CnmEl('div', text(x.value).slice(0, 1000)); v.dir = 'auto'; r.appendChild(v); box.appendChild(r); });
 }
 function w1CnmSay(t, bad) { const m = document.getElementById('w1cnm-msg'); if (m) { m.textContent = t || ''; m.className = bad ? 'err' : ''; } }
@@ -28892,7 +28892,7 @@ async function w1CnmLoad(phone, say, undoId) {
   if (!W1_CNM.flag || !phone) return; const turn = ++W1_CNM.turn; let j; try { j = await w1CnmCall('get', { phone: phone }); } catch (e) { return; }
   const host = document.getElementById('profile-content'); if (turn !== W1_CNM.turn || !host) return; // another profile was opened meanwhile
   const old = document.getElementById('w1cnm'); if (old) old.remove(); if (j.off) return;
-  const box = w1CnmEl('div', '', 'profile-section'); box.id = 'w1cnm'; if (j.ok) w1CnmCard(j.card, box); box.appendChild(w1CnmEl('h3', W1_CNM_TEXT.title));
+  const box = w1CnmEl('div', '', 'profile-section'); box.id = 'w1cnm'; if (j.ok) w1CnmCard(j.card, box, j.cardMessage); box.appendChild(w1CnmEl('h3', W1_CNM_TEXT.title));
   const msg = w1CnmEl('div', ''); msg.id = 'w1cnm-msg'; msg.setAttribute('role', 'status'); const ask = w1CnmEl('div', '', 'w1cnm-btns'); ask.id = 'w1cnm-ask';
   const again = function () { delete W1_CNM.drafts[phone]; w1CnmLoad(phone); };
   if (!j.ok) { box.appendChild(msg); box.appendChild(ask); host.appendChild(box); w1CnmSay(j.message, true); ask.appendChild(w1CnmBtn(W1_CNM_TEXT.again, 'again', again)); return; }

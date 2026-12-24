@@ -105,3 +105,7 @@ test('ON: the card shows the lines of the door in order as plain text with no ed
   await type(page, 'sellerNote', 'c'); await tap(page, 'save'); assert.deepEqual(Object.keys(calls[1]).sort(), ['action', 'digest', 'phone', 'sellerNote', 'token']); assert.equal((await facts()).length, 3);
   for (const x of [undefined, [], 'x', [{ label: 'a' }]]) { card = x; await show(page); assert.equal((await facts()).length, 0); assert.ok(!/Customer card/.test(await page.evaluate(() => document.getElementById('w1cnm').textContent))); assert.equal(await val(page, 'aiNote'), 'b'); } await page.close();
 });
+test('ON: when the orders cannot be read the words of the door are shown and the notes still work', { skip }, async () => {
+  const d = door('a', 'b'); const { page } = await open(true, (b) => { const r = d(b); if (b.action === 'memoryGet') r.json.cardMessage = 'Test: orders not read.'; return r; }); await show(page);
+  assert.equal(await page.evaluate(() => document.querySelector('.w1cnm-said').textContent), 'Test: orders not read.'); assert.equal(await page.evaluate(() => document.querySelectorAll('.w1cnm-fact').length), 0); assert.equal(await val(page, 'aiNote'), 'b'); assert.ok(await has(page, 'save')); await page.close();
+});
