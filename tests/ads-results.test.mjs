@@ -77,3 +77,7 @@ test('ON: an unreadable time zone shows the words of the door and Try again, whi
   let n = 0; const { page, calls } = await open(true, (b) => (n++ ? door(b) : { json: { ok: false, code: 'timeZoneUnreadable', message: 'Test: zone not read.', why: 'x' } })); await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(400);
   assert.equal(await txt(page, '#w1ars-note'), 'Test: zone not read.'); await page.evaluate(() => document.querySelector('.w1ars-retry').click()); await page.waitForTimeout(400); assert.deepEqual(calls[1], calls[0]); assert.match(await txt(page, '#w1ars-body'), /Reported by Meta/); assert.equal(await page.evaluate(() => W1_ARS.stack.length), 1); await page.close();
 });
+test('ON: the first and last day are shown when the door sends them, one day once, nothing when missing or odd', { skip }, async () => {
+  const days = async (x) => { const { page } = await open(true, (b) => ({ json: Object.assign({}, door(b).json, { timeZone: 'Test/Zone' }, x) })); await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(400); const t = await page.evaluate(() => { const z = document.querySelector('.w1ars-days'); return z ? z.textContent : null; }); await page.close(); return t; };
+  assert.equal(await days({ since: '2026-01-02', until: '2026-01-08' }), '2026-01-02 to 2026-01-08'); assert.equal(await days({ since: '2026-01-08', until: '2026-01-08' }), '2026-01-08'); assert.equal(await days({}), null); assert.equal(await days({ since: 'x', until: null }), null);
+});

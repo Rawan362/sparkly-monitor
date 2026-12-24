@@ -28866,7 +28866,7 @@ window.w1MdOpen = w1MdOpen;
 const W1_ARS = { flag: false, seq: 0, range: 'last_7d', stack: [] };
 const W1_ARS_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-read', ranges: ['today', 'yesterday', 'last_7d', 'last_30d'], levelNext: { campaigns: 'adsets', adsets: 'ads', ads: 'ad_detail' } };
 const W1_ARS_TEXT = {
-  title: 'Ads results', open: 'Ads results...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...', retry: 'Try again', zone: ['Days are in ', ' time, your ad account\'s time zone.'],
+  title: 'Ads results', open: 'Ads results...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...', retry: 'Try again', to: ' to ', zone: ['Days are in ', ' time, your ad account\'s time zone.'],
   ranges: { today: 'Today', yesterday: 'Yesterday', last_7d: 'Last 7 days', last_30d: 'Last 30 days' },
   fromMeta: 'From Meta', ownOrders: 'Your own orders', spend: 'Spent', impressions: 'Shown', clicks: 'Clicks', conversations: 'Conversations', perConv: 'Cost per conversation',
   delivered: 'Delivered orders', revenue: 'Revenue', profit: 'Calculated profit', campaigns: 'Campaigns', adsets: 'Ad sets', ads: 'Ads', none: 'Nothing to show for this period.',
@@ -28893,7 +28893,7 @@ async function w1ArsCall(action, extra) {
 }
 // The days follow the ad account's own time zone (F2, SELLER_TIME_ZONE). Field missing (switch off) or null = no line, never a guess; a note of the door is shown as it is.
 function w1ArsZoneBad(j) { return !!j && (j.code === 'timeZoneUnreadable' || j.error === 'timeZoneUnreadable'); }
-function w1ArsZone(j, body) { const t = typeof j.timeZone === 'string' && j.timeZone ? W1_ARS_TEXT.zone[0] + j.timeZone.slice(0, 64) + W1_ARS_TEXT.zone[1] : (typeof j.timeZoneNote === 'string' ? j.timeZoneNote.slice(0, 300) : ''); if (t) body.insertBefore(w1ArsEl('p', t, 'w1ars-sub w1ars-zone'), body.firstChild); }
+function w1ArsZone(j, body) { const t = typeof j.timeZone === 'string' && j.timeZone ? W1_ARS_TEXT.zone[0] + j.timeZone.slice(0, 64) + W1_ARS_TEXT.zone[1] : (typeof j.timeZoneNote === 'string' ? j.timeZoneNote.slice(0, 300) : ''); const d = /^\d{4}-\d\d-\d\d$/; if (t && d.test(j.since) && d.test(j.until)) body.insertBefore(w1ArsEl('p', j.since === j.until ? j.since : j.since + W1_ARS_TEXT.to + j.until, 'w1ars-sub w1ars-days'), body.firstChild); if (t) body.insertBefore(w1ArsEl('p', t, 'w1ars-sub w1ars-zone'), body.firstChild); }
 function w1ArsRetry(fn) { const b = w1ArsEl('button', W1_ARS_TEXT.retry, 'w1ars-btn w1ars-retry'); b.type = 'button'; b.addEventListener('click', fn); return b; }
 function w1ArsTile(label, value) { const t = w1ArsEl('div', '', 'w1ars-tile'); t.appendChild(w1ArsEl('b', value)); t.appendChild(w1ArsEl('span', label)); return t; }
 function w1ArsHidden(j, body) { const m = j && j.amountsHiddenReason && typeof j.amountsHiddenReason.message === 'string' ? j.amountsHiddenReason.message : (j && j.currencySupported === false && typeof j.currencyNotice === 'string' ? j.currencyNotice : ''); if (m) body.appendChild(w1ArsEl('p', m.slice(0, 300), 'w1ars-sub')); }
