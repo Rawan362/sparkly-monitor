@@ -27345,7 +27345,7 @@ async function w1AsCall(action, extra) {
     if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1AsSafe(j.message, 400) };
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1AsSafe(j.message, 400), retryAfterSeconds: j.retryAfterSeconds };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -28996,5 +28996,57 @@ window.recordDebtPayment = async function() {
 };
 </script>
 <!-- w1-debt-once:js:end -->
+<!-- w1-meta-busy:js:start - Ads setup and Ads changes: show the "Meta is busy" words of the door and hold the buttons until the wait is over -->
+<script>
+// The doors seller-ads-setup and seller-ads-changes (F2, switch ADS_META_READ_REUSE) may answer { ok:false, code:'meta_busy', message, retryAfterSeconds }.
+// Then the message is shown as it is, the steps and ticks stay as they were, and the buttons that ask Meta again are held until the wait is over.
+// Nothing is ever sent again by itself. Confirm and Cancel of an open change are not held. With the switch off both screens work exactly as before.
+const W1_MB = { flag: false, code: 'meta_busy', maxWait: 3600, as: { until: 0, answer: null, timer: 0 }, acg: { until: 0, answer: null, timer: 0 } };
+const W1_MB_TEXT = { again: 'Try again', busy: 'Facebook is busy with too many requests right now. Nothing was changed. Try again in a moment.' };
+function w1MbWaiting(k) { return W1_MB.flag && Date.now() < W1_MB[k].until; }
+function w1MbWords(r) { return r && typeof r.message === 'string' && r.message ? r.message.slice(0, 400) : W1_MB_TEXT.busy; }
+function w1MbButtons(k) {
+  if (k === 'as') return Array.from(document.querySelectorAll('#w1-as-card button'));
+  const keep = [W1_ACG_TEXT.cancel, W1_ACG_TEXT.refresh]; const panel = document.getElementById('w1-acg-panel');
+  return Array.from(document.querySelectorAll('[data-w1-acg]')).filter(function (b) { return keep.indexOf(b.getAttribute('data-w1-acg')) < 0 && !(panel && panel.contains(b)); });
+}
+// Holds the buttons that are on the screen now; only a button held here is freed again.
+function w1MbHold(k) { if (w1MbWaiting(k)) w1MbButtons(k).forEach(function (b) { if (!b.disabled) { b.disabled = true; b.setAttribute('data-w1-mb', k); } }); }
+function w1MbFree(k) { document.querySelectorAll('[data-w1-mb="' + k + '"]').forEach(function (b) { b.disabled = false; b.removeAttribute('data-w1-mb'); }); }
+function w1MbNote(k, r) {
+  const s = Number(r.retryAfterSeconds); const wait = Math.min(isFinite(s) && s > 0 ? s : 1, W1_MB.maxWait) * 1000; const st = W1_MB[k];
+  st.until = Date.now() + wait; st.answer = r; clearTimeout(st.timer); st.timer = setTimeout(function () { st.until = 0; w1MbFree(k); }, wait);
+}
+(function () {
+  const asCall = window.w1AsCall; const asLoad = window.w1AsLoad; const asMsg = window.w1AsMsg; const asPage = window.w1AsPageNote;
+  if ([asCall, asLoad, asMsg, asPage].every(function (f) { return typeof f === 'function'; })) {
+    window.w1AsCall = async function () {
+      if (w1MbWaiting('as')) return W1_MB.as.answer;
+      const r = await asCall.apply(this, arguments); if (W1_MB.flag && r && r.code === W1_MB.code) w1MbNote('as', r); return r;
+    };
+    // A busy Meta is not a wrong step: the words are not red.
+    window.w1AsMsg = function (text, isError) { const out = asMsg.call(this, text, isError && !w1MbWaiting('as')); w1MbHold('as'); return out; };
+    window.w1AsPageNote = function (text, isError, more) { const busy = w1MbWaiting('as') && text === W1_AS_TEXT.pagesFail; const out = asPage.call(this, busy ? w1MbWords(W1_MB.as.answer) : text, isError && !busy, more); w1MbHold('as'); return out; };
+    // The first check was busy: the older code hides the whole card. Here the card says why, with Try again.
+    window.w1AsLoad = async function () {
+      const out = await asLoad.apply(this, arguments); const card = document.getElementById('w1-as-card');
+      if (!w1MbWaiting('as') || W1_AS.off || !card || card.style.display !== 'none') return out;
+      card.textContent = ''; card.style.display = ''; card.setAttribute('data-state', 'busy'); card.appendChild(w1AsEl('div', W1_AS_TEXT.title, 'font-weight:600;font-size:15px;'));
+      const msg = w1AsEl('div', '', 'font-size:13px;margin:6px 0;min-height:18px;'); msg.id = 'w1-as-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+      card.appendChild(w1AsBtn(W1_MB_TEXT.again, function () { w1AsRun({}); })); window.w1AsMsg(w1MbWords(W1_MB.as.answer), false); return out;
+    };
+  }
+  const cgCall = window.w1AcgCall; const cgText = window.w1AcgErrorText; const cgMsg = window.w1AcgMsg;
+  if ([cgCall, cgText, cgMsg].every(function (f) { return typeof f === 'function'; })) {
+    window.w1AcgCall = async function (action) {
+      if (action === 'prepare' && w1MbWaiting('acg')) return W1_MB.acg.answer;
+      const r = await cgCall.apply(this, arguments); if (W1_MB.flag && r && r.code === W1_MB.code) w1MbNote('acg', r); return r;
+    };
+    window.w1AcgErrorText = function (r) { return W1_MB.flag && r && r.code === W1_MB.code ? w1MbWords(r) : cgText.apply(this, arguments); };
+    window.w1AcgMsg = function () { const out = cgMsg.apply(this, arguments); w1MbHold('acg'); return out; };
+  }
+})();
+</script>
+<!-- w1-meta-busy:js:end -->
 </body>
 </html>
