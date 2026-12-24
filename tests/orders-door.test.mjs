@@ -152,6 +152,14 @@ test('shipping price: the Orders box and the notification card use submitShippin
   await page.close(); await w.page.close();
 });
 
+test('payment: a device that gives no time zone leaves tz out (the door refuses an empty one); a known one is still sent', { skip }, async () => {
+  for (const zone of [null, 'Asia/Baghdad']) {
+    const { page, door, alerts } = await open();
+    await page.evaluate(async (z) => { const real = Intl.DateTimeFormat; Intl.DateTimeFormat = function() { return { resolvedOptions: () => ({ timeZone: z || undefined }) }; }; try { await recordOrderPayment('o1', 'add', 5); } finally { Intl.DateTimeFormat = real; } }, zone);
+    assert.deepEqual(door[0].body, Object.assign({ token: T, action: 'recordPayment', orderId: 'o1', amountReceived: 15 }, zone ? { tz: zone } : {})); assert.equal(alerts.length, 0); await page.close();
+  }
+});
+
 test('mark shipped from the Orders box: setStatus SHIPPED', { skip }, async () => {
   const { page, door, direct } = await open();
   await page.evaluate(async () => { ordersBoxOrders = [{ id: 'o1' }]; await markBoxOrderShipped('o1', null, false); });
