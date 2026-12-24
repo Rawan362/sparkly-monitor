@@ -90,3 +90,10 @@ for (const flag of [false, true]) test('real browser rules: a door that is off a
     up = 'on'; seen.length = 0; assert.equal(await run(), 'door'); assert.equal(seen.filter((x) => x.includes('setStatus')).length, 1);
   } finally { await page.close(); far.close(); near.close(); far.closeAllConnections(); near.closeAllConnections(); }
 });
+
+test('chats door: archive, block, AI pause, clear and the forwarded mark use the older way when it is off (ON); a lost answer never does', { skip }, async () => {
+  const go = (x) => x.page.evaluate(async () => { const out = []; for (const [a, b] of [['setFlag', { field: 'archived', value: true }], ['setFlag', { field: 'blocked', value: true }], ['setAi', { active: false }], ['clearCheck', {}], ['markForwarded', { waMessageId: 'w1' }]]) { W1_CH.fallback = false; try { out.push((await w1ChTry(a, Object.assign({ phone: '100' }, b))) === null ? 'older' : 'door'); } catch (e) { out.push(e.message); } } return out; });
+  const off = await open(false, 'nocors'); assert.deepEqual(await go(off), Array(5).fill(NET)); await off.page.close();
+  const on = await open(true, 'nocors'); assert.deepEqual(await go(on), Array(5).fill('older')); assert.equal(on.real.length, 0); await on.page.close();
+  const lost = await open(true, 'lost'); assert.deepEqual(await go(lost), Array(5).fill(LOST)); await lost.page.close();
+});
