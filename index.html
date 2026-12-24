@@ -28792,6 +28792,25 @@ async function w1CulForm(orderId) {
 })();
 </script>
 <!-- w1-order-currency:js:end -->
+<!-- w1-large-shipping:js:start - "Are you sure?" when the typed shipping price is larger than the items total (P1's question in the orders door) -->
+<script>
+// Own switch, OFF. With it on, submitShipping and saveOrder carry askIfLarge:true. The door then may answer confirm_shipping with a plain question and saves nothing; Yes sends the same request without askIfLarge.
+// It only asks and never blocks. A door that does not know the field ignores it, so either side can go live first.
+const W1_LSQ = { flag: false, actions: ['submitShipping', 'saveOrder'], code: 'confirm_shipping' };
+const W1_LSQ_TEXT = { ask: 'This shipping price is larger than the items on the order. Are you sure?', no: 'nothing was saved, you can change the shipping price.' };
+(function () {
+  if (typeof w1OrCall !== 'function') return; const f = w1OrCall;
+  w1OrCall = async function (action, extra) {
+    if (!W1_LSQ.flag || W1_LSQ.actions.indexOf(action) < 0) return f.apply(this, arguments);
+    try { return await f(action, Object.assign({}, extra, { askIfLarge: true })); } catch (e) {
+      if (!e || e.code !== W1_LSQ.code) throw e;
+      if (window.confirm(e.message && e.message !== W1_OR_TEXT.failed ? String(e.message).slice(0, 400) : W1_LSQ_TEXT.ask)) return f(action, extra);
+      const no = new Error(W1_LSQ_TEXT.no); no.code = 'not_confirmed'; throw no;
+    }
+  };
+})();
+</script>
+<!-- w1-large-shipping:js:end -->
 <!-- w1-market-defaults:js:start - admin market defaults: free-text default rules per market (data from the door, no fixed field names) -->
 <style>
 /* w1-market-defaults:css:start - the market defaults window (theme tokens only) */
