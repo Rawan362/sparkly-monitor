@@ -85,3 +85,12 @@ test('business chats: a rename without a confirmation offers Undo at the same pa
   await go(); assert.equal(await btn(), ''); await page.evaluate(() => w1BcUndo()); assert.deepEqual(calls.filter((c) => c[1].action === 'undo').map((c) => [c[0], c[1].undoId]), [['seller-business-chats', 'u-1']]);
   say = { ok: false, error: 'save_failed', message: 'Test not confirmed.', undoId: 'u-2' }; await go(); assert.equal(await btn(), 'none'); assert.equal(direct.length, 0); await page.close();
 });
+test('Undo while the first change is still running: the message is shown, the button stays with the same id, the list is read again; then Undo works', { skip }, async () => {
+  let busy = true; const undo = () => (busy ? { ok: false, error: 'busy', message: 'Test still working.' } : { ok: true });
+  const { page, calls } = await open(true, (d, b) => (d === 'seller-chats-read' ? LIST(false) : d === 'seller-business-read' && b.action === 'conversations' ? { ok: true, conversations: [] } : d !== 'seller-chats' && d !== 'seller-business-chats' ? null : b.action === 'undo' ? undo() : LOST));
+  const note = (n) => page.evaluate((x) => [document.getElementById(x + '-note-msg').textContent, document.getElementById(x + '-undo-btn').style.display], n); const undos = (d) => calls.filter((c) => c[0] === d && c[1].action === 'undo').map((c) => c[1].undoId);
+  const lists = () => calls.filter((c) => c[1].action === 'chatList').length; const before = lists(); await page.evaluate(() => updateClientStatusField('test-1', 'archived', true)); await page.waitForTimeout(200); assert.ok(lists() > before);
+  await page.evaluate(() => w1ChUndo()); assert.deepEqual(await note('w1-ch'), ['Test still working.', '']);
+  await page.evaluate(() => w1BcRun('chats', 'rename', { conversationId: 'c1', title: 'Test' }, () => {}).catch(() => {})); await page.evaluate(() => w1BcUndo()); assert.deepEqual(await note('w1-bc'), ['Test still working.', '']);
+  busy = false; await page.evaluate(() => w1ChUndo()); await page.evaluate(() => w1BcUndo()); assert.deepEqual(undos('seller-chats'), ['u-1', 'u-1']); assert.deepEqual(undos('seller-business-chats'), ['u-1', 'u-1']); assert.equal((await note('w1-ch'))[1], 'none'); assert.equal((await note('w1-bc'))[1], 'none'); await page.close();
+});

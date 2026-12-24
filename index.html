@@ -28846,6 +28846,7 @@ const W1_SV = { flag: false, errors: { chats: null, business: null }, moreMessag
 const W1_SV_TEXT = { chats: 'Older chats are not shown.', messages: 'Older messages are not shown.' };
 function w1SvLine(id, text) { const d = document.createElement('div'); d.id = id; d.textContent = text; d.style.cssText = 'text-align:center;color:var(--text-muted);font-size:12.5px;padding:10px;'; return d; }
 function w1SvKeep(kind, e, door) { W1_SV.errors[kind] = W1_SV.flag && e && e.code === 'unconfirmed' && typeof e.undoId === 'string' && e.undoId ? { text: e.message, id: e.undoId, door: door || '' } : null; }
+function w1SvBusy(kind, e, extra, door) { if (W1_SV.flag && e && e.code === 'busy' && extra && extra.undoId) W1_SV.errors[kind] = { text: e.message, id: extra.undoId, door: door || '' }; }   // the first change is still running: the same Undo can be tried again
 function w1SvTake(kind, text, isError, undoId) { const k = W1_SV.errors[kind]; W1_SV.errors[kind] = null; return isError && !undoId && k && k.text === text ? k : null; }
 (function() {
   const read = window.w3ChatsRead; const draw = window.renderConvoList; let more = false;
@@ -28865,19 +28866,30 @@ function w1SvTake(kind, text, isError, undoId) { const k = W1_SV.errors[kind]; W
     if (last.more && last.id === String(id) && activeConversationId === id && box && !document.getElementById('w1-sv-messages')) box.insertBefore(w1SvLine('w1-sv-messages', W1_SV_TEXT.messages), box.firstChild);
     return r;
   };
+  // The note with an Undo on something not confirmed stays two minutes (the server may ask to try again in a minute), and the list is read again.
+  function stay(state, id) { clearTimeout(state.timer); state.timer = setTimeout(function() { const bar = document.getElementById(id); if (bar) bar.style.display = 'none'; state.undoId = ''; }, 120000); }
+  function again(load) { if (typeof load === 'function') Promise.resolve().then(load).catch(function() {}); }
   const chat = window.w1ChCall; const chatNote = window.w1ChNote;
-  window.w1ChCall = async function(action) {
+  window.w1ChCall = async function(action, extra) {
     W1_SV.errors.chats = null;
     try { return await chat.apply(this, arguments); } catch (e) {
-      if (action !== 'undo') w1SvKeep('chats', e);
+      if (action === 'undo') w1SvBusy('chats', e, extra); else w1SvKeep('chats', e);
       if (action === 'setAi' && W1_SV.errors.chats) window.w1ChNote(e.message, true);   // this screen says it in an alert, which has no Undo
       throw e;
     }
   };
-  window.w1ChNote = function(text, isError, undoId) { const k = w1SvTake('chats', text, isError, undoId); return chatNote.call(this, text, isError, k ? k.id : undoId); };
+  window.w1ChNote = function(text, isError, undoId) {
+    const k = w1SvTake('chats', text, isError, undoId); const r = chatNote.call(this, text, isError, k ? k.id : undoId);
+    if (k) { stay(W1_CH, 'w1-ch-note'); again(window.loadConversations); } return r;
+  };
   const bc = window.w1BcTry; const bcNote = window.w1BcNote;
-  window.w1BcTry = async function(door, action) { W1_SV.errors.business = null; try { return await bc.apply(this, arguments); } catch (e) { if (action !== 'undo') w1SvKeep('business', e, door); throw e; } };
-  window.w1BcNote = function(text, isError, undoId, door) { const k = w1SvTake('business', text, isError, undoId); return bcNote.call(this, text, isError, k ? k.id : undoId, k ? k.door : door); };
+  window.w1BcTry = async function(door, action, extra) { W1_SV.errors.business = null; try { return await bc.apply(this, arguments); } catch (e) { if (action === 'undo') w1SvBusy('business', e, extra, door); else w1SvKeep('business', e, door); throw e; } };
+  window.w1BcNote = function(text, isError, undoId, door) {
+    const k = w1SvTake('business', text, isError, undoId); const r = bcNote.call(this, text, isError, k ? k.id : undoId, k ? k.door : door);
+    if (k) { stay(W1_BC, 'w1-bc-note'); again(window.loadBusinessChatConversationList); } return r;
+  };
+  const bcUndo = window.w1BcUndo;
+  window.w1BcUndo = async function() { const r = await bcUndo.apply(this, arguments); const k = W1_SV.errors.business; if (k) window.w1BcNote(k.text, true); return r; };
 })();
 </script>
 <!-- w1-server-answers:js:end -->
