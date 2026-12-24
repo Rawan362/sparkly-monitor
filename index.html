@@ -28838,5 +28838,127 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-customer-price:js:start - Customer profile: a price the seller promised this customer, confirmed with one tap (seller-customers door: priceGet, priceSave, priceSkip, priceRemove) -->
+<style>
+/* w1-customer-price:css:start */
+#w1cp { display: flex; flex-direction: column; gap: 8px; }
+#w1cp p { margin: 0; overflow-wrap: anywhere; }
+#w1cp .w1cp-note { font-size: 13px; color: var(--text-muted); }
+#w1cp .w1cp-note.err { color: var(--danger, var(--text)); }
+#w1cp .w1cp-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#w1cp button, #w1cp input, #w1cp select { min-height: 44px; min-width: 44px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; }
+#w1cp input, #w1cp select { width: 100%; }
+#w1cp button { cursor: pointer; }
+#w1cp button.main { border: 2px solid var(--accent, var(--text)); }
+#w1cp button:disabled { opacity: 0.5; cursor: default; }
+/* w1-customer-price:css:end */
+</style>
+<script>
+// Nothing is shown while the door says price_off (or does not know the action) and when there is nothing to say. Nothing is guessed: what the door is not sure of is left empty for the seller to choose.
+const W1_CP = { flag: false, turn: 0 };
+const W1_CP_TEXT = {
+  title: 'Special price for this customer', one: ' for one ', of: ' of ', piece: 'piece', next: 'For the next order only.', remove: 'Remove', sure: 'Remove this special price? Your list price counts again.',
+  yes: 'Yes, use this price', skip: 'No special price', save: 'Save this price', wrote: 'You wrote: ', product: 'Product', price: 'Price for one', currency: 'Currency', choose: 'Choose...', fill: 'Choose the product, the price and the currency first.', noProducts: 'Your products could not be loaded. Close the customer and open it again.'
+};
+function w1CpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1CpBtn(text, name, fn, main) { const b = w1CpEl('button', text, main ? 'main' : ''); b.type = 'button'; b.setAttribute('data-w1cp', name); b.addEventListener('click', fn); return b; }
+async function w1CpLoad(phone, turn, say, bad) {
+  let j; try { j = await w1CuCall('priceGet', { phone: phone }); } catch (e) { if (e && e.code === 'read_failed') { j = { prices: [] }; say = say || e.message; bad = true; } else if (say) { j = { prices: [] }; } else return; }
+  const s = j.suggestion && typeof j.suggestion === 'object' ? j.suggestion : null; let all = null;
+  if (s && s.ready !== true) { try { all = await sb('seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&select=id,product_name&order=product_name.asc&limit=1000'); } catch (e) { all = null; } }
+  const host = document.getElementById('profile-content'); if (turn !== W1_CP.turn || !host) return; const old = document.getElementById('w1cp'); if (old) old.remove();
+  const prices = Array.isArray(j.prices) ? j.prices : []; if (!prices.length && !s && !say) return;
+  const T = W1_CP_TEXT; const box = w1CpEl('div', '', 'profile-section'); box.id = 'w1cp'; box.appendChild(w1CpEl('h3', T.title)); const note = w1CpEl('p', say || '', 'w1cp-note' + (bad ? ' err' : '')); note.setAttribute('role', 'status');
+  // One change at a time; afterwards the card is read again, so it always shows what is really saved.
+  const act = async function(action, extra) { box.querySelectorAll('button').forEach(function(b) { b.disabled = true; }); let m; let err = false; try { m = (await w1CuCall(action, Object.assign({ phone: phone }, extra))).message; } catch (e) { m = e.message; err = true; } if (turn === W1_CP.turn) await w1CpLoad(phone, turn, m, err); };
+  prices.forEach(function(p) { const r = w1CpEl('div', '', 'w1cp-row'); r.appendChild(w1CpEl('span', String(p.text || '') + T.one + (p.unit || T.piece) + T.of + String(p.product || '') + '. ' + T.next)); r.appendChild(w1CpBtn(T.remove, 'remove', function() { if (confirm(T.sure)) act('priceRemove', { priceId: p.id }); })); box.appendChild(r); });
+  if (s) {
+    const amounts = Array.isArray(s.amounts) ? s.amounts : []; const products = Array.isArray(s.products) ? s.products : []; box.appendChild(w1CpEl('p', String(s.text || ''))); const bar = w1CpEl('div', '', 'w1cp-row');
+    if (s.ready === true && products[0] && amounts[0]) bar.appendChild(w1CpBtn(T.yes, 'yes', function() { act('priceSave', { productId: String(products[0].id), price: String(amounts[0].price), currency: amounts[0].currency }); }, true));
+    else {
+      const words = amounts.map(function(a) { return a && a.text; }).filter(Boolean).join(', '); if (words) box.appendChild(w1CpEl('p', T.wrote + words, 'w1cp-note'));
+      const field = function(name, e) { const l = w1CpEl('label', T[name], 'w1cp-note'); e.id = 'w1cp-' + name; l.htmlFor = e.id; box.appendChild(l); box.appendChild(e); return e; };
+      const known = products.map(function(p) { return { id: String(p.id), name: String(p.name) }; }); const rest = (all || []).filter(function(p) { return !known.some(function(k) { return k.id === String(p.id); }); }).map(function(p) { return { id: String(p.id), name: String(p.product_name || '') }; });
+      const pr = field('product', document.createElement('select')); pr.appendChild(new Option(T.choose, '')); known.concat(rest).forEach(function(p) { pr.appendChild(new Option(p.name, p.id)); }); if (known.length === 1) pr.value = known[0].id; if (!known.length && !all) box.appendChild(w1CpEl('p', T.noProducts, 'w1cp-note err'));
+      const am = field('price', document.createElement('input')); am.inputMode = 'decimal'; am.maxLength = 20; const only = amounts.length === 1 ? amounts[0] : null; if (only && only.price) am.value = String(only.price);
+      const cu = field('currency', document.createElement('select')); cu.appendChild(new Option(T.choose, '')); const list = Array.isArray(j.currencies) ? j.currencies : []; list.forEach(function(c) { cu.appendChild(new Option(c, c)); }); if (only && only.currency) cu.value = only.currency; else if (list.length === 1) cu.value = list[0];
+      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } act('priceSave', { productId: pr.value, price: am.value.trim(), currency: cu.value }); }, true));
+    }
+    bar.appendChild(w1CpBtn(T.skip, 'skip', function() { act('priceSkip', {}); })); box.appendChild(bar);
+  }
+  box.appendChild(note); host.appendChild(box);
+}
+(function() {
+  const open = window.openProfile; const close = window.closeProfile;
+  window.openProfile = async function(phone) { const turn = ++W1_CP.turn; const out = await open.apply(this, arguments); if (W1_CP.flag && turn === W1_CP.turn) w1CpLoad(phone, turn); return out; };
+  window.closeProfile = function() { W1_CP.turn++; return close.apply(this, arguments); };
+})();
+</script>
+<!-- w1-customer-price:js:end -->
+<!-- w1-waiting-customers:js:start - After the AI is turned on: who is still waiting, and one tap lets the AI answer them (seller-customers door: waitingList, waitingAnswer) -->
+<style>
+/* w1-waiting-customers:css:start */
+#w1wl-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1wl-overlay.open { display: flex; }
+#w1wl-box { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+#w1wl-head { display: flex; align-items: center; gap: 8px; }
+#w1wl-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1wl-box p { margin: 0; }
+#w1wl-list { display: flex; flex-direction: column; gap: 6px; }
+.w1wl-row { display: flex; gap: 10px; align-items: center; min-height: 44px; border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 8px 10px; overflow-wrap: anywhere; }
+.w1wl-row input { width: 22px; height: 22px; flex: none; }
+.w1wl-sub { display: block; font-size: 13px; color: var(--text-muted); }
+#w1wl-note.err { color: var(--danger, var(--text)); }
+.w1wl-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; padding: 8px 14px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.w1wl-btn.main { border: 2px solid var(--accent, var(--text)); }
+.w1wl-btn:disabled { opacity: 0.5; cursor: default; }
+/* w1-waiting-customers:css:end */
+</style>
+<script>
+// Asked only after the seller turned the AI on (for everybody: the whole list; for one chat: that customer only). The AI answers nobody before the seller's own tap here. Off at the door = nothing is shown.
+const W1_WL = { flag: false, turn: 0, only: null, atOnce: 10 };
+const W1_WL_TEXT = {
+  title: 'Customers waiting for an answer', intro: 'These customers wrote while the AI was off. Choose who the AI answers now.', close: 'Close', done: 'Done', again: 'Refresh', go: 'Let the AI answer', one: ' message, since ', many: ' messages, since ', started: 'The AI is answering.', most: 'One tap can start at most this many answers: ', sending: 'Starting...', none: 'Nobody is waiting for an answer.', noTap: 'The AI cannot answer these customers now. The reason is next to each name.'
+};
+function w1WlEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1WlBtn(text, id, fn, main) { const b = w1WlEl('button', text, 'w1wl-btn' + (main ? ' main' : ''), id); b.type = 'button'; b.addEventListener('click', fn); return b; }
+function w1WlNote(t, bad) { const n = document.getElementById('w1wl-note'); if (n) { n.textContent = t || ''; n.className = bad ? 'err' : ''; } }
+function w1WlClose() { W1_WL.turn++; const o = document.getElementById('w1wl-overlay'); if (o) o.remove(); }
+function w1WlPicked() { return Array.from(document.querySelectorAll('#w1wl-list input:checked')); }
+function w1WlCount() { const n = w1WlPicked().length; const b = document.getElementById('w1wl-go'); if (b) { b.disabled = n === 0; b.textContent = W1_WL_TEXT.go + (n ? ' (' + n + ')' : ''); } }
+// only: one phone number, or null for everybody. byHand: the seller tapped Refresh, so an empty list is said too.
+async function w1WlAsk(only, byHand) {
+  if (!W1_WL.flag) return; const turn = ++W1_WL.turn; W1_WL.only = only; let j; let bad = '';
+  try { j = await w1CuCall('waitingList', {}); } catch (e) { if (!byHand && !(e && e.code === 'read_failed')) return; j = { customers: [] }; bad = e.message; }
+  if (turn !== W1_WL.turn) return; const digits = function(v) { return String(v || '').replace(/\D/g, ''); };
+  const rows = (Array.isArray(j.customers) ? j.customers : []).filter(function(c) { return c && typeof c.phone === 'string' && (!only || (digits(c.phone) === digits(only) && c.reason !== 'ai_off')); });
+  if (!rows.length && !bad && !byHand) return; if (Number(j.atOnce) > 0) W1_WL.atOnce = Number(j.atOnce); w1WlDraw(rows, bad || (rows.length ? (j.incomplete === true ? String(j.message || '') : '') : W1_WL_TEXT.none), !!bad);
+}
+function w1WlDraw(rows, note, bad) {
+  const T = W1_WL_TEXT; const old = document.getElementById('w1wl-overlay'); if (old) old.remove(); const o = w1WlEl('div', '', 'open', 'w1wl-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1wl-title');
+  const box = w1WlEl('div', '', '', 'w1wl-box'); const head = w1WlEl('div', '', '', 'w1wl-head'); head.appendChild(w1WlEl('h2', T.title, '', 'w1wl-title')); const x = w1WlBtn('\u00d7', 'w1wl-close', w1WlClose); x.setAttribute('aria-label', T.close); head.appendChild(x); box.appendChild(head);
+  if (rows.length) box.appendChild(w1WlEl('p', T.intro)); const list = w1WlEl('div', '', '', 'w1wl-list'); let ticked = 0;
+  rows.forEach(function(c) {
+    const l = w1WlEl('label', '', 'w1wl-row'); l.setAttribute('data-phone', c.phone); const i = document.createElement('input'); i.type = 'checkbox'; i.value = c.phone; i.disabled = c.canAnswer !== true; if (!i.disabled && ticked < W1_WL.atOnce) { i.checked = true; ticked++; }
+    i.addEventListener('change', function() { if (w1WlPicked().length > W1_WL.atOnce) { i.checked = false; w1WlNote(T.most + W1_WL.atOnce, true); } else w1WlNote(''); w1WlCount(); });
+    const t = w1WlEl('span', String(c.name || c.phone)); const n = Number(c.messages) || 1; const d = new Date(c.waitingSince); t.appendChild(w1WlEl('span', n + (n === 1 ? T.one : T.many) + (isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })), 'w1wl-sub')); t.appendChild(w1WlEl('span', c.canAnswer === true ? '' : String(c.message || ''), 'w1wl-sub w1wl-why')); l.appendChild(i); l.appendChild(t); list.appendChild(l);
+  });
+  box.appendChild(list); const p = w1WlEl('p', '', '', 'w1wl-note'); p.setAttribute('role', 'status'); box.appendChild(p);
+  if (ticked) box.appendChild(w1WlBtn(T.go, 'w1wl-go', w1WlGo, true)); box.appendChild(w1WlBtn(T.again, 'w1wl-again', function() { w1WlAsk(W1_WL.only, true); })); box.appendChild(w1WlBtn(T.done, 'w1wl-done', w1WlClose));
+  o.appendChild(box); o.addEventListener('click', function(ev) { if (ev.target === o) w1WlClose(); }); o.addEventListener('keydown', function(ev) { if (ev.key === 'Escape') w1WlClose(); }); document.body.appendChild(o); w1WlNote(note || (rows.length && !ticked ? T.noTap : ''), bad); w1WlCount(); x.focus();
+}
+async function w1WlGo() {
+  const picked = w1WlPicked(); if (!picked.length) return; const turn = W1_WL.turn; const go = document.getElementById('w1wl-go'); go.disabled = true; w1WlNote(W1_WL_TEXT.sending); let j;
+  try { j = await w1CuCall('waitingAnswer', { phones: picked.map(function(i) { return i.value; }) }); } catch (e) { if (turn === W1_WL.turn) { w1WlNote(e.message, true); w1WlCount(); } return; }
+  if (turn !== W1_WL.turn) return; const rows = Array.from(document.querySelectorAll('.w1wl-row'));
+  (Array.isArray(j.results) ? j.results : []).forEach(function(r) { const row = rows.find(function(e) { return e.getAttribute('data-phone') === r.phone; }); if (!row) return; const i = row.querySelector('input'); i.checked = false; i.disabled = r.started === true || r.reason !== 'failed'; row.querySelector('.w1wl-why').textContent = r.started === true ? W1_WL_TEXT.started : String(r.message || ''); });
+  w1WlNote(String(j.message || ''), false); w1WlCount();
+}
+(function() {
+  const resume = window.resumeAI; window.resumeAI = async function(phone) { const out = await resume.apply(this, arguments); if (W1_WL.flag) w1WlAsk(phone, false); return out; };
+  const save = saveBotSetting; saveBotSetting = async function(key, value) { const out = await save.apply(this, arguments); if (W1_WL.flag && key === 'global_ai_active' && String(value) === 'true') w1WlAsk(null, false); return out; };
+})();
+</script>
+<!-- w1-waiting-customers:js:end -->
 </body>
 </html>
