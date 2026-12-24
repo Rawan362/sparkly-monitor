@@ -29446,12 +29446,13 @@ function w1SvTake(kind, text, isError, undoId) { const k = W1_SV.errors[kind]; W
 <script>
 // OFF: the order window is exactly as before. ON: (1) an AWAITING_SHIPPING order shows "Shipping price" at the top; it is saved by the same function as in the
 // Orders box. (2) A payment is asked about when the order has no shipping price yet, or when it is more than what is still open. Nothing is saved before the answer.
-const W1_SF = { flag: false, busy: false, told: null, debt: 0 };
+const W1_SF = { flag: false, busy: false, told: null, debt: null };
 const W1_SF_TEXT = {
   title: 'This order waits for its shipping price', help: 'The customer gets the invoice on WhatsApp as soon as you save it.', price: 'Shipping price', send: 'Send invoice', free: 'Free shipping',
   saved: 'The shipping price is saved. The invoice is being made.', payHint: 'Only for money you received from the customer. The shipping price goes in the box at the top.',
   askWaiting: 'Is {n} a payment you received, or the shipping price?', askWaitingHelp: 'This order has no shipping price yet. If it is the shipping price, the customer gets the invoice on WhatsApp.',
-  askMore: 'Did you really receive {n}?', askMoreHelp: 'Only {open} is still open on this order.', isPayment: 'A payment I received', isShipping: 'The shipping price', yes: 'Yes, save the payment', cancel: 'Cancel', close: 'Close', no: 'No', goPrice: 'No, it is the shipping price', notSaved: 'You did not confirm it, so nothing was saved.'
+  askMore: 'Did you really receive {n}?', askMoreHelp: 'Only {open} is still open on this order.', isPayment: 'A payment I received', isShipping: 'The shipping price', yes: 'Yes, save the payment', cancel: 'Cancel', close: 'Close', no: 'No', goPrice: 'No, it is the shipping price', notSaved: 'You did not confirm it, so nothing was saved.', askDebtHelp: 'Only {open} is still open for this customer.', orderNot: 'You did not confirm it, so this order was not changed.',
+  half: 'The debt payment is logged, but this order was not changed.', halfHelp: 'Undo takes the debt payment out of the list again. Then nothing is saved.', halfSome: 'The debt payment is logged and {n} of the orders were updated. The last one was not changed.', undoDebt: 'Undo the debt payment', keep: 'Keep it', undone: 'The debt payment was taken out again.'
 };
 function w1SfOrder(id) { return (typeof allLoadedOrders !== 'undefined' && allLoadedOrders || []).find(function (x) { return x.id === id; }) || null; }
 function w1SfWaits(o) { return !!o && o.order_status === 'AWAITING_SHIPPING' && o.shipping_confirmed !== true; }
@@ -29505,20 +29506,33 @@ async function w1SfCheck(id) {
   });
   // The server can ask too (confirm_payment, with what it saw). Yes sends the same payment again with exactly that; a new question is shown again.
   // A question the seller has just answered here, about the same numbers, is not asked twice.
-  const debtPay = window.recordDebtPayment; window.recordDebtPayment = async function () { W1_SF.debt++; try { return await debtPay.apply(this, arguments); } finally { W1_SF.debt--; } };
+  // Debts: more than what is open is asked about before anything is saved. If the server still asks later (something changed in between) and the answer is No,
+  // the debt payment is already in the list: that is said plainly, with an Undo when no order was updated yet.
+  const debtPay = window.recordDebtPayment; const small = window.w1SwTry;
+  window.w1SwTry = async function (action) { const r = await small.apply(this, arguments); if (W1_SF.debt && action === 'logDebtPayment' && r) W1_SF.debt.undoId = r.undoId || ''; return r; };
+  window.recordDebtPayment = async function () {
+    if (!W1_SF.flag) return debtPay.apply(this, arguments); if (W1_SF.debt) return; const T = W1_SF_TEXT; const d = W1_SF.debt = { undoId: '', orders: 0, stopped: false };
+    try {
+      const inp = document.getElementById('debt-payment-amount-input'); const n = Number(String(inp ? inp.value : '').trim().replace(/[^\d.-]/g, '')); const open = Math.round((currentDebtDetailOrders || []).reduce(function (a, o) { return a + (Number(o.remaining) || 0); }, 0) * 1e6) / 1e6;
+      if (n > open + 0.005 && await w1SfAsk(T.askMore.replace('{n}', n.toLocaleString()), T.askDebtHelp.replace('{open}', open.toLocaleString()), [['payment', T.yes]]) !== 'payment') return;
+      const r = await debtPay.apply(this, arguments); if (!d.stopped) return r;
+      const undo = !d.orders && d.undoId; const a = await w1SfAsk(d.orders ? T.halfSome.replace('{n}', d.orders) : T.half, undo ? T.halfHelp : '', undo ? [['undo', T.undoDebt]] : [], undo ? T.keep : T.close);
+      if (a !== 'undo') return r; try { if (!await small('undo', { undoId: d.undoId })) throw new Error(W1_SW_TEXT.failed); if (typeof W1_DP !== 'undefined') W1_DP.tries = {}; alert(T.undone); } catch (e) { alert(e.message); } return r;
+    } finally { W1_SF.debt = null; }
+  };
   const run = window.w1OrRun;
   window.w1OrRun = async function (action, extra, direct, emptyCodes) {
     if (!W1_SF.flag || action !== 'recordPayment') return run.apply(this, arguments); let send = extra;
     for (;;) {
-      try { return await run.call(this, action, send, direct, emptyCodes); } catch (e) {
+      try { const r = await run.call(this, action, send, direct, emptyCodes); if (W1_SF.debt) W1_SF.debt.orders++; return r; } catch (e) {
         const seen = e && e.code === 'confirm_payment' && e.body ? e.body.seen : null; if (!seen || typeof seen !== 'object') throw e;
         const T = W1_SF_TEXT; const t = W1_SF.told; W1_SF.told = null; const price = seen.waiting === true && document.getElementById('w1sf-price');
         const same = !!t && t.waiting === (seen.waiting === true) && t.total === Number(seen.total) && Number(seen.amount) === Number(extra.amountReceived) && t.over === (Number(seen.amount) > Number(seen.total) + 0.005);   // amount: the new total received; every fact the server saw was in the question here
-        const debt = W1_SF.debt > 0 && Number(seen.amount) <= Number(seen.total) + 0.005;   // Debts: already said to be a payment and already in the payment list, so a No here would leave it half saved
+        const debt = !!W1_SF.debt && Number(seen.amount) <= Number(seen.total) + 0.005;   // Debts: already said to be a payment and already in the payment list, so a No here would leave it half saved
         const a = same || debt ? 'payment' : await w1SfAsk(e.message, '', [['payment', T.yes]].concat(price ? [['price', T.goPrice]] : []), T.no);
         if (a === 'payment') { send = Object.assign({}, extra, { confirmPayment: seen }); continue; }
         if (a === 'price') { const inp = document.getElementById('w1sf-price'); if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); } }
-        const stop = new Error(T.notSaved); stop.code = 'not_confirmed'; throw stop;
+        if (W1_SF.debt) W1_SF.debt.stopped = true; const stop = new Error(W1_SF.debt ? T.orderNot : T.notSaved); stop.code = 'not_confirmed'; throw stop;
       }
     }
   };
