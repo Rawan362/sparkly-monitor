@@ -28730,6 +28730,87 @@ async function w1MsOpen() {
 }
 </script>
 <!-- w1-rules-extras:js:end -->
+<!-- w1-order-currency:js:start - The shop currency next to typed shipping prices and to order totals -->
+<style>
+/* w1-order-currency:css:start */
+.w1cul-cur { font-size: 0.85em; font-weight: 600; color: var(--text-muted); white-space: nowrap; margin-inline-start: 4px; }
+/* w1-order-currency:css:end */
+</style>
+<script>
+// Rawan, 2026-12-24: a typed shipping price is saved without a currency, so the box must say which currency it means. Own switch, OFF. Display only: no number, no saved value and no existing function text changes.
+// The currency is the seller's own (seller_sales_config.currency_label). An order that saved its rate keeps the currency it was made in (rate_snapshot.from). Unknown currency = nothing is shown, never a guess.
+const W1_CUL = { flag: false, cur: '', at: 0, busy: null, keepMs: 60000 };
+async function w1CulShop() {
+  if (W1_CUL.cur && Date.now() - W1_CUL.at < W1_CUL.keepMs) return W1_CUL.cur;
+  if (W1_CUL.busy) return W1_CUL.busy;
+  W1_CUL.busy = (async function () {
+    let cur = '';
+    try {
+      const url = SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=currency_label';
+      const r = await w1SrFetch(url, { headers: { apikey: SUPABASE_ANON_KEY } }); const d = await r.json(); cur = w1CulName(d && d[0] && d[0].currency_label);
+    } catch (e) { cur = ''; }
+    W1_CUL.cur = cur; W1_CUL.at = Date.now(); W1_CUL.busy = null; return cur;
+  })();
+  return W1_CUL.busy;
+}
+function w1CulName(v) { const t = String(v == null ? '' : v).trim().slice(0, 24); return /^[a-z]{3}$/i.test(t) ? t.toUpperCase() : t; }
+function w1CulOf(o, shop) { const s = o && o.rate_snapshot && typeof o.rate_snapshot === 'object' ? w1CulName(o.rate_snapshot.from) : ''; return s || shop; }
+function w1CulTag(cur) { const e = document.createElement('span'); e.className = 'w1cul-cur'; e.textContent = cur; return e; }
+function w1CulAfter(el, cur) { if (!el || !cur || !el.parentNode) return; const n = el.nextSibling; if (n && n.nodeType === 1 && n.classList.contains('w1cul-cur')) return; el.parentNode.insertBefore(w1CulTag(cur), n); }
+function w1CulInside(el, cur) { if (!el || !cur || el.querySelector('.w1cul-cur')) return; el.appendChild(w1CulTag(' ' + cur)); }
+async function w1CulList() {
+  const shop = await w1CulShop(); const listEl = document.getElementById('orders-list'); if (!listEl) return;
+  let orders = currentOrderStatusFilter ? allLoadedOrders.filter(function (o) { return o.order_status === currentOrderStatusFilter; }) : allLoadedOrders;
+  if (currentOrderPhoneFilter) orders = orders.filter(function (o) { return o.phone === currentOrderPhoneFilter; });
+  const cards = listEl.querySelectorAll(':scope > .order-card'); if (cards.length !== orders.length) return;
+  cards.forEach(function (c, i) { w1CulInside(c.querySelector('.order-card-total'), w1CulOf(orders[i], shop)); });
+}
+async function w1CulDetail(orderId) {
+  const shop = await w1CulShop(); if (currentOrderId !== orderId) return; const o = allLoadedOrders.find(function (x) { return x.id === orderId; }); const box = document.getElementById('order-detail-fields'); if (!o || !box) return;
+  box.querySelectorAll('.order-detail-row').forEach(function (r) { const l = r.querySelector('.label'); if (l && (l.textContent === 'Total' || l.textContent === 'Shipping')) w1CulInside(r.querySelector('.value'), w1CulOf(o, shop)); });
+}
+async function w1CulBoxCard(card, o) {
+  const cur = w1CulOf(o, await w1CulShop()); if (!cur) return;
+  const money = card.querySelector('.ob-money'); const total = money && money.querySelector('b');
+  if (total && !money.querySelector('.w1cul-cur')) { const ship = total.nextSibling; if (o.shipping_cost && ship && ship.nodeType === 3) w1CulAfter(ship, cur); w1CulAfter(total, cur); }
+  w1CulAfter(card.querySelector('.ob-missing input[type="number"]'), cur);
+}
+// The notice does not carry the order's own currency, so the shop currency is shown.
+async function w1CulNotices() { const shop = await w1CulShop(); document.querySelectorAll('#notifications-list input[id^="ship-input-"]').forEach(function (i) { w1CulAfter(i, shop); }); }
+async function w1CulForm(orderId) {
+  const inp = document.getElementById('oc-shipping-cost'); const label = inp && inp.parentNode.querySelector('label'); if (!label) return;
+  const o = orderId ? allLoadedOrders.find(function (x) { return x.id === orderId; }) : null; const cur = w1CulOf(o, await w1CulShop());
+  const old = label.querySelector('.w1cul-cur'); if (old) old.remove(); w1CulInside(label, cur);
+}
+(function () {
+  if (typeof renderOrdersList === 'function') { const f = renderOrdersList; renderOrdersList = function () { const r = f.apply(this, arguments); if (W1_CUL.flag) w1CulList(); return r; }; }
+  if (typeof buildOrderBoxCard === 'function') { const f = buildOrderBoxCard; buildOrderBoxCard = function (o) { const c = f.apply(this, arguments); if (W1_CUL.flag) w1CulBoxCard(c, o); return c; }; }
+  if (typeof loadNotifications === 'function') { const f = loadNotifications; loadNotifications = async function () { const r = await f.apply(this, arguments); if (W1_CUL.flag) w1CulNotices(); return r; }; }
+  if (typeof window.openOrderDetail === 'function') { const f = window.openOrderDetail; window.openOrderDetail = async function (id) { const r = await f.apply(this, arguments); if (W1_CUL.flag) w1CulDetail(id); return r; }; }
+  if (typeof window.openOrderCreateForm === 'function') { const f = window.openOrderCreateForm; window.openOrderCreateForm = function () { const r = f.apply(this, arguments); if (W1_CUL.flag) w1CulForm(null); return r; }; }
+  if (typeof window.openEditOrder === 'function') { const f = window.openEditOrder; window.openEditOrder = async function (id) { const r = await f.apply(this, arguments); if (W1_CUL.flag) w1CulForm(id); return r; }; }
+})();
+</script>
+<!-- w1-order-currency:js:end -->
+<!-- w1-large-shipping:js:start - "Are you sure?" when the typed shipping price is larger than the items total (P1's question in the orders door) -->
+<script>
+// Own switch, OFF. With it on, submitShipping and saveOrder carry askIfLarge:true. The door then may answer confirm_shipping with a plain question and saves nothing; Yes sends the same request without askIfLarge.
+// It only asks and never blocks. A door that does not know the field ignores it, so either side can go live first.
+const W1_LSQ = { flag: false, actions: ['submitShipping', 'saveOrder'], code: 'confirm_shipping' };
+const W1_LSQ_TEXT = { ask: 'This shipping price is larger than the items on the order. Are you sure?', no: 'nothing was saved, you can change the shipping price.' };
+(function () {
+  if (typeof w1OrCall !== 'function') return; const f = w1OrCall;
+  w1OrCall = async function (action, extra) {
+    if (!W1_LSQ.flag || W1_LSQ.actions.indexOf(action) < 0) return f.apply(this, arguments);
+    try { return await f(action, Object.assign({}, extra, { askIfLarge: true })); } catch (e) {
+      if (!e || e.code !== W1_LSQ.code) throw e;
+      if (window.confirm(e.message && e.message !== W1_OR_TEXT.failed ? String(e.message).slice(0, 400) : W1_LSQ_TEXT.ask)) return f(action, extra);
+      const no = new Error(W1_LSQ_TEXT.no); no.code = 'not_confirmed'; throw no;
+    }
+  };
+})();
+</script>
+<!-- w1-large-shipping:js:end -->
 <!-- w1-market-defaults:js:start - admin market defaults: free-text default rules per market (data from the door, no fixed field names) -->
 <style>
 /* w1-market-defaults:css:start - the market defaults window (theme tokens only) */
