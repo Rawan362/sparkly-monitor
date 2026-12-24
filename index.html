@@ -28978,7 +28978,7 @@ async function w1DpLog(before, extra) {
     const n = await w1DpCount(phone, amount); if (n === null) throw w1DpError('no');
     t = W1_DP.tries[key] = { id: w1DpId(), before: n, screen: currentDebtDetailOrders, saved: false, sent: false };
   } else if (!t.saved && t.sent) { const s = await w1DpSaved(t, phone, amount); if (s === null) throw w1DpError('unsure'); t.saved = s; }
-  W1_DP.now = key; if (t.saved) return { ok: true };
+  W1_DP.now = key; if (t.saved) return { ok: true, undoId: t.undoId };
   t.sent = true; let r;
   try { r = await before('logDebtPayment', { phone: phone, amount: amount, requestId: t.id }); } catch (e) {
     const lost = Object.keys(W1_DR_LOST).some(function(k) { return W1_DR_LOST[k] === e.message; }); return w1DpAfterLoss(t, phone, amount, lost ? '' : e.message);
@@ -28987,7 +28987,7 @@ async function w1DpLog(before, extra) {
     let d; try { d = await fetch(SUPABASE_URL + '/rest/v1/debt_payments', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' }, body: JSON.stringify({ seller_id: SELLER_CHAT_ID, phone: phone, amount: amount, payment_date: new Date().toISOString() }) }); } catch (e) { return w1DpAfterLoss(t, phone, amount, ''); }
     if (!d.ok) throw w1DpError('no');
   }
-  t.saved = true; return { ok: true };
+  t.saved = true; t.undoId = r && r.undoId; return { ok: true, undoId: t.undoId };
 }
 const w1DpBefore = w1SwTry;
 w1SwTry = async function(action, extra) { return W1_DP.flag && W1_DR.flag && action === 'logDebtPayment' ? w1DpLog(w1DpBefore, extra) : w1DpBefore(action, extra); };
