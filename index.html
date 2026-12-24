@@ -28882,10 +28882,10 @@ function w1SfAsk(title, help, buttons, no) {
 // 'go': save it as a payment, as before. 'stop': closed, or it was the shipping price (then that is what is saved).
 async function w1SfCheck(id) {
   const inp = document.getElementById('order-amount-received-input'); const raw = inp ? inp.value.trim() : ''; const n = Number(raw.replace(/[^\d.-]/g, '')); if (!raw || isNaN(n) || n <= 0) return 'go';   // empty, not a number, or a correction: as before
-  await refreshLoadedOrder(id); const o = w1SfOrder(id); if (!o) return 'go'; const T = W1_SF_TEXT; const open = Math.round(Math.max(0, (Number(o.order_total) || 0) - (Number(o.amount_received) || 0)) * 1e6) / 1e6; let a = 'payment';
-  if (w1SfWaits(o)) a = await w1SfAsk(T.askWaiting.replace('{n}', n.toLocaleString()), T.askWaitingHelp, [['payment', T.isPayment], ['shipping', T.isShipping]]);
-  else if (n > open + 0.005) a = await w1SfAsk(T.askMore.replace('{n}', n.toLocaleString()), T.askMoreHelp.replace('{open}', open.toLocaleString()), [['payment', T.yes]]);
-  W1_SF.told = a === 'payment' && document.getElementById('order-amount-received-input') ? { amount: n, total: Number(o.order_total) || 0, waiting: w1SfWaits(o) } : null;
+  await refreshLoadedOrder(id); const o = w1SfOrder(id); if (!o) return 'go'; const T = W1_SF_TEXT; const open = Math.round(Math.max(0, (Number(o.order_total) || 0) - (Number(o.amount_received) || 0)) * 1e6) / 1e6; let a = 'payment'; const over = n > open + 0.005; const more = T.askMoreHelp.replace('{open}', open.toLocaleString());
+  if (w1SfWaits(o)) a = await w1SfAsk(T.askWaiting.replace('{n}', n.toLocaleString()), T.askWaitingHelp + (over ? ' ' + more : ''), [['payment', T.isPayment], ['shipping', T.isShipping]]);
+  else if (over) a = await w1SfAsk(T.askMore.replace('{n}', n.toLocaleString()), more, [['payment', T.yes]]);
+  W1_SF.told = a === 'payment' && document.getElementById('order-amount-received-input') ? { over: over, total: Number(o.order_total) || 0, waiting: w1SfWaits(o) } : null;
   if (a === 'shipping' && currentOrderId === id) await w1SfSave(id, { value: String(n) }, false, null);
   return a === 'payment' && currentOrderId === id ? 'go' : 'stop';
 }
@@ -28908,7 +28908,7 @@ async function w1SfCheck(id) {
       try { return await run.call(this, action, send, direct, emptyCodes); } catch (e) {
         const seen = e && e.code === 'confirm_payment' && e.body ? e.body.seen : null; if (!seen || typeof seen !== 'object') throw e;
         const T = W1_SF_TEXT; const t = W1_SF.told; W1_SF.told = null; const price = seen.waiting === true && document.getElementById('w1sf-price');
-        const same = !!t && t.waiting === (seen.waiting === true) && t.total === Number(seen.total) && (Number(seen.amount) === t.amount || Number(seen.amount) === Number(extra.amountReceived));
+        const same = !!t && t.waiting === (seen.waiting === true) && t.total === Number(seen.total) && Number(seen.amount) === Number(extra.amountReceived) && t.over === (Number(seen.amount) > Number(seen.total) + 0.005);   // amount: the new total received; every fact the server saw was in the question here
         const a = same ? 'payment' : await w1SfAsk(e.message, '', [['payment', T.yes]].concat(price ? [['price', T.goPrice]] : []), T.no);
         if (a === 'payment') { send = Object.assign({}, extra, { confirmPayment: seen }); continue; }
         if (a === 'price') { const inp = document.getElementById('w1sf-price'); if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); } }

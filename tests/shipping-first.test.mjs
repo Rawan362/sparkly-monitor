@@ -70,7 +70,7 @@ test('a refused price keeps what was typed; free shipping sends zero; other orde
 });
 test('12 typed as a payment on a waiting order of 8: one question; nothing is saved before the answer; each answer does only what it says', { skip }, async () => {
   for (const [answer, want] of [['payment', [['recordPayment', 12]]], ['shipping', [['submitShipping', 12]]], ['cancel', []]]) {
-    const { page, pay, tap, has, did } = await open(true); await pay('12'); await page.waitForTimeout(250); assert.match(await page.textContent('#w1sf-ask'), /Is 12 a payment you received, or the shipping price\?/); assert.deepEqual(did(), []);
+    const { page, pay, tap, has, did } = await open(true); await pay('12'); await page.waitForTimeout(250); assert.match(await page.textContent('#w1sf-ask'), /Is 12 a payment you received, or the shipping price\?[\s\S]*no shipping price yet[\s\S]*Only 8 is still open/); assert.deepEqual(did(), []);
     await tap('[data-w1sf-answer="' + answer + '"]'); await page.waitForTimeout(300); assert.equal(await has('#w1sf-ask'), false); assert.deepEqual(did(), want); await page.close();
   }
 });
@@ -89,4 +89,6 @@ test('the server asks too: the same question is not asked twice; another one is 
   await r.tap('[data-w1sf-answer="price"]'); await r.page.waitForTimeout(300); assert.match(r.alerts.join(), /nothing was saved/); assert.equal(r.did().filter((x) => x[0] === 'submitShipping').length, 0); assert.equal(await r.page.evaluate(() => document.getElementById('order-amount-received-input').value), '12'); await r.page.close();
   // "Paid in full" has no question of its own: the server's is shown, No saves nothing
   now = { amount: 8, total: 8, waiting: true }; r = await open(true, {}, asks(() => now)); await r.page.evaluate(() => { markPaidFully(document.createElement('button')); }); await r.page.waitForTimeout(300); assert.match(await r.page.textContent('#w1sf-ask'), /Test really 8\?/); await r.tap('[data-w1sf-answer="cancel"]'); await r.page.waitForTimeout(200); assert.equal(r.did().length, 1); assert.match(r.alerts.join(), /nothing was saved/); await r.page.close();
+  // the server also sees something the question here did not say (now above the total, because another payment came in): its question is shown
+  now = { amount: 5, total: 8, waiting: true }; r = await open(true, {}, asks(() => now)); await r.pay('5'); await r.page.waitForTimeout(250); assert.doesNotMatch(await r.page.textContent('#w1sf-ask'), /still open/); now = { amount: 9, total: 8, waiting: true }; await r.tap('[data-w1sf-answer="payment"]'); await r.page.waitForTimeout(300); assert.match(await r.page.textContent('#w1sf-ask'), /Test really 8\?/); await r.page.close();
 });
