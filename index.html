@@ -28866,7 +28866,7 @@ window.w1MdOpen = w1MdOpen;
 const W1_ARS = { flag: false, seq: 0, range: 'last_7d', stack: [] };
 const W1_ARS_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-read', ranges: ['today', 'yesterday', 'last_7d', 'last_30d'], levelNext: { campaigns: 'adsets', adsets: 'ads', ads: 'ad_detail' } };
 const W1_ARS_TEXT = {
-  title: 'Ads results', open: 'Ads results...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...',
+  title: 'Ads results', open: 'Ads results...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...', retry: 'Try again', zone: ['Days are in ', ' time, your ad account\'s time zone.'],
   ranges: { today: 'Today', yesterday: 'Yesterday', last_7d: 'Last 7 days', last_30d: 'Last 30 days' },
   fromMeta: 'From Meta', ownOrders: 'Your own orders', spend: 'Spent', impressions: 'Shown', clicks: 'Clicks', conversations: 'Conversations', perConv: 'Cost per conversation',
   delivered: 'Delivered orders', revenue: 'Revenue', profit: 'Calculated profit', campaigns: 'Campaigns', adsets: 'Ad sets', ads: 'Ads', none: 'Nothing to show for this period.',
@@ -28889,8 +28889,12 @@ async function w1ArsCall(action, extra) {
   let r; try { r = await fetch(W1_ARS_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action, range: W1_ARS.range }, extra || {})) }); } catch (e) { throw new Error(W1_ARS_TEXT.noConnection); }
   if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_ARS_TEXT.off);
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
-  if (!j || j.ok !== true) throw new Error(w1ArsPlain(j)); return j;
+  if (!j || j.ok !== true) { const e = new Error(w1ArsZoneBad(j) ? String(j.message || W1_ARS_TEXT.failed).slice(0, 400) : w1ArsPlain(j)); e.retry = w1ArsZoneBad(j); throw e; } return j;
 }
+// The days follow the ad account's own time zone (F2, ADS_ACCOUNT_TIME). Field missing (switch off) or null = no line, never a guess; a note of the door is shown as it is.
+function w1ArsZoneBad(j) { return !!j && (j.code === 'timeZoneUnreadable' || j.error === 'timeZoneUnreadable'); }
+function w1ArsZone(j, body) { const t = typeof j.timeZone === 'string' && j.timeZone ? W1_ARS_TEXT.zone[0] + j.timeZone.slice(0, 64) + W1_ARS_TEXT.zone[1] : (typeof j.timeZoneNote === 'string' ? j.timeZoneNote.slice(0, 300) : ''); if (t) body.insertBefore(w1ArsEl('p', t, 'w1ars-sub w1ars-zone'), body.firstChild); }
+function w1ArsRetry(fn) { const b = w1ArsEl('button', W1_ARS_TEXT.retry, 'w1ars-btn w1ars-retry'); b.type = 'button'; b.addEventListener('click', fn); return b; }
 function w1ArsTile(label, value) { const t = w1ArsEl('div', '', 'w1ars-tile'); t.appendChild(w1ArsEl('b', value)); t.appendChild(w1ArsEl('span', label)); return t; }
 function w1ArsHidden(j, body) { const m = j && j.amountsHiddenReason && typeof j.amountsHiddenReason.message === 'string' ? j.amountsHiddenReason.message : (j && j.currencySupported === false && typeof j.currencyNotice === 'string' ? j.currencyNotice : ''); if (m) body.appendChild(w1ArsEl('p', m.slice(0, 300), 'w1ars-sub')); }
 function w1ArsDrawOverview(j, body) {
@@ -28939,8 +28943,8 @@ async function w1ArsGo(view, push) {
   if (push) W1_ARS.stack.push(view); body.textContent = ''; w1ArsNote(W1_ARS_TEXT.loading, false);
   try {
     const extra = {}; if (view.parentId) extra.parentId = view.parentId; if (view.adId) extra.adId = view.adId; const j = await w1ArsCall(view.action, extra); if (seq !== W1_ARS.seq) return;
-    body.textContent = ''; w1ArsNote('', false); if (view.action === 'overview') w1ArsDrawOverview(j, body); else if (view.action === 'ad_detail') w1ArsDrawDetail(j, body); else w1ArsDrawList(j, body, view);
-  } catch (e) { if (seq !== W1_ARS.seq) return; body.textContent = ''; w1ArsNote(e.message || W1_ARS_TEXT.failed, true); }
+    body.textContent = ''; w1ArsNote('', false); if (view.action === 'overview') w1ArsDrawOverview(j, body); else if (view.action === 'ad_detail') w1ArsDrawDetail(j, body); else w1ArsDrawList(j, body, view); w1ArsZone(j, body);
+  } catch (e) { if (seq !== W1_ARS.seq) return; body.textContent = ''; w1ArsNote(e.message || W1_ARS_TEXT.failed, true); if (e.retry) body.appendChild(w1ArsRetry(function () { w1ArsGo(view, false); })); }
   const back = document.getElementById('w1ars-back'); if (back) back.style.display = W1_ARS.stack.length > 1 ? '' : 'none';
 }
 function w1ArsBack() { if (W1_ARS.stack.length > 1) { W1_ARS.stack.pop(); const v = W1_ARS.stack.pop(); w1ArsGo(v, true); } }

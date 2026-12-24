@@ -69,3 +69,11 @@ test('ON: refusals say the plain reason and next step; the door not ready says n
   const b = await open(true, () => ({ json: { ok: false, code: 'refused', message: 'x', why: 'Meta refused this request.', next: 'Try again tomorrow.' } })); await b.page.evaluate(() => w1ArsOpen()); await b.page.waitForTimeout(400); assert.match(await txt(b.page, '#w1ars-note'), /Meta refused this request\. Try again tomorrow\./); await b.page.close();
   const c = await open(true); await c.page.evaluate(() => w1ArsOpen()); await c.page.waitForTimeout(400); assert.match(await txt(c.page, '#w1ars-note'), /not available yet/); await c.page.close();
 });
+test('ON: the ad account time zone is named when the door sends it; missing or null shows no line; a note is shown as it is', { skip }, async () => {
+  const zone = async (x) => { const { page } = await open(true, (b) => ({ json: Object.assign({}, door(b).json, x) })); await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(400); const t = await page.evaluate(() => { const z = document.querySelector('.w1ars-zone'); return z ? z.textContent : null; }); await page.close(); return t; };
+  assert.equal(await zone({ timeZone: 'Test/Zone' }), "Days are in Test/Zone time, your ad account's time zone."); assert.equal(await zone({}), null); assert.equal(await zone({ timeZone: null }), null); assert.equal(await zone({ timeZone: null, timeZoneNote: 'Test note.' }), 'Test note.');
+});
+test('ON: an unreadable time zone shows the words of the door and Try again, which asks the same thing again', { skip }, async () => {
+  let n = 0; const { page, calls } = await open(true, (b) => (n++ ? door(b) : { json: { ok: false, code: 'timeZoneUnreadable', message: 'Test: zone not read.', why: 'x' } })); await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(400);
+  assert.equal(await txt(page, '#w1ars-note'), 'Test: zone not read.'); await page.evaluate(() => document.querySelector('.w1ars-retry').click()); await page.waitForTimeout(400); assert.deepEqual(calls[1], calls[0]); assert.match(await txt(page, '#w1ars-body'), /Reported by Meta/); assert.equal(await page.evaluate(() => W1_ARS.stack.length), 1); await page.close();
+});
