@@ -28578,7 +28578,7 @@ async function w1AdmOpenSeller() {
 </style>
 <script>
 // Door (P1): POST /webhook/seller-invoice-again, login token only (no seller id). list { orderIds (1..200) } -> { ok, orders:[{orderId,state}] }; check { orderId, shippingCost? } -> { ok, state, canRetry, reasonText, nextStep, missing:[{field,label}],
-// total, currency, willSendToCustomer, sendNote, confirmToken, invoiceUrl? }; make { orderId, shippingCost?, confirmToken } -> { ok, state, invoiceUrl, sentToCustomer, message }. state: failed | in_progress | made | not_expected.
+// total, currency, shippingQuestion, willSendToCustomer, sendNote, confirmToken, invoiceUrl? }; make { orderId, shippingCost?, confirmToken } -> { ok, state, invoiceUrl, sentToCustomer, message }. state: failed | in_progress | made | not_expected.
 // The door decides what failed; an order without an invoice is never called failed here. 503 or not_available = everything stays hidden. The button only asks; the invoice is made after the seller sees the total and says yes.
 const W1_INA = { flag: false, seq: 0, busy: false, ship: null, polls: 0, offUntil: 0, pollMs: 15000, maxPolls: 8 };
 const W1_INA_DOOR = { url: 'https://sparklly.site/webhook/seller-invoice-again', max: 200, hide: ['not_available', 'bad_action'] };
@@ -28659,7 +28659,7 @@ function w1InaDraw(orderId, j, note) {
   if (j.nextStep) b.appendChild(w1InaEl('p', String(j.nextStep).slice(0, 500), 'w1ina-sub'));
   if (missing.some(function (m) { return m.field === 'shipping'; })) w1InaPrice(b, orderId, cur);
   const money = w1InaMoney(j); if (j.canRetry !== true || !j.confirmToken || !money) return;
-  b.appendChild(w1InaEl('p', W1_INA_TEXT.total + money));
+  b.appendChild(w1InaEl('p', W1_INA_TEXT.total + money)); if (typeof j.shippingQuestion === 'string' && j.shippingQuestion) b.appendChild(w1InaEl('p', j.shippingQuestion.slice(0, 400)));
   // A typed price can be changed again before saying yes.
   if (W1_INA.ship !== null && !missing.some(function (m) { return m.field === 'shipping'; })) w1InaPrice(b, orderId, cur);
   const go = w1InaBtn(W1_INA_TEXT.again, function () {
