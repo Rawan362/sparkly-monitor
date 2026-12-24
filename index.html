@@ -28842,7 +28842,7 @@ window.w1MdOpen = w1MdOpen;
 <script>
 // When the answer to a shipping price does not come back, the price may or may not be saved. Switch ON: the order is read (twice, a moment apart) and the seller is told which it is. Nothing is sent a
 // second time by itself. If it is not saved, the seller's own next tap reads the order again and then saves it the older way, only while the order still waits AND has no confirmed price.
-const W1_SL = { flag: false, waitMs: 3000, lost: {} };
+const W1_SL = { waitMs: 3000, lost: {} };   // switched together with the door answers below (W1_DR.flag)
 const W1_SL_TEXT = {
   notSaved: 'The shipping price is not saved, and nothing was sent to the customer. Tap the button again to save it.',
   unsure: 'No answer came back, so we do not know yet if the shipping price was saved. Check your internet connection and tap the button again: the order is checked first, so the invoice cannot go out twice.',
@@ -28868,7 +28868,7 @@ async function w1SlRun(before, action, extra, direct, emptyCodes) {
   const id = String(extra.orderId); const cost = extra.shippingCost;
   if (!W1_SL.lost[id]) {
     try { return await before(action, extra, direct, emptyCodes); } catch (e) {
-      if (e && e.code && e.code !== 'save_failed') throw e;   // a clear refusal: nothing was saved
+      if (e && e.code && e.code !== 'save_failed' && e.code !== 'unsure') throw e;   // a clear refusal: nothing was saved
       W1_SL.lost[id] = true;
     }
     let s = await w1SlRead(id, cost);
@@ -28889,10 +28889,57 @@ async function w1SlRun(before, action, extra, direct, emptyCodes) {
 }
 const w1SlBefore = w1OrRun;
 w1OrRun = async function(action, extra, direct, emptyCodes) {
-  if (!W1_SL.flag || action !== 'submitShipping' || !extra || !extra.orderId) return w1SlBefore(action, extra, direct, emptyCodes);
+  if (!W1_DR.flag || action !== 'submitShipping' || !extra || !extra.orderId) return w1SlBefore(action, extra, direct, emptyCodes);
   return w1SlRun(w1SlBefore, action, extra, direct, emptyCodes);
 };
 </script>
 <!-- w1-shipping-lost:js:end -->
+<!-- w1-door-answers:js:start - When a server page is off or gives no answer: the older way only when it is certain that nothing was sent, else the real reason -->
+<script>
+// A server page ("door") that is switched off can answer in a way the browser does not let the app read, which looked like "no internet". Switch ON, for every door in the two lists:
+//  - ask: these save things and have an older way. Before the first call (and again after onMs) the door gets an empty question with no login, which changes nothing. Off = nothing was sent, so the caller
+//    gets "not available" and uses its older way. On, but the answer of the real call is lost = it may be saved: the caller gets a plain refusal, so it never saves a second time by itself.
+//  - rest: after a call with no answer the same question tells an off door ("not available") from a broken connection (today's internet text).
+const W1_DR = {
+  flag: false, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
+  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent'],
+  rest: ['seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
+};
+const W1_DR_LOST = {
+  en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
+  ar: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0628\u0639\u062f \u0625\u0646 \u062a\u0645 \u0627\u0644\u062d\u0641\u0638. \u0623\u0639\u062f \u0627\u0644\u062a\u062d\u0645\u064a\u0644 \u0648\u062a\u062d\u0642\u0642 \u0642\u0628\u0644 \u0623\u0646 \u062a\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.',
+  es: 'No lleg\u00f3 respuesta, as\u00ed que a\u00fan no sabemos si se guard\u00f3. Recarga y comprueba antes de volver a intentarlo.',
+  fr: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas encore si c\u2019est enregistr\u00e9. Rechargez et v\u00e9rifiez avant de r\u00e9essayer.',
+  tr: 'Yan\u0131t gelmedi, bu y\u00fczden kaydedilip kaydedilmedi\u011fini hen\u00fcz bilmiyoruz. Tekrar denemeden \u00f6nce sayfay\u0131 yenileyip kontrol edin.'
+};
+const w1DrFetch = window.fetch.bind(window);
+function w1DrJson(status, body) { return new Response(JSON.stringify(body), { status: status, headers: { 'Content-Type': 'application/json' } }); }
+function w1DrOff() { return w1DrJson(503, { code: 'not_ready' }); }
+async function w1DrTimed(url, init) { const c = new AbortController(); const t = setTimeout(function() { c.abort(); }, W1_DR.waitMs); try { return await w1DrFetch(url, Object.assign({ signal: c.signal, cache: 'no-store' }, init)); } finally { clearTimeout(t); } }
+// 'on', 'off' (the server answers but this door does not) or 'offline' (the server does not answer at all).
+async function w1DrDoor(url) {
+  try { const r = await w1DrTimed(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); return r.status === 503 || r.status === 404 || r.status === 502 ? 'off' : 'on'; } catch (e) { /* asked below */ }
+  try { await w1DrTimed(W1_DR.site, { method: 'HEAD', mode: 'no-cors' }); return 'off'; } catch (e) { return 'offline'; }
+}
+async function w1DrSend(url, init, name) {
+  let action = ''; try { action = String(JSON.parse(init.body).action || ''); } catch (e) { action = ''; }
+  const ask = W1_DR.ask.indexOf(name) >= 0 && action !== 'mediaLinks';   // mediaLinks only reads: its older read may always run
+  if (ask && !(Date.now() - (W1_DR.on[name] || 0) < W1_DR.onMs)) {
+    const s = await w1DrDoor(url); if (s === 'off') return w1DrOff(); if (s === 'offline') throw new TypeError('Failed to fetch');   // nothing was sent
+    W1_DR.on[name] = Date.now();
+  }
+  try { const r = await w1DrFetch(url, init); if (r.status === 503 || r.status === 404 || r.status === 502) delete W1_DR.on[name]; return r; } catch (e) {
+    delete W1_DR.on[name]; if (name === 'seller-agent' || (e && e.name === 'AbortError')) throw e;   // the Agent chat has its own words for a lost answer and never repeats
+    if (ask) return w1DrJson(200, { ok: false, error: 'unsure', message: W1_DR_LOST[currentLang] || W1_DR_LOST.en });
+    if (await w1DrDoor(url) === 'off') return w1DrOff(); throw e;
+  }
+}
+window.fetch = function(url, init) {
+  const at = W1_DR.site + 'webhook/';
+  if (W1_DR.flag && typeof url === 'string' && url.indexOf(at) === 0 && init && init.method === 'POST' && !init.keepalive && typeof init.body === 'string') { const name = url.slice(at.length); if (W1_DR.ask.indexOf(name) >= 0 || W1_DR.rest.indexOf(name) >= 0) return w1DrSend(url, init, name); }
+  return w1DrFetch(url, init);
+};
+</script>
+<!-- w1-door-answers:js:end -->
 </body>
 </html>
