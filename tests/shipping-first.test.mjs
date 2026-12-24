@@ -92,10 +92,22 @@ test('the server asks too: the same question is not asked twice; another one is 
   // the server also sees something the question here did not say (now above the total, because another payment came in): its question is shown
   now = { amount: 5, total: 8, waiting: true }; r = await open(true, {}, asks(() => now)); await r.pay('5'); await r.page.waitForTimeout(250); assert.doesNotMatch(await r.page.textContent('#w1sf-ask'), /still open/); now = { amount: 9, total: 8, waiting: true }; await r.tap('[data-w1sf-answer="payment"]'); await r.page.waitForTimeout(300); assert.match(await r.page.textContent('#w1sf-ask'), /Test really 8\?/); await r.page.close();
 });
-test('Debts: a payment up to the total of a waiting order is not asked about again (it is already in the payment list); above the total it is', { skip }, async () => {
-  for (const [value, asks] of [[8, false], [9, true]]) {
-    const r = await open(true, {}, (b) => (b.action !== 'recordPayment' || b.confirmPayment ? { ok: true } : { ok: false, error: 'confirm_payment', message: 'Test?', seen: { amount: b.amountReceived, total: 8, waiting: true } }));
-    await r.page.evaluate((v) => { W1_SW.pausedUntil = Date.now() + 60000; currentDebtDetailOrders = [{ id: 'o1', order_total: v, amount_received: 0, remaining: v }]; currentDebtDetailPhone = 'test-1'; [['input', 'debt-payment-amount-input'], ['button', 'debt-record-payment-btn']].forEach(([tag, id]) => { if (!document.getElementById(id)) { const e = document.createElement(tag); e.id = id; document.body.appendChild(e); } }); document.getElementById('debt-payment-amount-input').value = String(v); recordDebtPayment(); }, value); await r.page.waitForTimeout(700);
-    assert.equal(await r.has('#w1sf-ask'), asks, String(value)); assert.equal(r.calls.filter((c) => c.action === 'recordPayment' && c.confirmPayment).length, asks ? 0 : 1); await r.page.close();
-  }
+async function debts(open1, typed, ordersAnswer, small) {
+  const r = await open(true, {}, ordersAnswer); const log = [];
+  await r.page.route(/\/webhook\/seller-small-writes$/, (route) => { const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); const b = JSON.parse(route.request().postData()); log.push(b); return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify(small ? small(b) : { ok: true, undoId: 'd-1' }) }); });
+  await r.page.evaluate(([v, a]) => { W1_SW.pausedUntil = 0; currentDebtDetailOrders = v.map((x, i) => ({ id: 'o' + (i + 1), order_total: x, amount_received: 0, remaining: x })); currentDebtDetailPhone = 'test-1'; window.renderDebtDetail = async () => {}; window.loadDebts = async () => {}; [['input', 'debt-payment-amount-input'], ['button', 'debt-record-payment-btn']].forEach(([tag, id]) => { if (!document.getElementById(id)) { const e = document.createElement(tag); e.id = id; document.body.appendChild(e); } }); document.getElementById('debt-payment-amount-input').value = String(a); recordDebtPayment(); }, [open1, typed]);
+  await r.page.waitForTimeout(500); return Object.assign(r, { log });
+}
+const ask = (over) => (b) => (b.action !== 'recordPayment' || b.confirmPayment ? { ok: true } : { ok: false, error: 'confirm_payment', message: 'Test server asks?', seen: { amount: b.amountReceived, total: over ? 1 : 8, waiting: true } });
+test('Debts: more than what is open is asked before anything is saved; No saves nothing at all; Yes saves', { skip }, async () => {
+  const r = await debts([8], 50); assert.match(await r.page.textContent('#w1sf-ask'), /Did you really receive 50\?[\s\S]*Only 8 is still open/); assert.equal(r.log.length, 0); await r.tap('[data-w1sf-answer="cancel"]'); assert.equal(r.log.length + r.did().length, 0);
+  await r.page.evaluate(() => { recordDebtPayment(); }); await r.page.waitForTimeout(250); await r.tap('[data-w1sf-answer="payment"]'); await r.page.waitForTimeout(400); assert.equal(r.log.length, 1); assert.deepEqual(r.did(), [['recordPayment', 8]]); await r.page.close();
+});
+test('Debts: a waiting order up to its total is not asked about again', { skip }, async () => {
+  const r = await debts([8], 8, ask(false)); assert.equal(await r.has('#w1sf-ask'), false); assert.equal(r.calls.filter((c) => c.confirmPayment).length, 1); assert.equal(r.alerts.length, 0); await r.page.close();
+});
+test('Debts: No to a question that comes after the first save says what is logged and offers Undo; not when an order was already updated', { skip }, async () => {
+  let r = await debts([8], 8, ask(true)); assert.match(await r.page.textContent('#w1sf-ask'), /Test server asks\?/); await r.tap('[data-w1sf-answer="cancel"]'); assert.match(r.alerts.join(), /this order was not changed/); assert.match(await r.page.textContent('#w1sf-ask'), /debt payment is logged, but this order was not changed/);
+  await r.tap('[data-w1sf-answer="undo"]'); await r.page.waitForTimeout(200); assert.deepEqual(r.log.map((b) => [b.action, b.undoId]), [['logDebtPayment', undefined], ['undo', 'd-1']]); assert.match(r.alerts.join(), /taken out again/); await r.page.close();
+  let n = 0; r = await debts([4, 5], 9, (b) => (b.action === 'recordPayment' && ++n === 1 ? { ok: true } : ask(true)(b))); await r.tap('[data-w1sf-answer="cancel"]'); assert.match(await r.page.textContent('#w1sf-ask'), /logged and 1 of the orders were updated/); assert.equal(await r.has('[data-w1sf-answer="undo"]'), false); await r.page.close();
 });
