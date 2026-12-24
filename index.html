@@ -14462,8 +14462,11 @@ window.agentSaveAdjust = async function() {
     const m = q.meta || {};
     if (wantSend && !agentDraftReady) {
       btn.textContent = 'Writing the message...';
-      const res = await fetch(BUSINESS_CHAT_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: SELLER_CHAT_ID, action: 'compose_correction', customerText: m.customer_text || '', wrongText: m.wrong_text || '', instruction, sentWrong: !!m.sent_wrong, chatHistory: [] }) });
+      const draftBody = { chatId: SELLER_CHAT_ID, action: 'compose_correction', customerText: m.customer_text || '', wrongText: m.wrong_text || '', instruction, sentWrong: !!m.sent_wrong, chatHistory: [] };
+      const draftToken = await w1InboxToken(); if (draftToken) draftBody.token = draftToken;
+      const res = await fetch(BUSINESS_CHAT_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draftBody) });
       const data = await res.json();
+      if (data && data.error) throw new Error(typeof data.reply === 'string' && data.reply ? data.reply : 'The agent could not write the message. Untick "send" to only save your adjustment.');   // a refusal is never a message for the customer
       if (!data || !data.reply) throw new Error('The agent could not write the message. Untick "send" to only save your adjustment.');
       document.getElementById('inbox-agent-draft').value = data.reply;
       document.getElementById('inbox-agent-draft-wrap').style.display = 'block';
