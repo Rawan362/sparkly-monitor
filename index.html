@@ -28979,11 +28979,13 @@ const W1_ART_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-reports' };
 const W1_ART_TEXT = { today: 'Today', rejectedBtn: 'Rejected ads', rejectedTitle: 'Rejected ads', none: 'No ad was rejected.', active: 'Active', paused: 'Paused', inReview: 'In review', rejected: 'Rejected', needsPayment: 'Needs payment', learning: 'Learning', outOfBudget: 'Out of budget', why: 'Why: ', next: 'What to do: ', noReason: 'Meta gave no reason for this one.', failed: 'This could not be loaded right now.' };
 async function w1ArtCall(action, extra) {
   const token = await getValidAuthToken(); if (!token) return null;
-  try { const r = await fetch(W1_ART_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); if (!r.ok) return null; const j = await r.json(); return j && j.ok === true ? j : (j && typeof j.message === 'string' ? { error: j.why || j.message } : null); } catch (e) { return null; }
+  try { const r = await fetch(W1_ART_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); if (!r.ok) return null; const j = await r.json(); return j && j.ok === true ? j : (j && typeof j.message === 'string' ? { error: w1ArsZoneBad(j) ? j.message : (j.why || j.message), retry: w1ArsZoneBad(j) } : null); } catch (e) { return null; }
 }
 function w1ArtLine(label, n) { return typeof n === 'number' && isFinite(n) ? label + ': ' + n : ''; }
 async function w1ArtFillToday(box) {
-  const j = await w1ArtCall('status_today'); if (!j || j.error) { box.remove(); return; }
+  const j = await w1ArtCall('status_today');
+  if (j && j.retry) { box.textContent = ''; box.appendChild(w1ArsEl('div', W1_ART_TEXT.today, 'w1ars-sect')); box.appendChild(w1ArsEl('p', String(j.error).slice(0, 400), '')); box.appendChild(w1ArsRetry(function () { w1ArtFillToday(box); })); return; }
+  if (!j || j.error) { box.remove(); return; }
   box.textContent = ''; box.appendChild(w1ArsEl('div', W1_ART_TEXT.today, 'w1ars-sect'));
   if (typeof j.text === 'string' && j.text) box.appendChild(w1ArsEl('p', j.text.slice(0, 400), ''));
   const a = j.ads || {}; const parts = [w1ArtLine(W1_ART_TEXT.active, a.active), w1ArtLine(W1_ART_TEXT.paused, a.paused), w1ArtLine(W1_ART_TEXT.inReview, a.inReview), w1ArtLine(W1_ART_TEXT.rejected, a.rejected), w1ArtLine(W1_ART_TEXT.needsPayment, a.needsPayment)].filter(Boolean);

@@ -54,3 +54,7 @@ test('ON: the reports door off (bad_action) leaves the Ads results window as it 
   const { page } = await open(true, (b) => b.action === 'overview' ? door(b) : { json: { ok: false, code: 'bad_action', message: 'x' } }, true); await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(600);
   assert.equal(await page.evaluate(() => !!document.getElementById('w1art-today')), false); assert.match(await txt(page, '#w1ars-body'), /Reported by Meta/); await page.close();
 });
+test('ON: when the ad account time zone cannot be read, Today says so and Try again fills it', { skip }, async () => {
+  let n = 0; const { page } = await open(true, (b) => (b.action === 'status_today' && !n++ ? { json: { ok: false, code: 'timeZoneUnreadable', message: 'Test: zone not read.' } } : door(b)), true); await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(500);
+  assert.match(await txt(page, '#w1art-today'), /Test: zone not read\./); await page.evaluate(() => document.querySelector('#w1art-today .w1ars-retry').click()); await page.waitForTimeout(400); assert.match(await txt(page, '#w1art-today'), /Test: 2 ads are running\./); await page.close();
+});
