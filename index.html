@@ -13096,7 +13096,7 @@ window.submitBoxShipping = async function(orderId, input, free, btn) {
     await loadOrdersBox();
   } catch (e) {
     debugLog('submitBoxShipping failed: ' + (e && e.message));
-    alert(obT('Could not save the shipping price: ', 'تعذر حفظ سعر الشحن: ') + (e && e.message ? e.message : 'unknown error'));
+    alert(e && e.w1Whole ? e.message : obT('Could not save the shipping price: ', 'تعذر حفظ سعر الشحن: ') + (e && e.message ? e.message : 'unknown error'));
     if (btn) btn.disabled = false;
   }
 };
@@ -14042,7 +14042,7 @@ window.submitShippingPrice = async function(notifId, orderId, free) {
   try {
     const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
     // Only an order that is still waiting can be completed, so a double tap or a stale screen changes nothing.
-    const r = await w1OrRun('submitShipping', { orderId: orderId, shippingCost: amount, notificationId: notifId }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING', {
+    const r = await w1OrRun('submitShipping', { orderId: orderId, shippingCost: amount, notificationId: String(notifId) }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING', {
       method: 'PATCH', headers, body: JSON.stringify({ shipping_cost: amount, shipping_confirmed: true })
     }); }, ['not_waiting']);
     const rows = r.ok ? await r.json() : null;
@@ -14055,7 +14055,7 @@ window.submitShippingPrice = async function(notifId, orderId, free) {
     showBizSaveHint && showBizSaveHint();
   } catch (e) {
     debugLog('submitShippingPrice failed: ' + (e && e.message));
-    alert('Could not save the shipping price: ' + (e && e.message ? e.message : 'unknown error'));
+    alert(e && e.w1Whole ? e.message : 'Could not save the shipping price: ' + (e && e.message ? e.message : 'unknown error'));
   }
 };
 
@@ -28838,5 +28838,61 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-shipping-lost:js:start - A shipping price whose answer was lost: the order is read again first, so it is never saved (and the invoice never sent) twice -->
+<script>
+// When the answer to a shipping price does not come back, the price may or may not be saved. Switch ON: the order is read (twice, a moment apart) and the seller is told which it is. Nothing is sent a
+// second time by itself. If it is not saved, the seller's own next tap reads the order again and then saves it the older way, only while the order still waits AND has no confirmed price.
+const W1_SL = { flag: false, waitMs: 3000, lost: {} };
+const W1_SL_TEXT = {
+  notSaved: 'The shipping price is not saved, and nothing was sent to the customer. Tap the button again to save it.',
+  unsure: 'No answer came back, so we do not know yet if the shipping price was saved. Check your internet connection and tap the button again: the order is checked first, so the invoice cannot go out twice.',
+  other: 'This order already has a shipping price: '
+};
+function w1SlError(text) { const e = new Error(text); e.w1Whole = true; return e; }
+function w1SlRows(rows) { return { ok: true, status: 200, json: async function() { return rows; } }; }
+// 'saved' (this price), 'other' (another price), 'waiting', 'closed' (no longer waiting) or 'unknown' (could not be read).
+async function w1SlRead(orderId, cost) {
+  let o = null; try { const rows = await sb('orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=order_status,shipping_cost,shipping_confirmed&limit=1'); o = rows && rows[0]; } catch (e) { o = null; }
+  if (!o || typeof o.order_status !== 'string') return { state: 'unknown' };
+  if (o.shipping_confirmed === true) return { state: Number(o.shipping_cost) === Number(cost) ? 'saved' : 'other', cost: o.shipping_cost };
+  return { state: o.order_status === 'AWAITING_SHIPPING' ? 'waiting' : 'closed' };
+}
+function w1SlAnswer(orderId, s) {
+  if (s.state === 'unknown') throw w1SlError(W1_SL_TEXT.unsure);
+  if (s.state === 'waiting') throw w1SlError(W1_SL_TEXT.notSaved);
+  delete W1_SL.lost[orderId];
+  if (s.state === 'other') throw w1SlError(W1_SL_TEXT.other + s.cost);
+  return w1SlRows(s.state === 'saved' ? [{}] : []);
+}
+async function w1SlRun(before, action, extra, direct, emptyCodes) {
+  const id = String(extra.orderId); const cost = extra.shippingCost;
+  if (!W1_SL.lost[id]) {
+    try { return await before(action, extra, direct, emptyCodes); } catch (e) {
+      if (e && e.code && e.code !== 'save_failed') throw e;   // a clear refusal: nothing was saved
+      W1_SL.lost[id] = true;
+    }
+    let s = await w1SlRead(id, cost);
+    if (s.state === 'waiting') { await new Promise(function(ok) { setTimeout(ok, W1_SL.waitMs); }); s = await w1SlRead(id, cost); }
+    return w1SlAnswer(id, s);
+  }
+  const s = await w1SlRead(id, cost); if (s.state !== 'waiting') return w1SlAnswer(id, s);
+  let r; let rows;
+  try {
+    r = await fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(id) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING&or=(shipping_confirmed.is.null,shipping_confirmed.is.false)', {
+      method: 'PATCH', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ shipping_cost: cost, shipping_confirmed: true })
+    });
+    if (!r.ok) return r;
+    rows = await r.json();
+  } catch (e) { throw w1SlError(W1_SL_TEXT.unsure); }
+  if (!rows || !rows.length) return w1SlAnswer(id, await w1SlRead(id, cost));   // saved by the first try in the meantime
+  delete W1_SL.lost[id]; return w1SlRows([{}]);
+}
+const w1SlBefore = w1OrRun;
+w1OrRun = async function(action, extra, direct, emptyCodes) {
+  if (!W1_SL.flag || action !== 'submitShipping' || !extra || !extra.orderId) return w1SlBefore(action, extra, direct, emptyCodes);
+  return w1SlRun(w1SlBefore, action, extra, direct, emptyCodes);
+};
+</script>
+<!-- w1-shipping-lost:js:end -->
 </body>
 </html>
