@@ -20170,7 +20170,7 @@ async function w1BcTry(door, action, extra) {
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') { W1_BC.paused[door] = Date.now() + W1_BC_PAUSE_MS; return null; }
-    throw new Error(code === 'not_logged_in' ? W1_BC_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_BC_TEXT.failed));
+    const err = new Error(code === 'not_logged_in' ? W1_BC_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_BC_TEXT.failed)); err.code = code; err.undoId = j && j.undoId; throw err;
   }
   return j;
 }
@@ -24272,7 +24272,7 @@ async function w1ChCall(action, extra) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1ChNotAvailable();
     const err = new Error(code === 'not_logged_in' ? W1_CH_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_CH_TEXT.failed));
-    err.code = code; throw err;
+    err.code = code; err.undoId = j && j.undoId; throw err;
   }
   return j;
 }
@@ -28838,5 +28838,48 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-server-answers:js:start - what a server page says besides yes or no: older ones were left out of a list; a change without a confirmation can still be undone -->
+<script>
+// OFF: every screen is exactly as before. ON: `more: true` of the chat list and of a business chat shows one short line, and the note of an
+// answer that was not confirmed gets the same Undo button as a saved change, when the server gives an undoId.
+const W1_SV = { flag: false, errors: { chats: null, business: null }, moreMessages: false };
+const W1_SV_TEXT = { chats: 'Older chats are not shown.', messages: 'Older messages are not shown.' };
+function w1SvLine(id, text) { const d = document.createElement('div'); d.id = id; d.textContent = text; d.style.cssText = 'text-align:center;color:var(--text-muted);font-size:12.5px;padding:10px;'; return d; }
+function w1SvKeep(kind, e, door) { W1_SV.errors[kind] = W1_SV.flag && e && e.code === 'unconfirmed' && typeof e.undoId === 'string' && e.undoId ? { text: e.message, id: e.undoId, door: door || '' } : null; }
+function w1SvTake(kind, text, isError, undoId) { const k = W1_SV.errors[kind]; W1_SV.errors[kind] = null; return isError && !undoId && k && k.text === text ? k : null; }
+(function() {
+  const read = window.w3ChatsRead; const draw = window.renderConvoList; let more = false;
+  window.w3ChatsRead = async function(action) {
+    const j = await read.apply(this, arguments);
+    if (action === 'chatList' && !(j && (j.ok === false || j.changed === false))) more = !!(W1_SV.flag && j && j.more === true);   // a refusal or "nothing changed" keeps the line as it is
+    return j;
+  };
+  window.renderConvoList = function() {
+    const r = draw.apply(this, arguments); const old = document.getElementById('w1-sv-chats'); if (old) old.remove();
+    const list = document.getElementById('convo-list'); if (more && list) list.appendChild(w1SvLine('w1-sv-chats', W1_SV_TEXT.chats)); return r;
+  };
+  const biz = window.w3BizRead; const openChat = window.openExistingBusinessConversation; let last = { id: '', more: false };
+  window.w3BizRead = async function(action, extra) { const j = await biz.apply(this, arguments); if (action === 'messages') last = { id: String(extra && extra.conversationId), more: !!(W1_SV.flag && j && j.more === true) }; return j; };
+  window.openExistingBusinessConversation = async function(id) {
+    const r = await openChat.apply(this, arguments); const box = document.getElementById('bc-messages');
+    if (last.more && last.id === String(id) && activeConversationId === id && box && !document.getElementById('w1-sv-messages')) box.insertBefore(w1SvLine('w1-sv-messages', W1_SV_TEXT.messages), box.firstChild);
+    return r;
+  };
+  const chat = window.w1ChCall; const chatNote = window.w1ChNote;
+  window.w1ChCall = async function(action) {
+    W1_SV.errors.chats = null;
+    try { return await chat.apply(this, arguments); } catch (e) {
+      if (action !== 'undo') w1SvKeep('chats', e);
+      if (action === 'setAi' && W1_SV.errors.chats) window.w1ChNote(e.message, true);   // this screen says it in an alert, which has no Undo
+      throw e;
+    }
+  };
+  window.w1ChNote = function(text, isError, undoId) { const k = w1SvTake('chats', text, isError, undoId); return chatNote.call(this, text, isError, k ? k.id : undoId); };
+  const bc = window.w1BcTry; const bcNote = window.w1BcNote;
+  window.w1BcTry = async function(door, action) { W1_SV.errors.business = null; try { return await bc.apply(this, arguments); } catch (e) { if (action !== 'undo') w1SvKeep('business', e, door); throw e; } };
+  window.w1BcNote = function(text, isError, undoId, door) { const k = w1SvTake('business', text, isError, undoId); return bcNote.call(this, text, isError, k ? k.id : undoId, k ? k.door : door); };
+})();
+</script>
+<!-- w1-server-answers:js:end -->
 </body>
 </html>
