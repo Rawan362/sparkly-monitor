@@ -97,3 +97,11 @@ test('ON: no Undo when its copy was not kept; deleting a customer says when the 
   assert.equal(await bar({ undoId: 'u', noteDeleted: false, message: 'Test: the note is still there.' }), 'Customer deleted. Test: the note is still there.'); assert.equal(await bar({ undoId: 'u', noteDeleted: true }), 'Customer deleted.');
   await page.evaluate(() => { W1_CNM.flag = false; }); assert.equal(await bar({ undoId: 'u', noteDeleted: false, message: 'x' }), 'Customer deleted.'); await page.close();
 });
+test('ON: the card shows the lines of the door in order as plain text with no edit control and is never sent back; no list or an odd one draws nothing', { skip }, async () => {
+  const d = door('a', 'b'); let card = [{ label: 'Orders', value: 'Test: 2 x <b>Mug</b>\nPaid' }, { label: 'Older orders', value: 3 }, { label: 'Empty', value: '' }, null, { value: 'No label' }];
+  const { page, calls } = await open(true, (b) => { const r = d(b); if (b.action === 'memoryGet') r.json.card = card; return r; }); await show(page);
+  const facts = () => page.evaluate(() => [...document.querySelectorAll('.w1cnm-fact')].map((f) => [...f.children].map((c) => c.textContent)));
+  assert.deepEqual(await facts(), [['Orders', 'Test: 2 x <b>Mug</b>\nPaid'], ['Older orders', '3'], ['No label']]); assert.equal(await page.evaluate(() => document.querySelectorAll('.w1cnm-fact input, .w1cnm-fact textarea, .w1cnm-fact button, .w1cnm-fact b').length), 0);
+  await type(page, 'sellerNote', 'c'); await tap(page, 'save'); assert.deepEqual(Object.keys(calls[1]).sort(), ['action', 'digest', 'phone', 'sellerNote', 'token']); assert.equal((await facts()).length, 3);
+  for (const x of [undefined, [], 'x', [{ label: 'a' }]]) { card = x; await show(page); assert.equal((await facts()).length, 0); assert.ok(!/Customer card/.test(await page.evaluate(() => document.getElementById('w1cnm').textContent))); assert.equal(await val(page, 'aiNote'), 'b'); } await page.close();
+});

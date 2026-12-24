@@ -28848,17 +28848,21 @@ window.w1MdOpen = w1MdOpen;
 .w1cnm-btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text); cursor: pointer; font-family: inherit; font-size: 14px; }
 #w1cnm-msg { min-height: 1em; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
 #w1cnm-msg.err { color: var(--danger, var(--text)); }
+.w1cnm-fact { padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.w1cnm-fact + h3 { margin-top: 18px; }
+.w1cnm-fact span { display: block; font-size: 12px; color: var(--text-muted); }
+.w1cnm-fact div { white-space: pre-line; }
 /* w1-customer-note:css:end */
 </style>
 <script>
-// Door (TF, switch SELLER_CUSTOMER_NOTE): POST /webhook/seller-customers with { token, action: memoryGet | memorySave | memoryDelete | undo, phone, digest?, sellerNote?, aiNote?, undoId? }.
+// Door (TF, switches SELLER_CUSTOMER_NOTE, and SELLER_CUSTOMER_CARD for the view-only card): POST /webhook/seller-customers with { token, action: memoryGet | memorySave | memoryDelete | undo, phone, digest?, sellerNote?, aiNote?, undoId? }.
 // The login decides the seller; no seller id is sent. Only a note the seller changed is sent. note_off, not_available, 503/404/502 = the box is not shown.
 // Its own call, so an answer "not available" here never changes how the other customer screens save.
 const W1_CNM = { flag: false, busy: false, turn: 0, drafts: {} };
 const W1_CNM_DOOR = { url: 'https://sparklly.site/webhook/seller-customers', get: 'memoryGet', save: 'memorySave', del: 'memoryDelete', undo: 'undo', off: ['note_off', 'not_available', 'bad_action', 'not_enabled'], max: { sellerNote: 500, aiNote: 1000 } };
 const W1_CNM_TEXT = {
-  title: 'Notes for the AI', sellerNote: 'Your note about this customer', aiNote: 'What the AI remembers',
-  hints: { sellerNote: 'The AI keeps it word for word.', aiNote: 'The AI writes this from the chats. You can correct it.' },
+  title: 'Notes for the AI', card: 'Customer card', cardHint: 'From the real orders. It updates by itself and cannot be edited here.', sellerNote: 'Your note about this customer', aiNote: 'What the AI remembers',
+  hints: { sellerNote: 'The AI keeps it word for word.', aiNote: 'The AI writes this from the chats. What you correct stays word for word; the AI only adds new lines below it.' },
   save: 'Save', del: 'Delete notes', undo: 'Undo', again: 'Load again', saving: 'Saving...', saved: 'Saved.', noUndo: ' Undo is not available for this change.', deleted: 'Deleted.', undone: 'Undone.', same: 'Nothing was changed yet.',
   askDel: 'Delete the notes about this customer? The chat and the orders stay.', yes: 'Yes, delete', no: 'Keep them',
   relogin: 'Please sign out and sign in again, then try once more.',
@@ -28875,13 +28879,20 @@ async function w1CnmCall(action, extra) {
   const code = j && (j.error || j.code); const said = j && typeof j.message === 'string' && j.message;
   return { ok: false, off: W1_CNM_DOOR.off.indexOf(code) >= 0, again: code === 'changed' || code === 'read_failed' || !said, message: said ? said.slice(0, 400) : W1_CNM_TEXT.failed };
 }
+// The view-only part: whatever labelled lines the door sends, in its order, as plain text. No list = nothing is drawn.
+function w1CnmCard(list, box) {
+  const text = function (v) { return typeof v === 'string' ? v.trim() : typeof v === 'number' && isFinite(v) ? String(v) : ''; };
+  const rows = (Array.isArray(list) ? list : []).filter(function (x) { return x && typeof x === 'object' && text(x.value); }).slice(0, 60); if (!rows.length) return;
+  box.appendChild(w1CnmEl('h3', W1_CNM_TEXT.card)); box.appendChild(w1CnmEl('p', W1_CNM_TEXT.cardHint));
+  rows.forEach(function (x) { const r = w1CnmEl('div', '', 'w1cnm-fact'); if (text(x.label)) r.appendChild(w1CnmEl('span', text(x.label).slice(0, 80))); const v = w1CnmEl('div', text(x.value).slice(0, 1000)); v.dir = 'auto'; r.appendChild(v); box.appendChild(r); });
+}
 function w1CnmSay(t, bad) { const m = document.getElementById('w1cnm-msg'); if (m) { m.textContent = t || ''; m.className = bad ? 'err' : ''; } }
 // Reads the notes and draws the box at the end of the open profile. `say` is shown after it, with an Undo when there is one.
 async function w1CnmLoad(phone, say, undoId) {
   if (!W1_CNM.flag || !phone) return; const turn = ++W1_CNM.turn; let j; try { j = await w1CnmCall('get', { phone: phone }); } catch (e) { return; }
   const host = document.getElementById('profile-content'); if (turn !== W1_CNM.turn || !host) return; // another profile was opened meanwhile
   const old = document.getElementById('w1cnm'); if (old) old.remove(); if (j.off) return;
-  const box = w1CnmEl('div', '', 'profile-section'); box.id = 'w1cnm'; box.appendChild(w1CnmEl('h3', W1_CNM_TEXT.title));
+  const box = w1CnmEl('div', '', 'profile-section'); box.id = 'w1cnm'; if (j.ok) w1CnmCard(j.card, box); box.appendChild(w1CnmEl('h3', W1_CNM_TEXT.title));
   const msg = w1CnmEl('div', ''); msg.id = 'w1cnm-msg'; msg.setAttribute('role', 'status'); const ask = w1CnmEl('div', '', 'w1cnm-btns'); ask.id = 'w1cnm-ask';
   const again = function () { delete W1_CNM.drafts[phone]; w1CnmLoad(phone); };
   if (!j.ok) { box.appendChild(msg); box.appendChild(ask); host.appendChild(box); w1CnmSay(j.message, true); ask.appendChild(w1CnmBtn(W1_CNM_TEXT.again, 'again', again)); return; }
