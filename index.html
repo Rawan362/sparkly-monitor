@@ -28838,5 +28838,194 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-order-shipping:js:start - Order shipping window: orders by shipping status, label and invoice in one print, help with a problem parcel (F3a's doors) -->
+<style>
+/* w1-order-shipping:css:start */
+#w1os-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1os-overlay.open { display: flex; }
+#w1os-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+#w1os-head { display: flex; align-items: center; gap: 8px; }
+#w1os-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1os-tabs, .w1os-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.w1os-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; padding: 8px 14px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.w1os-btn:disabled { opacity: 0.5; cursor: default; }
+.w1os-btn[aria-pressed="true"], .w1os-btn.main { border: 2px solid var(--accent, var(--text)); }
+#w1os-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+#w1os-note.err { color: var(--danger, var(--text)); }
+#w1os-body { display: flex; flex-direction: column; gap: 8px; }
+.w1os-card { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.w1os-sub { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+.w1os-bad { color: var(--danger, var(--text)); overflow-wrap: anywhere; }
+.w1os-pick { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.w1os-pick input { width: 22px; height: 22px; }
+.w1os-in { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line, var(--border)); border-radius: 10px; background: transparent; color: var(--text); font: inherit; }
+/* w1-order-shipping:css:end */
+</style>
+<script>
+// Doors (F3a, branch claude/shipping-finish, all off): shipping-order-flow { action:'list', filter, limit } -> { counts, orders }; shipping-carrier-api { action:'printPack', connectionId, orderIds } and
+// { action:'parcelHelp', connectionId, trackingNumber } -> { status, problem, fixes, notes, contact }. A fix is started with the body the door gave; it answers with a preview and a one-use token, and only the
+// seller's Confirm on that preview does it, once. No seller id is sent. Nothing is saved on this device.
+const W1_OS = { flag: false, seq: 0, tab: 'all', busy: false, picked: {}, urls: [] };
+const W1_OS_DOOR = {
+  base: 'https://sparklly.site/webhook/', flow: 'shipping-order-flow', carrier: 'shipping-carrier-api', actions: 'shipping-actions', limit: 50, maxPrint: 20,
+  tabs: ['all', 'waiting', 'sent', 'on_the_way', 'problem', 'delivered'], asks: { addressText: { area: true, max: 400 }, date: { type: 'date', max: 10 } }
+};
+const W1_OS_TEXT = {
+  title: 'Order shipping', open: 'Order shipping...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...',
+  tabs: { all: 'All', waiting: 'Waiting', sent: 'Sent', on_the_way: 'On the way', problem: 'Problem', delivered: 'Delivered' },
+  none: 'No orders here.', more: 'Only the newest are shown.', order: 'Order: ', tracking: 'Parcel number: ', updated: 'Last update: ', cash: 'Cash to collect: ', fee: 'The shipping company charges: ', carrierCash: 'Cash at the shipping company: ', notFinal: ' (can still change)',
+  problems: { refused: 'The customer refused the parcel.', not_reachable: 'The customer could not be reached.', wrong_address: 'The address is wrong or not found.', returned: 'The parcel came back.', failed_attempt: 'The delivery was tried and did not work.', on_hold: 'The shipping company is holding the parcel.', stuck: 'No news for a long time.', delayed: 'Later than expected.', needs_adjustment: 'The shipping company needs something from you.', unknown: 'The shipping company sent a status we do not know yet.' },
+  says: 'The shipping company says: ', help: 'Help with this parcel', print: 'Print label and invoice', printMany: 'Print the ticked orders', pickMax: 'Tick at most 20 orders at a time.', pick: 'Tick to print',
+  printTitle: 'Print', openBoth: 'Open label and invoice', openLabel: 'Open label', openInvoice: 'Open invoice', ownLabel: 'Label of the shipping company', noPrint: 'There is nothing to print for this order yet.',
+  canDo: 'What you can do', contact: 'Contact the shipping company', next: 'Continue', confirm: 'Confirm', cancel: 'Go back', check: 'Check before you confirm', carrierSends: 'This is sent to the shipping company when you confirm.', closes: 'This closes the parcel as returned. Nothing is sent to the shipping company.',
+  asks: { addressText: 'New address', date: 'New delivery date', city: 'City', region: 'Area' }, choose: 'Choose...', fillAll: 'Fill in every box first.', rounding: 'The cash amount has to be rounded for this shipping company, and that cannot be chosen here yet. Nothing was sent.',
+  outcomes: { marked: 'Done. The parcel is marked as returned.', unchanged: 'Nothing changed: the parcel was already marked.', created: 'Done. The new parcel is made.', created_no_id: 'The shipping company took the order but gave no parcel number. Check in its app before you try again.', not_created: 'The shipping company did not take the order. Nothing was made.' },
+  unsure: 'We do not know if it worked. Check the parcel before you try again.', off: 'This is not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'That did not work. Nothing was changed. Try again.'
+};
+function w1OsEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1OsBtn(text, fn, name) { const b = w1OsEl('button', text, 'w1os-btn'); b.type = 'button'; if (name) b.setAttribute('data-w1os', name); b.addEventListener('click', fn); return b; }
+function w1OsStr(v, n) { return typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n || 400) : ''; }
+function w1OsNote(t, bad) { const n = document.getElementById('w1os-note'); if (n) { n.textContent = t || ''; n.className = bad ? 'err' : ''; } }
+function w1OsDate(v) { const d = new Date(v); return !v || isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
+function w1OsLink(href, text, name) { const ok = /^(https:\/\/|tel:|mailto:)/i.test(w1OsStr(href, 2000)); if (!ok) return null; const a = w1OsEl('a', text, 'w1os-btn'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('data-w1os', name); return a; }
+// The door's answer, or an Error with plain words. sent:true on the error means that the request may have arrived.
+async function w1OsCall(door, body) {
+  const fail = function (m, sent) { const e = new Error(m); e.sent = sent === true; return e; };
+  const token = await getValidAuthToken(); if (!token) throw fail(W1_OS_TEXT.relogin);
+  let r; try { r = await fetch(W1_OS_DOOR.base + door, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: token })) }); } catch (e) { throw fail(W1_OS_TEXT.noConnection, true); }
+  if (r.status === 404 || r.status === 503) throw fail(W1_OS_TEXT.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object') throw fail(r.status === 502 ? W1_OS_TEXT.off : W1_OS_TEXT.failed, true);
+  if (j.ok === true) return j;
+  if (j.error === 'bad_action' || j.error === 'not_enabled') throw fail(W1_OS_TEXT.off);
+  throw fail(j.error === 'not_logged_in' ? W1_OS_TEXT.relogin : w1OsStr(j.message) || W1_OS_TEXT.failed, j.error === 'failed');
+}
+// One view at a time: an answer that comes after the seller went somewhere else is not drawn.
+async function w1OsView(load, draw, back) {
+  const body = document.getElementById('w1os-body'); if (!body) return; const seq = ++W1_OS.seq;
+  body.textContent = ''; w1OsNote(W1_OS_TEXT.loading, false); W1_OS.urls.splice(0).forEach(function (u) { URL.revokeObjectURL(u); });
+  document.getElementById('w1os-back').style.display = back ? '' : 'none'; document.getElementById('w1os-tabs').style.display = back ? 'none' : '';
+  try { const j = await load(); if (seq !== W1_OS.seq) return; w1OsNote('', false); draw(j, body); } catch (e) { if (seq === W1_OS.seq) w1OsNote(e.message || W1_OS_TEXT.failed, true); }
+}
+function w1OsDrawTabs(counts) {
+  const box = document.getElementById('w1os-tabs'); box.textContent = '';
+  W1_OS_DOOR.tabs.forEach(function (t) { const n = counts && typeof counts[t] === 'number' ? ' (' + counts[t] + ')' : ''; const b = w1OsBtn(W1_OS_TEXT.tabs[t] + n, function () { w1OsList(t); }, 'tab-' + t); b.setAttribute('aria-pressed', t === W1_OS.tab ? 'true' : 'false'); box.appendChild(b); });
+}
+function w1OsList(tab) {
+  W1_OS.tab = tab; W1_OS.picked = {}; w1OsDrawTabs(null);
+  return w1OsView(function () { return w1OsCall(W1_OS_DOOR.flow, { action: 'list', filter: tab, limit: W1_OS_DOOR.limit }); }, function (j, body) {
+    w1OsDrawTabs(j.counts); const rows = Array.isArray(j.orders) ? j.orders.filter(function (o) { return o && w1OsStr(o.orderId); }) : [];
+    if (!rows.length) { body.appendChild(w1OsEl('p', W1_OS_TEXT.none, 'w1os-sub')); return; }
+    if (rows.some(function (o) { return o.connectionId && o.trackingNumber; })) { const p = w1OsBtn(W1_OS_TEXT.printMany, function () { w1OsPrint(Object.keys(W1_OS.picked).map(function (k) { return W1_OS.picked[k]; })); }, 'print-many'); p.disabled = true; body.appendChild(p); }
+    rows.forEach(function (o) { body.appendChild(w1OsRow(o)); });
+    if (j.truncated === true) body.appendChild(w1OsEl('p', W1_OS_TEXT.more, 'w1os-sub'));
+  }, false);
+}
+function w1OsRow(o) {
+  const T = W1_OS_TEXT; const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); const id = w1OsStr(o.orderId, 80); const line = function (t, cls) { if (t) c.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
+  line(T.order + id + ' | ' + (T.tabs[o.status] || w1OsStr(o.status, 40)), 'w1os-main'); if (o.trackingNumber) line(T.tracking + w1OsStr(o.trackingNumber, 128)); if (o.updatedAt) line(T.updated + w1OsDate(o.updatedAt));
+  if (o.cod && typeof o.cod === 'object') line(T.cash + w1OsStr(o.cod.amount, 40) + ' ' + w1OsStr(o.cod.currency, 10));
+  const m = o.carrierMoney; if (m && typeof m === 'object') { const cur = ' ' + w1OsStr(m.currency, 10); line(T.fee + w1OsStr(m.fee, 40) + cur + (m.final === true ? '' : T.notFinal)); if (m.cash !== undefined) line(T.carrierCash + w1OsStr(m.cash, 40) + cur); (Array.isArray(m.notes) ? m.notes : []).slice(0, 5).forEach(function (n) { line(w1OsStr(n)); }); }
+  const p = o.problem; if (p && typeof p === 'object') { line(w1OsStr(p.notice) || T.problems[p.code] || T.problems.unknown, 'w1os-bad'); if (p.reason) line(T.says + w1OsStr(p.reason, 200)); }
+  if (!o.connectionId || !o.trackingNumber) return c;
+  const lab = w1OsEl('label', '', 'w1os-pick'); const tick = document.createElement('input'); tick.type = 'checkbox';
+  tick.addEventListener('change', function () {
+    if (tick.checked && Object.keys(W1_OS.picked).length >= W1_OS_DOOR.maxPrint) { tick.checked = false; w1OsNote(T.pickMax, true); return; }
+    if (tick.checked) W1_OS.picked[id] = o; else delete W1_OS.picked[id]; w1OsNote('', false); const b = document.querySelector('[data-w1os="print-many"]'); if (b) b.disabled = !Object.keys(W1_OS.picked).length;
+  });
+  lab.appendChild(tick); lab.appendChild(w1OsEl('span', T.pick)); c.appendChild(lab);
+  const bar = w1OsEl('div', '', 'w1os-bar'); bar.appendChild(w1OsBtn(T.print, function () { w1OsPrint([o]); }, 'print')); bar.appendChild(w1OsBtn(T.help, function () { w1OsHelp(o); }, 'help')); c.appendChild(bar); return c;
+}
+// Printing: one call per shipping company. Every order says what is there, what is missing and why.
+function w1OsPrint(list) {
+  if (!list.length) return; const T = W1_OS_TEXT; const groups = {}; list.forEach(function (o) { (groups[o.connectionId] = groups[o.connectionId] || []).push(String(o.orderId)); });
+  return w1OsView(async function () {
+    const all = []; for (const c of Object.keys(groups)) { try { all.push(await w1OsCall(W1_OS_DOOR.carrier, { action: 'printPack', connectionId: c, orderIds: groups[c] })); } catch (e) { all.push({ message: e.message, bad: true }); } } return all;
+  }, function (all, body) {
+    body.appendChild(w1OsEl('h3', T.printTitle));
+    all.forEach(function (j) {
+      if (j.message) body.appendChild(w1OsEl('p', w1OsStr(j.message), j.bad ? 'w1os-bad' : 'w1os-sub'));
+      (Array.isArray(j.orders) ? j.orders : []).forEach(function (o) {
+        const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); c.appendChild(w1OsEl('div', T.order + w1OsStr(o.orderId, 80))); const bar = w1OsEl('div', '', 'w1os-bar'); const pages = Array.isArray(o.pages) ? o.pages : [];
+        const url = w1OsPdf(o.pdfBase64); if (url) { const a = w1OsEl('a', pages.indexOf('invoice') >= 0 ? T.openBoth : T.openLabel, 'w1os-btn main'); a.href = url; a.target = '_blank'; a.setAttribute('data-w1os', 'pdf'); bar.appendChild(a); }
+        if (pages.indexOf('invoice') < 0 || !url) { const i = w1OsLink(o.invoiceUrl, T.openInvoice, 'invoice'); if (i) bar.appendChild(i); }
+        const own = w1OsLink(o.link, T.ownLabel, 'own-label'); if (own) bar.insertBefore(own, bar.firstChild);
+        (Array.isArray(o.problems) ? o.problems : []).forEach(function (p) { if (p && p.message) c.appendChild(w1OsEl('div', w1OsStr(p.message), 'w1os-bad')); }); (Array.isArray(o.notes) ? o.notes : []).forEach(function (n) { c.appendChild(w1OsEl('div', w1OsStr(n), 'w1os-sub')); });
+        if (bar.firstChild) c.appendChild(bar); else c.appendChild(w1OsEl('div', T.noPrint, 'w1os-sub')); body.appendChild(c);
+      });
+    });
+  }, true);
+}
+function w1OsPdf(b64) {
+  if (typeof b64 !== 'string' || !b64) return ''; try { const s = atob(b64); if (s.slice(0, 5) !== '%PDF-') return ''; const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); W1_OS.urls.push(url); return url; } catch (e) { return ''; }
+}
+function w1OsHelp(o, after) {
+  const T = W1_OS_TEXT;
+  return w1OsView(function () { return w1OsCall(W1_OS_DOOR.carrier, { action: 'parcelHelp', connectionId: o.connectionId, trackingNumber: o.trackingNumber }); }, function (j, body) {
+    if (after) w1OsNote(after.text, after.bad); const add = function (t, cls) { if (t) body.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
+    add(T.tracking + w1OsStr(j.trackingNumber, 128), 'w1os-main'); const st = j.status || {}; const p = j.problem;
+    add(p ? w1OsStr(p.text) : w1OsStr(st.text), p ? 'w1os-bad' : ''); const said = w1OsStr(p && p.reason) || w1OsStr(st.carrierWords); if (said) add(T.says + said);
+    const fixes = (Array.isArray(j.fixes) ? j.fixes : []).filter(w1OsCanFix); if (fixes.length) add(T.canDo, 'w1os-main');
+    fixes.forEach(function (f) { const b = w1OsBtn(w1OsStr(f.text), function () { w1OsFix(o, f); }, 'fix-' + w1OsStr(f.id, 40)); body.appendChild(b); });
+    (Array.isArray(j.notes) ? j.notes : []).forEach(function (n) { add(w1OsStr(n)); });
+    const c = j.contact || {}; add(T.contact, 'w1os-main'); add(w1OsStr(c.text)); const bar = w1OsEl('div', '', 'w1os-bar');
+    (Array.isArray(c.ways) ? c.ways : []).forEach(function (w) { const a = w ? w1OsLink(w.href, w1OsStr(w.kind, 20) + ': ' + w1OsStr(w.value, 200), 'way') : null; if (a) bar.appendChild(a); }); if (bar.firstChild) body.appendChild(bar);
+  }, true);
+}
+// Only a fix whose door and boxes this screen knows gets a button (the edit of the order waits for the list of its fields).
+function w1OsCanFix(f) { return !!f && !!f.body && typeof f.body === 'object' && !!w1OsStr(f.text) && [W1_OS_DOOR.carrier, W1_OS_DOOR.actions].indexOf(f.door) >= 0 && (Array.isArray(f.asks) ? f.asks : []).every(function (a) { return Object.prototype.hasOwnProperty.call(W1_OS_DOOR.asks, a); }); }
+function w1OsFix(o, f) {
+  const asks = Array.isArray(f.asks) ? f.asks : []; if (!asks.length) return w1OsPrepare(o, f, {}, {});
+  w1OsForm(o, f.text, asks.map(function (a) { return { id: a, text: W1_OS_TEXT.asks[a], kind: W1_OS_DOOR.asks[a] }; }), function (v) { w1OsPrepare(o, f, v, v); });
+}
+function w1OsForm(o, title, items, go) {
+  const T = W1_OS_TEXT; W1_OS.seq++; const body = document.getElementById('w1os-body'); body.textContent = ''; w1OsNote('', false); body.appendChild(w1OsEl('div', w1OsStr(title), 'w1os-main')); const boxes = [];
+  items.forEach(function (it, i) {
+    const k = it.kind || {}; const lab = w1OsEl('label', it.text, 'w1os-sub'); const id = 'w1os-in-' + i; lab.htmlFor = id; const e = document.createElement(it.options ? 'select' : (k.area ? 'textarea' : 'input')); e.id = id; e.className = 'w1os-in';
+    if (it.options) { e.appendChild(new Option(T.choose, '')); it.options.forEach(function (x) { e.appendChild(new Option(w1OsStr(x.name, 120) || w1OsStr(x.id, 40), w1OsStr(x.id, 40))); }); } else { if (k.type) e.type = k.type; e.maxLength = k.max || 200; }
+    boxes.push([it.id, e]); body.appendChild(lab); body.appendChild(e);
+  });
+  const bar = w1OsEl('div', '', 'w1os-bar'); bar.appendChild(w1OsBtn(T.next, function () { const v = {}; let ok = true; boxes.forEach(function (b) { const s = b[1].value.trim(); if (!s) ok = false; v[b[0]] = s; }); if (!ok) { w1OsNote(T.fillAll, true); return; } go(v); }, 'next')); bar.appendChild(w1OsBtn(T.cancel, function () { w1OsHelp(o); }, 'cancel')); body.appendChild(bar);
+}
+// Step 1: the door only describes the change. extra = the seller's own answers, sent again in the same words with Confirm.
+function w1OsPrepare(o, f, extra, shown) {
+  const T = W1_OS_TEXT;
+  return w1OsView(function () { return w1OsCall(f.door, Object.assign({}, f.body, extra)); }, function (j, body) {
+    if (j.step === 'choose') {
+      const ch = j.choose || {}; if (ch.rounding) { w1OsNote(T.rounding, true); return; } const items = [];
+      ['city', 'region'].forEach(function (k) { if (Array.isArray(ch[k])) items.push({ id: 'picks.' + k, text: T.asks[k], options: ch[k] }); }); (Array.isArray(ch.ask) ? ch.ask : []).forEach(function (a) { items.push({ id: 'extras.' + a.id, text: w1OsStr(a.text, 200), options: Array.isArray(a.options) ? a.options : null }); });
+      if (!items.length) { w1OsNote(T.failed, true); return; }
+      w1OsForm(o, f.text, items, function (v) { const next = Object.assign({}, extra, { picks: Object.assign({}, extra.picks), extras: Object.assign({}, extra.extras) }); const see = Object.assign({}, shown); Object.keys(v).forEach(function (k) { const at = k.indexOf('.'); next[k.slice(0, at)][k.slice(at + 1)] = v[k]; }); w1OsPrepare(o, f, next, see); }); return;
+    }
+    const token = w1OsStr(j.confirmToken || j.token, 2000); if (!token) { w1OsNote(T.failed, true); return; } const p = j.preview || {}; const add = function (t, cls) { if (t) body.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
+    add(T.check, 'w1os-main'); add(w1OsStr(f.text)); add(T.tracking + w1OsStr(o.trackingNumber, 128)); Object.keys(shown).forEach(function (k) { if (typeof shown[k] === 'string') add((T.asks[k] || k) + ': ' + shown[k]); });
+    if (p.fields && typeof p.fields === 'object') Object.keys(p.fields).forEach(function (k) { add(k.replace(/_/g, ' ') + ': ' + w1OsStr(p.fields[k])); }); if (p.cash && typeof p.cash === 'object') add(T.cash + w1OsStr(p.cash.amount, 40) + ' ' + w1OsStr(p.cash.currency, 10));
+    [].concat(p.lines || [], p.feeLines || [], p.costNotice || []).forEach(function (t) { add(w1OsStr(t)); }); add(p.closes === true ? T.closes : T.carrierSends, 'w1os-bad');
+    const bar = w1OsEl('div', '', 'w1os-bar'); const yes = w1OsBtn(T.confirm, function () { yes.disabled = true; w1OsConfirm(o, f, extra, token); }, 'confirm'); yes.classList.add('main'); bar.appendChild(yes); bar.appendChild(w1OsBtn(T.cancel, function () { w1OsHelp(o); }, 'cancel')); body.appendChild(bar);
+  }, true);
+}
+// Step 2: sent once, never again by itself. An answer that is lost or not clear is said as such; then the parcel is read again.
+async function w1OsConfirm(o, f, extra, token) {
+  if (W1_OS.busy) return; W1_OS.busy = true; const T = W1_OS_TEXT; w1OsNote(T.loading, false); let text = ''; let bad = false; const seq = W1_OS.seq;
+  const step = f.body.op ? { op: 'confirm' } : { action: String(f.body.action || '').replace(/Prepare$/, 'Confirm') };
+  try { const j = await w1OsCall(f.door, Object.assign({}, f.body, extra, step, { confirmToken: token })); text = w1OsStr(j.message) || T.outcomes[j.outcome] || T.unsure; bad = ['done', 'marked', 'created', 'unchanged', 'not_sent'].indexOf(j.outcome) < 0; }
+  catch (e) { text = e.sent ? T.unsure : e.message; bad = true; } finally { W1_OS.busy = false; }
+  if (seq === W1_OS.seq) await w1OsHelp(o, { text: text, bad: bad }); const n = document.getElementById('w1os-note'); if (n && seq + 1 === W1_OS.seq && n.textContent !== text) w1OsNote(text + ' ' + n.textContent, true);
+}
+function w1OsClose() { const o = document.getElementById('w1os-overlay'); if (o) o.classList.remove('open'); W1_OS.seq++; W1_OS.urls.splice(0).forEach(function (u) { URL.revokeObjectURL(u); }); }
+function w1OsBuild() {
+  if (document.getElementById('w1os-overlay')) return; const T = W1_OS_TEXT;
+  const o = w1OsEl('div', '', '', 'w1os-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1os-title'); const box = w1OsEl('div', '', '', 'w1os-box'); const head = w1OsEl('div', '', '', 'w1os-head'); head.appendChild(w1OsEl('h2', T.title, '', 'w1os-title'));
+  const x = w1OsBtn('\u00d7', w1OsClose, 'close'); x.id = 'w1os-close'; x.setAttribute('aria-label', T.close); head.appendChild(x); box.appendChild(head); box.appendChild(w1OsEl('div', '', '', 'w1os-tabs'));
+  const back = w1OsBtn(T.back, function () { w1OsList(W1_OS.tab); }, 'back'); back.id = 'w1os-back'; back.style.display = 'none'; box.appendChild(back); const note = w1OsEl('p', '', '', 'w1os-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1OsEl('div', '', '', 'w1os-body'));
+  const d = w1OsBtn(T.done, w1OsClose, 'done'); box.appendChild(d); o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1OsClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1OsClose(); }); document.body.appendChild(o);
+}
+function w1OsOpen() { if (!W1_OS.flag) return; w1OsBuild(); document.getElementById('w1os-overlay').classList.add('open'); document.getElementById('w1os-close').focus(); w1OsList(W1_OS.tab); }
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_OS.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1OsEl('div', '', 'settings-row', 'w1os-entry'); b.appendChild(w1OsEl('span', W1_OS_TEXT.open)); b.addEventListener('click', w1OsOpen); row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-order-shipping:js:end -->
 </body>
 </html>
