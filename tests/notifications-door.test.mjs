@@ -11,6 +11,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -44,7 +45,7 @@ function makeServer() {
   });
 }
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 async function open(ctl) {
@@ -124,15 +125,17 @@ test('the buttons that open a question, a chat or a discussion mark the notice r
 
 test('the door is down or not available (503, 404, 502, not_available, or the connection fails): every write runs the older way, and the door is left alone for 30 seconds', { skip }, async () => {
   for (const down of [{ status: 503, json: {} }, { status: 404, json: {} }, { status: 502, json: {} }, { status: 200, json: { ok: false, error: 'not_available', message: 'x' } }, 'abort']) {
+    browser.questionLost = down === 'abort';   // a page that cannot be reached never gets the real call
     const { page, door, direct } = await open({ door: () => down });
     await page.evaluate(async () => { await toggleNotificationRead('12', true); await markAllNotificationsRead(); await deleteOneNotification('7'); });
-    assert.equal(door.length, 1, 'asked once, then left alone');
+    assert.equal(door.length, down === 'abort' ? 0 : 1, 'asked once, then left alone');
     assert.deepEqual(direct.map((d) => d.method + ' ' + d.url), ['PATCH seller_notifications?id=eq.12', 'PATCH seller_notifications?seller_id=eq.web_s1&is_read=eq.false', 'DELETE seller_notifications?id=eq.7']);
     assert.match(direct[0].body, /"is_read":true/);
     await page.evaluate(() => { W1_NF.pausedUntil = Date.now() - 1; return toggleNotificationRead('13', false); });
-    assert.equal(door.length, 2, 'asked again after the pause');
+    assert.equal(door.length, down === 'abort' ? 0 : 2, 'asked again after the pause');
     await page.close();
   }
+  browser.questionLost = false;
 });
 
 test('a 429 shows "try again in a moment" and nothing runs the older way; a door refusal never falls back; no login on this device runs the older write', { skip }, async () => {

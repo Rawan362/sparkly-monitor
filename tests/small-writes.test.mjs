@@ -11,6 +11,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -43,7 +44,7 @@ function makeServer() {
   });
 }
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 // ctl.door(body) -> { status, json } | 'abort'; `door` records bodies; `direct` the direct writes; `nudge` the Ahmad webhook calls.
@@ -133,21 +134,23 @@ test('the engine choice: chooseEngine with the kind and the model id; the screen
 
 test('the door is down or not available (503, 404, 502, not_available, or the connection fails): every write runs the older way, and the door is left alone for 30 seconds', { skip }, async () => {
   for (const down of [{ status: 503, json: {} }, { status: 404, json: {} }, { status: 502, json: {} }, { status: 200, json: { ok: false, error: 'not_available', message: 'x' } }, 'abort']) {
+    browser.questionLost = down === 'abort';   // a page that cannot be reached never gets the real call
     const { page, door, direct } = await open({ door: () => down });
     await page.evaluate(async () => {
       window.appendOptimisticBubble = () => 't'; window.markOptimisticSent = () => {};
       document.body.insertAdjacentHTML('beforeend', '<textarea id="reply-text">Hi</textarea><div id="engine-saved-chat"></div>'); window.engineRender = () => {};
       await sendAhmadMessage(); await engineChoose('chat', 'model-x');
     });
-    assert.equal(door.length, 1, 'asked once, then left alone');
+    assert.equal(door.length, down === 'abort' ? 0 : 1, 'asked once, then left alone');
     assert.deepEqual(direct.map((d) => d.method + ' ' + d.url.split('?')[0]), ['POST seller_web_chat_log', 'POST seller_engine']);
     assert.match(direct[0].body, /"seller_id":"web_s1"/); assert.match(direct[1].url, /on_conflict=seller_id/);
     // after the 30 seconds the door is asked again
     await page.evaluate(() => { W1_SW.pausedUntil = Date.now() - 1; window.agentLoadGroups = async () => {}; });
     await page.evaluate(() => agentNewGroup());
-    assert.equal(door.length, 2, 'asked again after the pause');
+    assert.equal(door.length, down === 'abort' ? 0 : 2, 'asked again after the pause');
     await page.close();
   }
+  browser.questionLost = false;
 });
 
 test('a 429: the screen says "try again in a moment", nothing is sent the older way, and the door is left alone', { skip }, async () => {

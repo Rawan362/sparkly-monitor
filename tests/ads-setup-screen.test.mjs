@@ -7,6 +7,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -37,7 +38,7 @@ function makeServer() {
   });
 }
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 const CONN = { ok: true, state: 'connected', mode: 'read_only', adAccountId: 'act_555' };

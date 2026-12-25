@@ -57,8 +57,8 @@ async function open(flag, mode) {
   return { page, st, real, asked, direct, alerts, run };
 }
 const NET = 'Could not reach the server. Check your internet connection and try again.'; const LOST = 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.';
-test('switch OFF, ASCII, no seller id, every door address of the app is in a list or left out on purpose', () => {
-  assert.match(html, /const W1_DR = \{\s+flag: false,/); const js = html.slice(html.indexOf('w1-door-answers:js:start'), html.indexOf('w1-door-answers:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/seller_id|chat_id|SELLER_CHAT_ID/.test(js));
+test('switch ON (Rawan\'s yes, 25 Dec), ASCII, no seller id, every door address of the app is in a list or left out on purpose', () => {
+  assert.match(html, /const W1_DR = \{\s+flag: true,/); const js = html.slice(html.indexOf('w1-door-answers:js:start'), html.indexOf('w1-door-answers:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/seller_id|chat_id|SELLER_CHAT_ID/.test(js));
   const named = new Set([...html.matchAll(/https:\/\/sparklly\.site\/webhook\/([a-z0-9-]+)/g)].map((m) => m[1])); const left = ['seller-send-text', 'seller-send-voice', 'seller-send-media', 'seller-send-location', 'seller-update-profile', 'seller-update-profile-photo', 'web-admin-chat', 'business-chat', 'answer-inbox-question', 'web-business-chat', 'web-onboarding-chat', 'start-new-conversation', 'web-test-mode-chat', 'whatsapp-signup-callback', 'seller-client-logs'];
   assert.deepEqual([...named].filter((n) => !js.includes("'" + n + "'") && !left.includes(n)), []);
 });

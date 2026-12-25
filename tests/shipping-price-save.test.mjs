@@ -8,6 +8,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -30,7 +31,7 @@ function makeServer() {
   });
 }
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 
@@ -48,7 +49,7 @@ async function open(flag, ctl) {
   const card = () => page.evaluate(() => submitShippingPrice(7, 'o1', false)); const box = () => page.evaluate(() => submitBoxShipping('o1', document.getElementById('ship-input-7'), false, document.getElementById('bb'))); return { page, door, direct, reads, alerts, card, box };
 }
 const OK = { status: 200, json: { ok: true, count: 1, notificationMarked: true } }; const lost = () => 'lost';
-test('switch OFF, ASCII; the card id is text', () => { assert.match(html, /const W1_DR = \{\s+flag: false,/); const js = html.slice(html.indexOf('w1-shipping-lost:js:start'), html.indexOf('w1-shipping-lost:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js)); assert.ok(html.includes('notificationId: String(notifId)')); });
+test('switch ON (approved by Rawan, 25 Dec), ASCII; the card id is text', () => { assert.match(html, /const W1_DR = \{\s+flag: true,/); const js = html.slice(html.indexOf('w1-shipping-lost:js:start'), html.indexOf('w1-shipping-lost:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js)); assert.ok(html.includes('notificationId: String(notifId)')); });
 test('the card sends its number id as text, switch OFF or ON; one call, no direct save, no message', { skip }, async () => { for (const f of [false, true]) { const x = await open(f, { door: () => OK }); await x.card(); assert.deepEqual(x.door, [{ token: 'made-up-token', action: 'submitShipping', orderId: 'o1', shippingCost: 4.5, notificationId: '7' }]); assert.deepEqual([x.direct.length, x.reads.length, x.alerts.length], [0, 0, 0]); await x.page.close(); } });
 test('OFF: a lost answer says what it says today and saves nothing', { skip }, async () => { const x = await open(false, { door: lost }); await x.box(); assert.match(x.alerts[0], /^Could not save the shipping price: Could not reach the server/); assert.deepEqual([x.direct.length, x.reads.length], [0, 0]); await x.page.close(); });
 test('ON: lost answer but the price is on the order: says saved, no second save', { skip }, async () => { const x = await open(true, { door: lost, read: () => DONE(4.5) }); await x.box(); assert.match(x.alerts[0], /^Saved\./); assert.deepEqual([x.door.length, x.direct.length], [1, 0]); await x.page.close(); });

@@ -11,6 +11,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -43,7 +44,7 @@ function makeServer() {
   });
 }
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 // ctl.chats(body) and ctl.messages(body) answer the two doors; `calls` records { door, body }; `direct` the direct writes.
@@ -135,6 +136,7 @@ test('Retry and Edit: the messages from the point in time on go through deleteFr
 
 test('a door that is down or not available (503, 404, 502, not_available, or the connection fails): every write runs the older way, and that door is left alone for 30 seconds', { skip }, async () => {
   for (const down of [{ status: 503, json: {} }, { status: 404, json: {} }, { status: 502, json: {} }, { status: 200, json: { ok: false, error: 'not_available', message: 'x' } }, 'abort']) {
+    browser.questionLost = down === 'abort'; const asked = down === 'abort' ? 0 : 1;   // a page that cannot be reached never gets the real call
     const { page, calls, direct } = await open({ chats: () => down, messages: () => down });
     await page.evaluate(async () => {
       document.body.insertAdjacentHTML('beforeend', '<div class="bc-conv-item" data-id="c1" data-pinned="true"><div class="bc-conv-item-title"><span>Old</span></div></div><div id="ans" data-chat-type="business" data-timestamp="2026-11-20T10:00:03.123+00:00"></div>');
@@ -143,13 +145,14 @@ test('a door that is down or not available (503, 404, 502, not_available, or the
       document.body.insertAdjacentHTML('beforeend', '<div class="user" data-raw-text="Q"></div>');
       const a = document.getElementById('ans'); a.parentNode.insertBefore(document.querySelector('.user[data-raw-text="Q"]'), a); activeConversationId = 'c1'; bcHistory = [{ role: 'assistant', content: 'A' }]; await retryAiMessage(a);
     });
-    assert.equal(calls.filter((c) => c.door === 'chats').length, 1, 'the chats door is asked once');
-    assert.equal(calls.filter((c) => c.door === 'messages').length, 1, 'the messages door is asked once');
+    assert.equal(calls.filter((c) => c.door === 'chats').length, asked, 'the chats door is asked once');
+    assert.equal(calls.filter((c) => c.door === 'messages').length, asked, 'the messages door is asked once');
     assert.deepEqual(direct.map((d) => d.method + ' ' + d.url.split('?')[0]), ['PATCH business_chat_conversations', 'PATCH business_chat_conversations', 'POST business_chat_conversations', 'DELETE business_chat_conversations', 'DELETE business_chat_messages']);
     assert.match(direct[0].body, /"title":"Renamed chat"/); assert.match(direct[1].body, /"pinned":false/); assert.match(direct[2].body, /"chat_id":"web_s1"/);
     assert.match(direct[4].url, /created_at=gte\./);
     await page.close();
   }
+  browser.questionLost = false;
 });
 
 test('a 429 shows "try again in a moment" and nothing runs the older way; a refusal and a refused login never fall back; no login on this device runs the older write', { skip }, async () => {

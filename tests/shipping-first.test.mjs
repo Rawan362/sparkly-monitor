@@ -8,6 +8,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -30,7 +31,7 @@ function makeServer() {
   });
 }
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 
@@ -46,15 +47,15 @@ async function open(on, order, answer) {
     if (/\/rest\/v1\/orders\?id=eq\./.test(u) && m === 'GET') return json([o]); if (m !== 'GET' && /\/rest\/v1\/orders/.test(u)) calls.push({ action: 'direct' }); return json([]);
   });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(800);
-  await page.evaluate(([f, x]) => { SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => 'made-up-token'; W1_SF.flag = f; allLoadedOrders = [x]; window.loadOrdersBox = async () => {}; window.loadOrders = async () => {}; return openOrderDetail('o1'); }, [on, o]);
+  await page.evaluate(([f, x]) => { SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => 'made-up-token'; W1_SF.flag = f; W1_SL.waitMs = 50; allLoadedOrders = [x]; window.loadOrdersBox = async () => {}; window.loadOrders = async () => {}; return openOrderDetail('o1'); }, [on, o]);
   const pay = (v) => page.evaluate((x) => { document.getElementById('order-amount-received-input').value = x; window.__p = saveAmountReceived(document.querySelector('#order-amount-received-field button')); }, v);
   const tap = async (sel) => { await page.evaluate((s) => document.querySelector(s).click(), sel); await page.waitForTimeout(250); }; const has = (sel) => page.evaluate((s) => !!document.querySelector(s), sel); const did = () => calls.filter((c) => c.action !== 'ensureRateSnapshot').map((c) => [c.action, c.action === 'submitShipping' ? c.shippingCost : c.amountReceived]);
   return { page, calls, alerts, pay, tap, has, did };
 }
 
-test('the block is ASCII, OFF by default and has no address, key or direct write of its own', () => {
+test('the block is ASCII, ON (approved by Rawan, 25 Dec) and has no address, key or direct write of its own', () => {
   const a = html.indexOf('w1-shipping-first:js:start'); const b = html.indexOf('w1-shipping-first:js:end'); assert.ok(a > 0 && b > a); const block = html.slice(a, b);
-  assert.ok(!/[^\x00-\x7f]/.test(block)); assert.match(block, /W1_SF = \{ flag: false/); assert.ok(!/fetch\(|https?:|SUPABASE|console\./.test(block));
+  assert.ok(!/[^\x00-\x7f]/.test(block)); assert.match(block, /W1_SF = \{ flag: true/); assert.ok(!/fetch\(|https?:|SUPABASE|console\./.test(block));
 });
 test('OFF: no new box, a payment is saved at once as before', { skip }, async () => {
   const { page, pay, has, did } = await open(false); assert.equal(await has('#w1sf-box'), false); await pay('12'); await page.waitForTimeout(400); assert.equal(await has('#w1sf-ask'), false); assert.deepEqual(did(), [['recordPayment', 12]]); await page.close();
@@ -64,7 +65,7 @@ test('ON: the shipping price is the first thing in the window; Send invoice save
   await tap('[data-w1sf="send"]'); assert.deepEqual(did(), []); await page.evaluate(() => { document.getElementById('w1sf-price').value = '12'; }); await tap('[data-w1sf="send"]'); await page.waitForTimeout(300); assert.deepEqual(did(), [['submitShipping', 12]]); assert.equal(await has('#w1sf-price'), false); assert.match(await page.textContent('#w1sf-box'), /price is saved/); await page.close();
 });
 test('a refused price keeps what was typed; free shipping sends zero; other orders have no box', { skip }, async () => {
-  let r = await open(true, {}, () => ({ ok: false, error: 'save_failed', message: 'Test refused.' })); await r.page.evaluate(() => { document.getElementById('w1sf-price').value = '12'; }); await r.tap('[data-w1sf="send"]'); assert.equal(await r.page.evaluate(() => document.getElementById('w1sf-price').value), '12'); assert.match(r.alerts.join(), /Test refused\./); assert.equal(await r.page.evaluate(() => document.querySelector('[data-w1sf="send"]').disabled), false); await r.page.close();
+  let r = await open(true, {}, () => ({ ok: false, error: 'save_failed', message: 'Test refused.' })); await r.page.evaluate(() => { document.getElementById('w1sf-price').value = '12'; }); await r.tap('[data-w1sf="send"]'); assert.equal(await r.page.evaluate(() => document.getElementById('w1sf-price').value), '12'); assert.match(r.alerts.join(), /is not saved/); assert.equal(await r.page.evaluate(() => document.querySelector('[data-w1sf="send"]').disabled), false); await r.page.close();
   r = await open(true); await r.tap('[data-w1sf="free"]'); assert.deepEqual(r.did(), [['submitShipping', 0]]); await r.page.close();
   r = await open(true, { order_status: 'PENDING' }); assert.equal(await r.has('#w1sf-box'), false); await r.page.close();
 });
