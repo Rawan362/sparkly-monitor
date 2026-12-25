@@ -29620,5 +29620,91 @@ function w1AfDownload(c) {
 })();
 </script>
 <!-- w1-agent-files:js:end -->
+<!-- w1-send-to-company:js:start - Order shipping window: send one waiting order to the shipping company, with a preview and one confirm (F3a's doors) -->
+<script>
+// Works inside the order shipping window (W1_OS). Doors: shipping-reads { action:'connections' } -> { connections: [{ id, label, route, state }] }; shipping-carrier-api { action:'createPrepare', connectionId,
+// orderId, picks?, extras? } -> step 'choose' (nothing is chosen for the seller) or step 'ready' (preview and a one-use token); { action:'createConfirm', ..., confirmToken } only on the seller's tap, once.
+// It is never repeated by itself. When the answer is lost or not clear the parcel may exist, so that order gets no send button again.
+const W1_PS = { flag: false, busy: false, sent: {}, waitMs: 60000 };
+const W1_PS_DOOR = { reads: 'shipping-reads', carrier: 'shipping-carrier-api' };
+const W1_PS_TEXT = {
+  send: 'Send to the shipping company', which: 'Which shipping company?', none: 'No shipping company that can take orders from here is connected.', settings: 'Open the shipping settings', company: 'Shipping company: ', orders: 'Back to the orders', again: 'Try again', other: 'Choose another company', change: 'Change my answers',
+  ask: 'The shipping company needs this', city: 'City', region: 'Area', rounding: 'How should the cash amount be rounded?', roundings: { down: 'Down', nearest: 'To the nearest', up: 'Up' }, items: 'In the parcel', noName: 'item without a name', confirm: 'Send this parcel', notShown: 'The details of this parcel could not be shown, so it cannot be sent from here.', refresh: 'Please look at it again.', parcel: 'Parcel number: ', link: 'Open the parcel',
+  unsure: 'We do not know if the parcel was made. It may exist at the shipping company. Look for it in the app of the company first, and do not send it again.'
+};
+function w1PsOn() { return !!(W1_PS.flag && typeof W1_OS !== 'undefined' && W1_OS.flag); }
+function w1PsKey(o) { return w1OsStr(o.orderId, 100); }
+function w1PsBody(o, c, st) { const b = { connectionId: c.id, orderId: w1PsKey(o) }; if (Object.keys(st.picks).length) b.picks = Object.assign({}, st.picks); if (Object.keys(st.extras).length) b.extras = Object.assign({}, st.extras); return b; }
+// A call with no answer in waitMs counts as "may have arrived".
+function w1PsCall(door, body) { let t; return Promise.race([w1OsCall(door, body), new Promise(function (ok, no) { t = setTimeout(function () { const e = new Error(W1_OS_TEXT.noConnection); e.sent = true; no(e); }, W1_PS.waitMs); })]).finally(function () { clearTimeout(t); }); }
+function w1PsBack() { return w1OsBtn(W1_PS_TEXT.orders, function () { w1OsList(W1_OS.tab); }, 'sc-orders'); }
+function w1PsStart(o) {
+  const T = W1_PS_TEXT; if (W1_PS.busy || W1_PS.sent[w1PsKey(o)]) return;
+  return w1OsView(function () { return w1PsCall(W1_PS_DOOR.reads, { action: 'connections' }); }, function (j, body) {
+    const all = (Array.isArray(j.connections) ? j.connections : []).filter(function (c) { return c && w1OsStr(c.id) && c.state === 'connected' && c.route === 'api'; }).map(function (c) { return { id: c.id, label: w1OsStr(c.label, 80) }; });
+    if (all.length === 1) { w1PsPrepare(o, all[0], { picks: {}, extras: {} }, false); return; } const bar = w1OsEl('div', '', 'w1os-bar');
+    if (!all.length) { body.appendChild(w1OsEl('div', T.none, 'w1os-sub')); if (typeof window.openShippingWindow === 'function') bar.appendChild(w1OsBtn(T.settings, function () { w1OsClose(); window.openShippingWindow('settings'); }, 'sc-settings')); }
+    else { body.appendChild(w1OsEl('div', T.which, 'w1os-main')); all.forEach(function (c) { body.appendChild(w1OsBtn(c.label, function () { w1PsPrepare(o, c, { picks: {}, extras: {} }, true); }, 'sc-company')); }); }
+    bar.appendChild(w1PsBack()); body.appendChild(bar);
+  }, true);
+}
+function w1PsPrepare(o, c, st, many, say) {
+  const T = W1_PS_TEXT; const sent = w1PsBody(o, c, st);
+  return w1OsView(async function () { try { return await w1PsCall(W1_PS_DOOR.carrier, Object.assign({ action: 'createPrepare' }, sent)); } catch (e) { return { bad: e }; } }, function (j, body) {
+    const add = function (t, cls) { if (t) body.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); }; const bar = w1OsEl('div', '', 'w1os-bar');
+    const other = function () { if (many) bar.appendChild(w1OsBtn(T.other, function () { w1PsStart(o); }, 'sc-other')); bar.appendChild(w1PsBack()); body.appendChild(bar); };
+    if (say) w1OsNote(say, true); add(W1_OS_TEXT.order + w1PsKey(o), 'w1os-main'); add(T.company + c.label);
+    if (j.bad) {
+      w1OsNote(j.bad.message || W1_OS_TEXT.failed, true); const code = (j.bad.body || {}).error; if (code === 'already_sent' || code === 'check_with_carrier') W1_PS.sent[w1PsKey(o)] = true;
+      else bar.appendChild(w1OsBtn(T.again, function () { w1PsPrepare(o, c, st, many); }, 'sc-again')); other(); return;
+    }
+    if (j.step === 'choose') { w1PsChoose(o, c, st, many, j.choose || {}, body); return; }
+    const p = j.preview || {}; const token = w1OsStr(j.token, 4000); const shown = (Array.isArray(p.shown) ? p.shown : []).filter(function (x) { return x && w1OsStr(x.label) && w1OsStr(x.value); });
+    if (j.step !== 'ready' || !token || !shown.length || !p.cash) { w1OsNote(T.notShown, true); other(); return; }
+    add(W1_OS_TEXT.check, 'w1os-main'); const items = p.order && Array.isArray(p.order.items) ? p.order.items : []; if (items.length) add(T.items, 'w1os-main'); items.forEach(function (x) { if (x) add(w1OsStr(x.quantity, 20) + ' \u00d7 ' + (w1OsStr(x.name, 200) || T.noName)); });
+    shown.forEach(function (x) { add(w1OsStr(x.label, 80) + ': ' + w1OsStr(x.value)); }); add(W1_OS_TEXT.cash + w1OsStr(p.cash.amount, 40) + ' ' + w1OsStr(p.cash.currency, 10), 'w1os-main');
+    [].concat(p.lines || []).forEach(function (t) { add(w1OsStr(t)); }); add(w1OsStr(p.costNotice), 'w1os-bad'); [].concat(p.feeLines || []).forEach(function (t) { add(w1OsStr(t)); });
+    const yes = w1OsBtn(T.confirm, function () { yes.disabled = true; w1PsConfirm(o, c, st, many, sent, token); }, 'sc-confirm'); yes.classList.add('main'); bar.appendChild(yes);
+    if (Object.keys(st.picks).length || Object.keys(st.extras).length) bar.appendChild(w1OsBtn(T.change, function () { w1PsPrepare(o, c, { picks: {}, extras: {} }, many); }, 'sc-change')); other();
+  }, true);
+}
+// The questions of the shipping company. Nothing is filled in for the seller; the answers given before are kept.
+function w1PsChoose(o, c, st, many, ch, body) {
+  const T = W1_PS_TEXT; const asks = []; const list = function (v) { return (Array.isArray(v) ? v : []).filter(function (x) { return x && w1OsStr(x.id); }); }; const city = list(ch.city);
+  if (city.length) asks.push({ to: 'picks', id: 'city', text: T.city, options: city }); else if (list(ch.region).length) asks.push({ to: 'picks', id: 'region', text: T.region, options: list(ch.region) });   // an area belongs to a city, so the city is asked first
+  if (ch.rounding && typeof ch.rounding === 'object') asks.push({ to: 'extras', id: 'rounding', text: T.rounding, options: Object.keys(ch.rounding).map(function (k) { return { id: k, name: (T.roundings[k] || k) + ': ' + w1OsStr(ch.rounding[k], 40) }; }) });
+  (Array.isArray(ch.ask) ? ch.ask : []).forEach(function (a) { if (a && w1OsStr(a.id) && w1OsStr(a.text)) asks.push({ to: 'extras', id: w1OsStr(a.id, 60), text: w1OsStr(a.text), options: list(a.options).length ? list(a.options) : null }); });
+  const bar = w1OsEl('div', '', 'w1os-bar'); if (!asks.length) { w1OsNote(W1_OS_TEXT.failed, true); bar.appendChild(w1PsBack()); body.appendChild(bar); return; } body.appendChild(w1OsEl('div', T.ask, 'w1os-main'));
+  asks.forEach(function (a, i) {
+    const lab = w1OsEl('label', a.text, 'w1os-sub'); const e = document.createElement(a.options ? 'select' : 'input'); e.id = 'w1os-in-' + i; lab.htmlFor = e.id; e.className = 'w1os-in'; a.e = e;
+    if (a.options) { e.appendChild(new Option(W1_OS_TEXT.choose, '')); a.options.forEach(function (x) { e.appendChild(new Option(w1OsStr(x.name, 120) || w1OsStr(x.id, 40), w1OsStr(x.id, 100))); }); } else e.maxLength = 200;
+    body.appendChild(lab); body.appendChild(e);
+  });
+  bar.appendChild(w1OsBtn(W1_OS_TEXT.next, function () {
+    if (asks.some(function (a) { return !a.e.value.trim(); })) { w1OsNote(W1_OS_TEXT.fillAll, true); return; } const now = { picks: Object.assign({}, st.picks), extras: Object.assign({}, st.extras) };
+    asks.forEach(function (a) { const v = a.e.value.trim(); if (a.id === 'city' && a.to === 'picks' && now.picks.city !== v) delete now.picks.region; now[a.to][a.id] = v; }); w1PsPrepare(o, c, now, many);
+  }, 'sc-next')); bar.appendChild(w1PsBack()); body.appendChild(bar);
+}
+async function w1PsConfirm(o, c, st, many, sent, token) {
+  const id = w1PsKey(o); if (W1_PS.busy || W1_PS.sent[id]) return; const T = W1_PS_TEXT; W1_PS.busy = true; W1_PS.sent[id] = true; const seq = W1_OS.seq; w1OsNote(W1_OS_TEXT.loading, false); let j = null; let err = null;
+  try { j = await w1PsCall(W1_PS_DOOR.carrier, Object.assign({ action: 'createConfirm' }, sent, { confirmToken: token })); } catch (e) { err = e; } finally { W1_PS.busy = false; }
+  const code = err && err.body ? err.body.error : ''; const maybe = err ? err.sent || ['already_sent', 'check_with_carrier', 'token_used', 'busy'].indexOf(code) >= 0 : j.outcome !== 'not_created'; if (!maybe) delete W1_PS.sent[id];   // certain that nothing was sent
+  if (err && !err.sent && ['token_expired', 'token_mismatch', 'token_invalid'].indexOf(code) >= 0 && seq === W1_OS.seq) { await w1PsPrepare(o, c, st, many, err.message + ' ' + T.refresh); return; }
+  const good = !err && j.outcome === 'created'; const text = err ? (err.sent ? T.unsure : err.message) : w1OsStr(j.message) || T.unsure;
+  const seen = document.getElementById('w1os-overlay'); if (!seen || !seen.classList.contains('open')) { alert(W1_OS_TEXT.order + id + '\n' + text); return; }   // the window was closed meanwhile
+  if (seq === W1_OS.seq) await w1OsList(W1_OS.tab); const body = document.getElementById('w1os-body'); const card = w1OsEl('div', '', 'w1os-card'); card.id = 'w1ps-result'; card.setAttribute('role', 'status');
+  card.appendChild(w1OsEl('div', W1_OS_TEXT.order + id, 'w1os-main')); card.appendChild(w1OsEl('div', text, good ? 'w1os-sub' : 'w1os-bad')); if (j && w1OsStr(j.id)) card.appendChild(w1OsEl('div', T.parcel + w1OsStr(j.id, 128), 'w1os-sub'));
+  const a = j ? w1OsLink(j.link, T.link, 'sc-link') : null; if (a) card.appendChild(a); body.insertBefore(card, body.firstChild); card.scrollIntoView({ block: 'nearest' });
+}
+(function () {
+  const orig = w1OsRow;
+  const wrapped = function (o) {
+    const c = orig.apply(this, arguments); if (!w1PsOn() || !o || o.status !== 'waiting' || o.trackingNumber || W1_PS.sent[w1PsKey(o)]) return c;
+    const bar = w1OsEl('div', '', 'w1os-bar'); bar.appendChild(w1OsBtn(W1_PS_TEXT.send, function () { w1PsStart(o); }, 'sc-send')); c.appendChild(bar); return c;
+  };
+  w1OsRow = wrapped; window.w1OsRow = wrapped;
+})();
+</script>
+<!-- w1-send-to-company:js:end -->
 </body>
 </html>
