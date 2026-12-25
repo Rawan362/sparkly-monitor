@@ -29548,7 +29548,7 @@ const W1_PS = { flag: false, busy: false, sent: {}, waitMs: 60000 };
 const W1_PS_DOOR = { reads: 'shipping-reads', carrier: 'shipping-carrier-api' };
 const W1_PS_TEXT = {
   send: 'Send to the shipping company', which: 'Which shipping company?', none: 'No shipping company that can take orders from here is connected.', settings: 'Open the shipping settings', company: 'Shipping company: ', orders: 'Back to the orders', again: 'Try again', other: 'Choose another company', change: 'Change my answers',
-  ask: 'The shipping company needs this', city: 'City', region: 'Area', rounding: 'How should the cash amount be rounded?', roundings: { down: 'Down', nearest: 'To the nearest', up: 'Up' }, items: 'In the parcel', noName: 'item without a name', confirm: 'Send this parcel', notShown: 'The details of this parcel could not be shown, so it cannot be sent from here.', refresh: 'Please look at it again.', parcel: 'Parcel number: ', link: 'Open the parcel',
+  ask: 'The shipping company needs this', city: 'City', region: 'Area', rounding: 'How should the cash amount be rounded?', roundings: { down: 'Down', nearest: 'To the nearest', up: 'Up' }, items: 'In the parcel', noName: 'item without a name', noItems: 'The items of this order could not be shown. Check the order before you send it.', confirm: 'Send this parcel', notShown: 'The details of this parcel could not be shown, so it cannot be sent from here.', refresh: 'Please look at it again.', parcel: 'Parcel number: ', link: 'Open the parcel',
   unsure: 'We do not know if the parcel was made. It may exist at the shipping company. Look for it in the app of the company first, and do not send it again.'
 };
 function w1PsOn() { return !!(W1_PS.flag && typeof W1_OS !== 'undefined' && W1_OS.flag); }
@@ -29580,7 +29580,7 @@ function w1PsPrepare(o, c, st, many, say) {
     if (j.step === 'choose') { w1PsChoose(o, c, st, many, j.choose || {}, body); return; }
     const p = j.preview || {}; const token = w1OsStr(j.token, 4000); const shown = (Array.isArray(p.shown) ? p.shown : []).filter(function (x) { return x && w1OsStr(x.label) && w1OsStr(x.value); });
     if (j.step !== 'ready' || !token || !shown.length || !p.cash) { w1OsNote(T.notShown, true); other(); return; }
-    add(W1_OS_TEXT.check, 'w1os-main'); const items = p.order && Array.isArray(p.order.items) ? p.order.items : []; if (items.length) add(T.items, 'w1os-main'); items.forEach(function (x) { if (x) add(w1OsStr(x.quantity, 20) + ' \u00d7 ' + (w1OsStr(x.name, 200) || T.noName)); });
+    add(W1_OS_TEXT.check, 'w1os-main'); const items = p.order && Array.isArray(p.order.items) ? p.order.items : []; add(items.length ? T.items : T.noItems, items.length ? 'w1os-main' : 'w1os-bad'); items.forEach(function (x) { if (x) add(w1OsStr(x.quantity, 20) + ' \u00d7 ' + (w1OsStr(x.name, 200) || T.noName)); });
     shown.forEach(function (x) { add(w1OsStr(x.label, 80) + ': ' + w1OsStr(x.value)); }); add(W1_OS_TEXT.cash + w1OsStr(p.cash.amount, 40) + ' ' + w1OsStr(p.cash.currency, 10), 'w1os-main');
     [].concat(p.lines || []).forEach(function (t) { add(w1OsStr(t)); }); add(w1OsStr(p.costNotice), 'w1os-bad'); [].concat(p.feeLines || []).forEach(function (t) { add(w1OsStr(t)); });
     const yes = w1OsBtn(T.confirm, function () { yes.disabled = true; w1PsConfirm(o, c, st, many, sent, token); }, 'sc-confirm'); yes.classList.add('main'); bar.appendChild(yes);
