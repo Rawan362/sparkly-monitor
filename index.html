@@ -28908,7 +28908,7 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
   ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent'],
-  rest: ['seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
+  rest: ['seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
 };
 const W1_DR_LOST = {
   en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
@@ -29539,5 +29539,86 @@ async function w1SfCheck(id) {
 })();
 </script>
 <!-- w1-shipping-first:js:end -->
+<!-- w1-agent-files:js:start - Agent chat: a file for an Inbox answer, the invoice logo, the WhatsApp profile photo; and a download of the seller's own data -->
+<script>
+// Cards from the Agent (switch W1_AF; OFF: nothing is shown and nothing is called):
+//   { type: 'attach_request', purpose: 'inbox_answer' | 'invoice_logo' | 'whatsapp_profile_photo', kind, note? }: the file goes to storage through the Seller Files door
+//   (signUpload, then PUT), then ONE normal message "media ref <path> (<kind>)". The Agent shows a Confirm card; nothing is sent or saved before the seller's tap there.
+//   { type: 'download_request', what: 'business_data' | 'customers', note? }: the seller's tap asks the door with the own login and saves the file on this device. It never goes through the chat.
+const W1_AF = { flag: false, busy: false };
+const W1_AF_DOOR = { files: 'https://sparklly.site/webhook/seller-files', customers: 'https://sparklly.site/webhook/seller-customers-export' };
+const W1_AF_MB = 1024 * 1024;
+const W1_AF_DOCS = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', txt: 'text/plain' };
+const W1_AF_KINDS = {   // what the Seller Files door takes for an Inbox answer
+  picture: { accept: 'image/*', types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] }, video: { accept: 'video/*', types: ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp'] },
+  voice: { accept: 'audio/*', types: ['audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/webm'] }, file: { accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt', types: Object.keys(W1_AF_DOCS).map(function (k) { return W1_AF_DOCS[k]; }) }
+};
+const W1_AF_PURPOSES = { inbox_answer: { folder: 'inboxAnswer', max: 30 }, invoice_logo: { folder: 'invoiceLogo', max: 5, side: 800, as: 'image/png' }, whatsapp_profile_photo: { folder: 'inboxAnswer', max: 5, side: 1000, as: 'image/jpeg' } };
+const W1_AF_TEXT = {
+  picture: 'Attach a picture', video: 'Attach a video', voice: 'Attach a voice note', file: 'Attach a file', invoice_logo: 'Choose the logo', whatsapp_profile_photo: 'Choose the photo', business_data: 'Download my business data', customers: 'Download my customers',
+  bad: 'That file type does not fit here. Please choose another one.', unread: 'This picture cannot be read on this device. Please choose another one.', big: 'That file is too big ({n} MB at most).', uploading: 'Uploading...', ready: 'File ready: ', loading: 'Getting your data...', saved: 'The file is saved on this device.', part: 'The list is longer than one file, so only the first part is in it.',
+  failed: 'The file could not be uploaded. Nothing was sent or changed.', noData: 'The data could not be read. Please try again.', off: 'This is not available yet.', relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.', phoneNote: 'Your data stays on this device. It is not sent into this chat.'
+};
+function w1AfOn() { return !!(W1_AF.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
+async function w1AfPost(url, body) {
+  const T = W1_AF_TEXT; let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; } if (!token) throw new Error(T.relogin);
+  let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) }); } catch (e) { throw new Error(T.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(T.off); let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) throw new Error(j && (j.error || j.code) === 'not_logged_in' ? T.relogin : j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : ''); return j;
+}
+// The logo and the profile photo are drawn again, smaller, in the format the page needs (as the two settings screens do).
+async function w1AfRedraw(file, P) {
+  let src; try { src = await _decodePhoto(file); } catch (e) { throw new Error(W1_AF_TEXT.unread); } const w = src.width || src.naturalWidth; const h = src.height || src.naturalHeight; const sc = Math.min(1, P.side / Math.max(w, h)); const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(w * sc)); cv.height = Math.max(1, Math.round(h * sc)); const x = cv.getContext('2d'); if (P.as === 'image/jpeg') { x.fillStyle = '#ffffff'; x.fillRect(0, 0, cv.width, cv.height); } x.drawImage(src, 0, 0, cv.width, cv.height);
+  const b = await new Promise(function (ok) { cv.toBlob(ok, P.as, 0.9); }); if (!b) throw new Error(W1_AF_TEXT.unread); return b;
+}
+async function w1AfUpload(file, purpose, kind) {
+  const T = W1_AF_TEXT; const P = W1_AF_PURPOSES[purpose]; const name = String(file.name || 'file').replace(/[\r\n]+/g, ' ').slice(0, 120); const ext = (/\.([a-z0-9]+)$/i.exec(name) || [])[1]; let body = file; let type = String(file.type || '').split(';')[0].trim().toLowerCase();
+  if (P.as) { body = await w1AfRedraw(file, P); type = P.as; } else { if (kind === 'file' && !type && ext) type = W1_AF_DOCS[ext.toLowerCase()] || ''; if (W1_AF_KINDS[kind].types.indexOf(type) < 0) throw new Error(T.bad); }
+  if (body.size > P.max * W1_AF_MB) throw new Error(T.big.replace('{n}', P.max));
+  let j; try { j = await w1AfPost(W1_AF_DOOR.files, { action: 'signUpload', kind: P.folder, fileName: P.as ? name.replace(/\.[^.]+$/, '') + (P.as === 'image/png' ? '.png' : '.jpg') : name, contentType: type, size: body.size }); } catch (e) { throw new Error(e.message || T.failed); }
+  if (typeof j.uploadUrl !== 'string' || !/^https:\/\//.test(j.uploadUrl) || typeof j.path !== 'string' || !j.path) throw new Error(T.failed);
+  let u; try { u = await fetch(j.uploadUrl, { method: 'PUT', headers: { 'Content-Type': type }, body: body }); } catch (e) { throw new Error(T.noConnection); } if (!u.ok) throw new Error(T.failed);
+  return { path: j.path.slice(0, 300), name: name };
+}
+function w1AfSay(text) { renderBcMessage(text, 'user'); return window.sendBusinessChatTurn(text); }
+function w1AfShell(c, tag, label) {
+  const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', tag); const note = w1AtSafe(c.note, 300); if (note) card.appendChild(w1AtEl('div', note, 'w1at-sub'));
+  const btns = w1AtEl('div', '', 'w1at-btns'); const b = w1AtEl('button', label, 'w1at-primary'); b.type = 'button'; b.setAttribute('data-w1af', 'go'); btns.appendChild(b); card.appendChild(btns);
+  const msg = w1AtEl('div', '', 'w1at-msg'); msg.setAttribute('role', 'status'); card.appendChild(msg); return { card: card, b: b, say: function (t, bad) { msg.className = 'w1at-msg' + (bad ? ' bad' : ''); msg.textContent = t; } };
+}
+function w1AfAttach(c) {
+  const T = W1_AF_TEXT; const purpose = c.purpose; const kind = purpose === 'inbox_answer' ? (Object.prototype.hasOwnProperty.call(W1_AF_KINDS, c.kind) ? c.kind : 'picture') : 'picture'; const s = w1AfShell(c, 'attach_' + purpose, purpose === 'inbox_answer' ? T[kind] : T[purpose]);
+  const f = document.createElement('input'); f.type = 'file'; f.style.display = 'none'; f.accept = W1_AF_KINDS[kind].accept; f.setAttribute('data-w1af', 'file'); s.card.appendChild(f); s.b.onclick = function () { if (!W1_AF.busy) f.click(); };
+  f.addEventListener('change', async function () {
+    const file = f.files && f.files[0]; if (!file || W1_AF.busy) return; W1_AF.busy = true; s.b.disabled = true; s.say(T.uploading); let up = null;
+    try { up = await w1AfUpload(file, purpose, kind); s.b.style.display = 'none'; s.say(T.ready + up.name.slice(0, 80)); } catch (e) { s.say(e.message || T.failed, true); } finally { W1_AF.busy = false; s.b.disabled = false; f.value = ''; }
+    if (up) await w1AfSay('media ref ' + up.path + ' (' + kind + ')' + (purpose === 'inbox_answer' ? '\nfile name: ' + up.name : ''));
+  });
+  return s.card;
+}
+function w1AfSaveFile(text, type, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }
+function w1AfDownload(c) {
+  const T = W1_AF_TEXT; const s = w1AfShell(c, 'download_' + c.what, T[c.what]); s.say(T.phoneNote);
+  s.b.onclick = async function () {
+    if (W1_AF.busy) return; W1_AF.busy = true; s.b.disabled = true; s.say(T.loading);
+    try {
+      if (c.what === 'customers') { const j = await w1AfPost(W1_AF_DOOR.customers, { action: 'export', format: 'csv' }); if (typeof j.csv !== 'string') throw new Error(T.noData); w1AfSaveFile('\ufeff' + j.csv, 'text/csv;charset=utf-8', /^[\w.-]{1,80}\.csv$/.test(String(j.fileName)) ? j.fileName : 'customers.csv'); s.say(T.saved + (j.truncated === true ? ' ' + T.part : '')); }   // the mark at the start lets a spreadsheet read every alphabet
+      else { const r = await callSellerDelete('download'); if (!r || r.ok !== true || !r.export) throw new Error(dxErrorText(r)); w1AfSaveFile(JSON.stringify(r.export), 'application/json', 'sparkly-export-' + new Date().toISOString().slice(0, 10) + '.json'); s.say(T.saved); }
+    } catch (e) { s.say(e.message || T.noData, true); } finally { W1_AF.busy = false; s.b.disabled = false; }
+  };
+  return s.card;
+}
+(function () {
+  const orig = w1AtAddCards;
+  const wrapped = function (wrap, cards) {
+    orig.apply(this, arguments); if (!w1AfOn() || !wrap || !Array.isArray(cards)) return;
+    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && ((c.type === 'attach_request' && Object.prototype.hasOwnProperty.call(W1_AF_PURPOSES, c.purpose)) || (c.type === 'download_request' && (c.what === 'business_data' || c.what === 'customers'))); }); if (!mine.length) return;
+    let box = wrap.querySelector(':scope > .w1at-cards'); if (!box) { box = w1AtEl('div', '', 'w1at-cards'); wrap.appendChild(box); } mine.forEach(function (c) { box.appendChild(c.type === 'attach_request' ? w1AfAttach(c) : w1AfDownload(c)); }); w1AtScroll();
+  };
+  w1AtAddCards = wrapped; window.w1AtAddCards = wrapped;
+})();
+</script>
+<!-- w1-agent-files:js:end -->
 </body>
 </html>
