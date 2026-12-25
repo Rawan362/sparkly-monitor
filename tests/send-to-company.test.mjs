@@ -36,7 +36,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 const ORDERS = [{ orderId: 'T-1', status: 'waiting' }, { orderId: 'T-2', status: 'sent', trackingNumber: 'TN2', connectionId: 'c-1' }];
 const ONE = [{ id: 'c-1', label: 'Test company', route: 'api', state: 'connected' }, { id: 'c-8', label: 'Other way', route: 'file', state: 'connected' }, { id: 'c-9', label: 'Not ready', route: 'api', state: 'draft' }];
-const READY = { ok: true, step: 'ready', token: 'tok-1', preview: { order: { items: [{ name: 'Test item', quantity: 2 }, { name: null, quantity: 1 }] }, shown: [{ label: 'Name', value: 'Test name' }, { label: 'Address', value: 'Test street' }], cash: { amount: '10.500', currency: 'KWD' }, lines: ['Test rate line.'], costNotice: 'Test cost notice.', feeLines: ['Test fee line.'] } };
+const READY = { ok: true, step: 'ready', token: 'tok-1', preview: { order: { items: [{ name: 'Test item', quantity: '2' }, { name: null, quantity: '1' }] }, shown: [{ what: 'customer_name', label: 'Name', value: 'Test name' }, { label: 'Address', value: 'Test street' }], cash: { amount: '10.500', currency: 'KWD' }, lines: ['Test rate line.'], costNotice: 'Test cost notice.', feeLines: ['Test fee line.'] } };
 async function open(on, answer, companies) {
   const calls = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
@@ -89,3 +89,4 @@ test('two companies: the seller chooses; a company that cannot take orders says 
 test('the door is off, was already sent, or does not show the details: the reason, and never a Confirm button', { skip }, async () => {
   for (const [a, re] of [[{ ok: false, error: 'not_enabled', message: 'x' }, /not available yet/], [{ ok: false, error: 'already_sent', message: 'Test already.' }, /Test already/], [{ ok: true, step: 'ready', token: 't', preview: { cash: { amount: '1', currency: 'X' } } }, /could not be shown/]]) { const r = await open(true, () => a); await r.tap('sc-send'); assert.match(await r.note(), re); assert.equal(await r.has('sc-confirm'), 0); await r.page.close(); }
 });
+test('no items in the answer: the preview says so', { skip }, async () => { const r = await open(true, () => ({ ...READY, preview: { ...READY.preview, order: { id: 'T-1', items: [] } } })); await r.tap('sc-send'); assert.match(await r.body(), /items of this order could not be shown/); await r.page.close(); });
