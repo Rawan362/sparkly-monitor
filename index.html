@@ -11919,11 +11919,11 @@ function getEffectivePrice(product) {
 }
 
 function getCurrentInvoiceTotal() {
-  const subtotal = currentOrderCart.reduce((sum, item) => sum + ((item.unit_price * item.quantity) - getItemDiscountAmount(item)), 0);
+  const subtotal = currentOrderCart.reduce((sum, item) => sum + (w1LrGross(item) - getItemDiscountAmount(item)), 0);
   const invoiceDiscountAmount = getInvoiceDiscountAmount(subtotal);
   const shippingRaw = document.getElementById('oc-shipping-cost').value.trim().replace(/[^\d.-]/g, '');
   const shipping = shippingRaw === '' ? 0 : (Number(shippingRaw) || 0);
-  return (subtotal - invoiceDiscountAmount) + shipping;
+  return W1_LR.flag ? w1LrTotal(subtotal, invoiceDiscountAmount, shipping) : (subtotal - invoiceDiscountAmount) + shipping;
 }
 const POS_TILE_COLORS = ['#2E4A87', '#A64B5C', '#D2483F', '#C98A2E', '#6B4FA0', '#2E8A9E'];
 let currentEditingOrderId = null;
@@ -11979,6 +11979,7 @@ window.openEditOrder = async function(orderId) {
         discount_value: 0
       }];
     }
+    w1LrOpened(o, items);
 
     renderOrderCart();
     renderProductGrid();
@@ -12017,7 +12018,7 @@ window.openOrderCreateForm = async function() {
   confirmedCardDetails = null;
   confirmedAmountPaid = null;
   currentInvoiceDiscount = { type: null, value: 0 };
-  currentEditingOrderId = null;
+  currentEditingOrderId = null; W1_LR.old = null;
   document.getElementById('order-create-save-btn').textContent = currentLang === 'ar' ? 'إتمام البيع' : 'Complete Sale';
   document.querySelectorAll('.pos-payment-pill').forEach(p => p.classList.remove('active'));
   renderOrderCart();
@@ -12036,7 +12037,7 @@ window.openOrderCreateForm = async function() {
   }
 
   const _currency = await ensureSellerCurrency();
-  posCurrencySymbol = _currency ? currencyCodeToSymbol(_currency) : '';
+  posCurrencySymbol = _currency ? currencyCodeToSymbol(_currency) : ''; W1_LR.digits = w1LrDigits(_currency);
 
   try {
     const sellingRes = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=selling_type,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation', {
@@ -12300,11 +12301,29 @@ window.removeCartItem = function(index) {
   renderProductGrid();
 };
 
+/* w1-line-rounding:js:start - the sale form rounds each line, each discount and the total to the decimals of the seller's own currency */
+// Switch OFF: every amount is exactly as before. ON: only rounded amounts are added, so the total is always the sum of what is shown. The price of one is never changed.
+// An order that is opened and saved with the same products, prices, quantities and discounts keeps the money it was saved with.
+const W1_LR = { flag: false, digits: 2, old: null };
+function w1LrDigits(label) {   // the decimals of a three-letter currency code; any other label: 2
+  const code = String(label || '').trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(code)) return 2;
+  try { return new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits; } catch (e) { return 2; }
+}
+function w1LrRound(v) { if (!W1_LR.flag) return v; const f = Math.pow(10, W1_LR.digits); return (v < 0 ? -1 : 1) * Math.round(Math.abs(v) * f + 1e-9) / f; }   // halves go away from zero
+function w1LrSig() { return JSON.stringify([currentInvoiceDiscount.type || null, Number(currentInvoiceDiscount.value) || 0, currentOrderCart.map(function (i) { return [i.product_id, i.product_name, Number(i.unit_price), Number(i.quantity), i.discount_type || null, Number(i.discount_value) || 0]; })]); }
+function w1LrOpened(order, items) { W1_LR.old = { id: order.id, total: Number(order.order_total) || 0, shipping: Number(order.shipping_cost) || 0, discount: Number(order.discount_amount) || 0, sig: w1LrSig(), lines: currentOrderCart.map(function (c, i) { const it = items[i]; return it && it.line_total != null ? { item: c, total: Number(it.line_total), discount: Number(it.discount_amount) || 0 } : null; }) }; }
+function w1LrKept() { const k = W1_LR.old; return W1_LR.flag && k && currentEditingOrderId === k.id && k.sig === w1LrSig() ? k : null; }
+function w1LrLine(item) { const k = w1LrKept(); return (k && k.lines.find(function (l) { return l && l.item === item; })) || null; }
+function w1LrGross(item) { const raw = item.unit_price * item.quantity; if (!W1_LR.flag) return raw; const k = w1LrLine(item); return k ? k.total : w1LrRound(raw); }
+function w1LrTotal(subtotal, discount, shipping) { const k = w1LrKept(); if (k) return shipping === k.shipping ? k.total : w1LrRound(k.total - k.shipping + w1LrRound(shipping)); return w1LrRound(w1LrRound(subtotal) - discount + w1LrRound(shipping)); }
+/* w1-line-rounding:js:end */
+
 function getItemDiscountAmount(item) {
-  const gross = item.unit_price * item.quantity;
+  const gross = w1LrGross(item);
   if (!item.discount_type || !item.discount_value) return 0;
+  const kept = W1_LR.flag ? w1LrLine(item) : null; if (kept) return kept.discount;
   const amount = item.discount_type === 'percent' ? gross * (item.discount_value / 100) : item.discount_value;
-  return Math.min(amount, gross); // never let a discount make a line negative
+  return w1LrRound(Math.min(amount, gross)); // never let a discount make a line negative
 }
 
 function renderOrderCart() {
@@ -12326,9 +12345,9 @@ function renderOrderCart() {
   let subtotal = 0;
   let totalUnits = 0;
   listEl.innerHTML = currentOrderCart.map((item, i) => {
-    const gross = item.unit_price * item.quantity;
+    const gross = w1LrGross(item);
     const itemDiscount = getItemDiscountAmount(item);
-    const lineTotal = gross - itemDiscount;
+    const lineTotal = w1LrRound(gross - itemDiscount);
     subtotal += lineTotal;
     totalUnits += item.quantity;
     const discountLabel = item.discount_type
@@ -12364,13 +12383,16 @@ let currentInvoiceDiscount = { type: null, value: 0 };
 
 function getInvoiceDiscountAmount(subtotal) {
   if (!currentInvoiceDiscount.type || !currentInvoiceDiscount.value) return 0;
+  const kept = w1LrKept(); if (kept) return kept.discount;
+  subtotal = w1LrRound(subtotal);
   const amount = currentInvoiceDiscount.type === 'percent' ? subtotal * (currentInvoiceDiscount.value / 100) : currentInvoiceDiscount.value;
-  return Math.min(amount, subtotal);
+  return w1LrRound(Math.min(amount, subtotal));
 }
 
 function updateCostBreakdown(subtotal, shipping) {
   const invoiceDiscountAmount = getInvoiceDiscountAmount(subtotal);
-  const grandTotal = (subtotal - invoiceDiscountAmount) + shipping;
+  const grandTotal = W1_LR.flag ? w1LrTotal(subtotal, invoiceDiscountAmount, shipping) : (subtotal - invoiceDiscountAmount) + shipping;
+  subtotal = w1LrRound(subtotal);
   document.getElementById('pos-products-subtotal').textContent = posCurrencySymbol + subtotal.toLocaleString();
   document.getElementById('pos-shipping-value').textContent = posCurrencySymbol + shipping.toLocaleString();
   document.getElementById('pos-grand-total').textContent = posCurrencySymbol + grandTotal.toLocaleString();
@@ -12483,7 +12505,7 @@ window.confirmPayment = function() {
     confirmedCardDetails = null;
   }
 
-  confirmedAmountPaid = paid;
+  confirmedAmountPaid = paid === total ? paid : w1LrRound(paid);
   currentPaymentMethod = pendingPaymentMethod;
   document.querySelectorAll('.pos-payment-pill').forEach(p => p.classList.remove('active'));
   document.querySelector('.pos-payment-pill[data-method="' + pendingPaymentMethod + '"]').classList.add('active');
@@ -12520,13 +12542,13 @@ window.updateDiscountPreview = function() {
 
   let base;
   if (discountModalTarget === 'invoice') {
-    base = currentOrderCart.reduce((sum, item) => sum + ((item.unit_price * item.quantity) - getItemDiscountAmount(item)), 0);
+    base = currentOrderCart.reduce((sum, item) => sum + (w1LrGross(item) - getItemDiscountAmount(item)), 0);
   } else {
     const item = currentOrderCart[discountModalTarget];
-    base = item ? item.unit_price * item.quantity : 0;
+    base = item ? w1LrGross(item) : 0;
   }
   const amount = type === 'percent' ? base * (value / 100) : value;
-  document.getElementById('pd-discount-preview-value').textContent = '−' + posCurrencySymbol + Math.min(Math.max(amount, 0), base).toLocaleString();
+  document.getElementById('pd-discount-preview-value').textContent = '−' + posCurrencySymbol + w1LrRound(Math.min(Math.max(amount, 0), base)).toLocaleString();
   document.getElementById('pd-discount-value-label').textContent = type === 'percent' ? 'Discount percentage' : 'Discount amount';
 };
 
@@ -12598,7 +12620,7 @@ window.saveManualOrder = async function() {
   try {
     const shippingRaw = document.getElementById('oc-shipping-cost').value.trim().replace(/[^\d.-]/g, '');
     const shippingCost = shippingRaw === '' ? 0 : (Number(shippingRaw) || 0);
-    const productsSubtotalAfterItemDiscounts = currentOrderCart.reduce((sum, item) => sum + ((item.unit_price * item.quantity) - getItemDiscountAmount(item)), 0);
+    const productsSubtotalAfterItemDiscounts = currentOrderCart.reduce((sum, item) => sum + (w1LrGross(item) - getItemDiscountAmount(item)), 0);
     const invoiceDiscountAmount = getInvoiceDiscountAmount(productsSubtotalAfterItemDiscounts);
     const orderTotal = getCurrentInvoiceTotal(); // products subtotal - discounts + shipping
     const totalQuantity = currentOrderCart.reduce((sum, item) => sum + item.quantity, 0);
@@ -12617,7 +12639,7 @@ window.saveManualOrder = async function() {
       product_name: productSummary,
       quantity: totalQuantity,
       order_total: orderTotal,
-      shipping_cost: shippingCost,
+      shipping_cost: w1LrKept() && w1LrKept().shipping === shippingCost ? shippingCost : w1LrRound(shippingCost),
       discount_type: currentInvoiceDiscount.type,
       discount_value: currentInvoiceDiscount.value || 0,
       discount_amount: invoiceDiscountAmount,
@@ -12689,7 +12711,7 @@ window.saveManualOrder = async function() {
         // this field has always meant for the existing WhatsApp-AI-created
         // orders that also write here — discount is a separate, additive
         // field, not a change to this one's meaning.
-        line_total: item.unit_price * item.quantity,
+        line_total: w1LrGross(item),
         discount_type: item.discount_type || null,
         discount_value: item.discount_value || 0,
         discount_amount: getItemDiscountAmount(item)
@@ -23093,7 +23115,7 @@ async function w1OrSave(payload, cart) {
   const order = Object.assign({}, payload);
   ['seller_id', 'created_at', 'shipped_at', 'delivered_at'].forEach(function(k) { delete order[k]; });
   const items = cart.map(function(i) {
-    return { product_id: i.product_id, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, line_total: i.unit_price * i.quantity,
+    return { product_id: i.product_id, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, line_total: w1LrGross(i),
       discount_type: i.discount_type || null, discount_value: i.discount_value || 0, discount_amount: getItemDiscountAmount(i) };
   });
   const extra = currentEditingOrderId ? { orderId: currentEditingOrderId } : { createdAt: payload.created_at };
