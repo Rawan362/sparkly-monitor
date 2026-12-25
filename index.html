@@ -29578,7 +29578,7 @@ function w1PsPrepare(o, c, st, many, say) {
       else bar.appendChild(w1OsBtn(T.again, function () { w1PsPrepare(o, c, st, many); }, 'sc-again')); other(); return;
     }
     if (j.step === 'choose') { w1PsChoose(o, c, st, many, j.choose || {}, body); return; }
-    const p = j.preview || {}; const token = w1OsStr(j.token, 4000); const shown = (Array.isArray(p.shown) ? p.shown : []).filter(function (x) { return x && w1OsStr(x.label) && w1OsStr(x.value); });
+    const p = j.preview || {}; const token = w1OsStr(j.token, 4000); const shown = Array.isArray(p.shown) && p.shown.every(function (x) { return x && w1OsStr(x.label) && w1OsStr(x.value); }) ? p.shown : [];   // one incomplete entry = not everything can be shown
     if (j.step !== 'ready' || !token || !shown.length || !p.cash) { w1OsNote(T.notShown, true); other(); return; }
     add(W1_OS_TEXT.check, 'w1os-main'); const items = p.order && Array.isArray(p.order.items) ? p.order.items : []; add(items.length ? T.items : T.noItems, items.length ? 'w1os-main' : 'w1os-bad'); items.forEach(function (x) { if (x) add(w1OsStr(x.quantity, 20) + ' \u00d7 ' + (w1OsStr(x.name, 200) || T.noName)); });
     shown.forEach(function (x) { add(w1OsStr(x.label, 80) + ': ' + w1OsStr(x.value)); }); add(W1_OS_TEXT.cash + w1OsStr(p.cash.amount, 40) + ' ' + w1OsStr(p.cash.currency, 10), 'w1os-main');
