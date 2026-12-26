@@ -30644,7 +30644,16 @@ function w1RlNew(first) { if (first || W1_RL.due) return; W1_RL.due = true; W1_R
 // No login on this device, or a login of another shop: the call goes out as before and the server decides.
 const W1_LT = { onboarding: false, newConversation: false, testMode: false, adminChat: false, signupCallback: false };
 const W1_LT_URLS = { onboarding: ONBOARDING_WEBHOOK_URL, newConversation: START_NEW_CONVERSATION_URL, testMode: TEST_MODE_WEBHOOK_URL, adminChat: ADMIN_CHAT_WEBHOOK_URL, signupCallback: WHATSAPP_SIGNUP_CALLBACK_URL };
+// Connect WhatsApp: the number and the account the seller finished with in Meta's window (its finish message), so the right one is connected.
+const W1_LT_PICK = { value: null, waitMs: 2000 };
+function w1LtFinish(event) {
+  let host = ''; try { const u = new URL(event.origin); host = u.protocol === 'https:' ? u.hostname : ''; } catch (e) { host = ''; } if (host !== 'facebook.com' && !/\.facebook\.com$/.test(host)) return;
+  let m = null; try { m = typeof event.data === 'string' ? JSON.parse(event.data) : event.data; } catch (e) { m = null; } if (!m || m.type !== 'WA_EMBEDDED_SIGNUP' || !/^FINISH/.test(String(m.event)) || !m.data) return;
+  const id = function (v) { return /^\d{5,30}$/.test(String(v || '')) ? String(v) : ''; }; const phone = id(m.data.phone_number_id); const account = id(m.data.waba_id); if (phone && account) W1_LT_PICK.value = { phone_number_id: phone, waba_id: account };
+}
+async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!W1_LT_PICK.value && Date.now() < end) await new Promise(function (ok) { setTimeout(ok, 100); }); const v = W1_LT_PICK.value; W1_LT_PICK.value = null; return v || {}; }
 (function () {
+  window.addEventListener('message', w1LtFinish); const launch = window.launchWhatsAppSignup; window.launchWhatsAppSignup = function () { W1_LT_PICK.value = null; return launch.apply(this, arguments); };
   const before = window.fetch;
   window.fetch = function (url, init) {
     const key = typeof url === 'string' ? Object.keys(W1_LT_URLS).find(function (k) { return W1_LT[k] === true && W1_LT_URLS[k] === url; }) : null;
@@ -30653,7 +30662,7 @@ const W1_LT_URLS = { onboarding: ONBOARDING_WEBHOOK_URL, newConversation: START_
       let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
       let body = null; try { body = JSON.parse(init.body); } catch (e) { body = null; }
       if (!token || !body || typeof body !== 'object' || Array.isArray(body) || body.token) return before.call(window, url, init);
-      return before.call(window, url, Object.assign({}, init, { body: JSON.stringify(Object.assign({}, body, { token: token })) }));
+      return before.call(window, url, Object.assign({}, init, { body: JSON.stringify(Object.assign({}, body, key === 'signupCallback' ? await w1LtPick() : {}, { token: token })) }));
     })();
   };
 })();
