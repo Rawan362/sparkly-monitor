@@ -28928,7 +28928,7 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 //  - rest: after a call with no answer the same question tells an off door ("not available") from a broken connection (today's internet text).
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
-  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent'],
+  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-manage'],
   rest: ['shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
 };
 const W1_DR_LOST = {
@@ -29843,5 +29843,141 @@ async function w1OtDecorateDetail(orderId) {
 })();
 </script>
 <!-- w1-order-totals:js:end -->
+<!-- w1-expenses:js:start - Expenses window: list, one total per currency, add, change, delete, undo (seller-manage door, expenses actions) -->
+<style>
+/* w1-expenses:css:start */
+#w1xp-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1xp-overlay.open { display: flex; }
+#w1xp-box { width: 100%; max-width: 620px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+#w1xp-head { display: flex; align-items: center; gap: 8px; }
+#w1xp-head h2 { flex: 1; margin: 0; font-size: 18px; }
+.w1xp-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.w1xp-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; padding: 8px 14px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.w1xp-btn:disabled { opacity: 0.5; cursor: default; }
+.w1xp-btn[aria-pressed="true"], .w1xp-btn.main { border: 2px solid var(--accent, var(--text)); }
+#w1xp-note { margin: 0; font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+#w1xp-note.err { color: var(--danger, var(--text)); }
+#w1xp-body { display: flex; flex-direction: column; gap: 8px; }
+.w1xp-card { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.w1xp-main { font-weight: 600; }
+.w1xp-sub { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+.w1xp-lab { display: flex; flex-direction: column; gap: 4px; }
+.w1xp-in { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line, var(--border)); border-radius: 10px; background: transparent; color: var(--text); font: inherit; }
+/* w1-expenses:css:end */
+</style>
+<script>
+// Door (switch SELLER_MANAGE_EXPENSES, off): seller-manage { action:'expenses_list', period | from, to } -> { count, totals, byCategory, expenses, notShown }; expense_add, expense_edit and expense_delete answer a full
+// card and a one-use proposalId and write nothing; { action:'apply', proposalId } saves exactly that card -> { undoId }; { action:'undo', undoId } puts it back. Every amount, total and day text is made by the door:
+// this screen never adds, rounds or converts. No seller id is sent. Nothing is saved on this device.
+const W1_XP = { flag: false, seq: 0, period: 'this_month', from: '', to: '', busy: false };
+const W1_XP_DOOR = { url: 'https://sparklly.site/webhook/seller-manage', periods: ['this_month', 'last_month', 'all', 'dates'], max: { amount: 30, currency: 20, day: 10, category: 60, note: 500 } };
+const W1_XP_TEXT = {
+  title: 'Expenses', open: 'Expenses', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...',
+  periods: { this_month: 'This month', last_month: 'Last month', all: 'Everything', dates: 'Choose dates' }, from: 'First day', to: 'Last day', show: 'Show', needDates: 'Choose the first day, the last day, or both.',
+  total: 'Total: ', perCurrency: 'Each currency has its own total.', byCategory: 'What it was for', noCategory: 'Not named', none: 'No expenses here.', more: function (n) { return n + ' older ones are not shown here. The totals count all of them.'; },
+  add: 'Add an expense', edit: 'Change', del: 'Delete', addTitle: 'New expense', editTitle: 'Change this expense',
+  fields: { amount: 'Amount', currency: 'Currency (three letters)', day: 'Day', category: 'What it was for', note: 'Note' }, ownCurrency: 'Empty = your own currency', hints: { category: 'For example: fuel, rent' }, dayHelp: 'Leave the day empty for today.',
+  next: 'Continue', cancel: 'Go back', needAmount: 'Write the amount first.', noChange: 'Change something first.', which: 'Choose one:',
+  check: 'Check before you save', checkDelete: 'Check before you delete', nothingYet: 'Nothing is saved yet.', save: 'Save', yesDelete: 'Delete it', was: ' (now: ', saved: 'Saved.', changed: 'Changed.', deleted: 'Deleted.', undo: 'Undo', undone: 'Undone. It is as it was before.',
+  unsure: 'We do not know if it worked. Look at the list before you try again.', off: 'This is not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'That did not work. Nothing was changed. Try again.'
+};
+function w1XpEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1XpBtn(text, fn, name) { const b = w1XpEl('button', text, 'w1xp-btn'); b.type = 'button'; if (name) b.setAttribute('data-w1xp', name); b.addEventListener('click', fn); return b; }
+function w1XpStr(v, n) { return typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n || 600) : ''; }
+function w1XpRows(v) { return Array.isArray(v) ? v.filter(function (x) { return x && typeof x === 'object'; }) : []; }
+function w1XpNote(t, bad) { const n = document.getElementById('w1xp-note'); if (n) { n.textContent = t || ''; n.className = bad ? 'err' : ''; } }
+// Digits of other keyboards become 0-9 and the Arabic decimal mark becomes a point. Anything else stays as typed: the door says what is wrong with it.
+function w1XpAmount(v) { return String(v || '').trim().replace(/[\u0660-\u0669]/g, function (c) { return String(c.charCodeAt(0) - 0x660); }).replace(/[\u06f0-\u06f9]/g, function (c) { return String(c.charCodeAt(0) - 0x6f0); }).replace(/\u066b/g, '.'); }
+function w1XpDay(v) { const d = new Date(w1XpStr(v, 10) + 'T00:00:00Z'); return isNaN(d.getTime()) ? w1XpStr(v, 10) : d.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }); }
+// The door's answer, or an Error with plain words. unsure:true on the error means that the change may have been made.
+async function w1XpCall(body) {
+  const T = W1_XP_TEXT; const fail = function (m, unsure, j) { const e = new Error(m); e.unsure = unsure === true; e.body = j || null; return e; };
+  const token = await getValidAuthToken(); if (!token) throw fail(T.relogin);
+  let r; try { r = await fetch(W1_XP_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: token })) }); } catch (e) { throw fail(T.noConnection, true); }
+  if (r.status === 404 || r.status === 503) throw fail(T.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object') throw fail(T.failed, true);
+  if (j.ok === true) return j;
+  if (j.error === 'bad_action') throw fail(T.off); if (j.error === 'unsure') throw fail(T.noConnection, true);   // the app's own answer when nothing came back (w1-door-answers)
+  throw fail(j.error === 'not_logged_in' ? T.relogin : w1XpStr(j.message) || T.failed, j.error === 'unconfirmed', j);
+}
+// A new view: an answer that comes after the seller went somewhere else is not drawn.
+function w1XpView(back) { const seq = ++W1_XP.seq; const body = document.getElementById('w1xp-body'); body.textContent = ''; document.getElementById('w1xp-back').style.display = back ? '' : 'none'; w1XpNote('', false); return { body: body, live: function () { return seq === W1_XP.seq; } }; }
+function w1XpField(box, key, label, value, type) {
+  const l = w1XpEl('label', '', 'w1xp-lab'); l.appendChild(w1XpEl('span', label, 'w1xp-sub')); const i = document.createElement('input'); i.className = 'w1xp-in'; i.id = 'w1xp-in-' + key; i.type = type || 'text'; i.value = value || ''; i.autocomplete = 'off'; if (!type) i.dir = 'auto';
+  if (W1_XP_DOOR.max[key]) i.maxLength = W1_XP_DOOR.max[key]; l.appendChild(i); box.appendChild(l); return i;
+}
+// The list. said: what just happened, shown above it (with Undo when there is something to undo).
+async function w1XpList(said) {
+  const T = W1_XP_TEXT; const v = w1XpView(false); const body = v.body; const bar = w1XpEl('div', '', 'w1xp-bar');
+  W1_XP_DOOR.periods.forEach(function (p) { const b = w1XpBtn(T.periods[p], function () { W1_XP.period = p; w1XpList(); }, 'period-' + p); b.setAttribute('aria-pressed', p === W1_XP.period ? 'true' : 'false'); bar.appendChild(b); }); body.appendChild(bar);
+  const add = w1XpBtn(T.add, function () { w1XpForm(null); }, 'add'); add.classList.add('main'); body.appendChild(add);
+  if (said) { const s = w1XpEl('div', '', 'w1xp-card'); s.id = 'w1xp-said'; s.setAttribute('role', 'status'); s.appendChild(w1XpEl('div', said.text)); if (said.undoId) { const u = w1XpBtn(T.undo, function () { u.disabled = true; w1XpUndo(said.undoId); }, 'undo'); s.appendChild(u); } body.appendChild(s); }
+  const ask = { action: 'expenses_list' };
+  if (W1_XP.period === 'dates') {
+    const box = w1XpEl('div', '', 'w1xp-card'); const f = w1XpField(box, 'from', T.from, W1_XP.from, 'date'); const t = w1XpField(box, 'to', T.to, W1_XP.to, 'date');
+    box.appendChild(w1XpBtn(T.show, function () { W1_XP.from = f.value; W1_XP.to = t.value; w1XpList(); }, 'show')); body.appendChild(box);
+    if (!W1_XP.from && !W1_XP.to) { w1XpNote(T.needDates, false); return; } if (W1_XP.from) ask.from = W1_XP.from; if (W1_XP.to) ask.to = W1_XP.to;
+  } else ask.period = W1_XP.period;
+  w1XpNote(T.loading, false); let j; try { j = await w1XpCall(ask); } catch (e) {
+    if (!v.live()) return;
+    if (e.body && e.body.error === 'day_needed' && W1_XP.period !== 'dates') { W1_XP.period = 'dates'; const text = e.message; await w1XpList(said); w1XpNote(text, true); return; }   // her time zone is not known: she chooses the days herself
+    w1XpNote(e.message, true); return;
+  }
+  if (!v.live()) return; w1XpNote('', false); const rows = w1XpRows(j.expenses); const totals = w1XpRows(j.totals);
+  if (!rows.length) { body.appendChild(w1XpEl('p', T.none, 'w1xp-sub')); return; }
+  const sum = w1XpEl('div', '', 'w1xp-card', 'w1xp-totals'); totals.forEach(function (t) { sum.appendChild(w1XpEl('div', T.total + w1XpStr(t.text), 'w1xp-main')); }); if (totals.length > 1) sum.appendChild(w1XpEl('div', T.perCurrency, 'w1xp-sub'));
+  const cats = w1XpRows(j.byCategory); if (cats.length > 1) { const d = document.createElement('details'); d.appendChild(w1XpEl('summary', T.byCategory)); cats.forEach(function (c) { d.appendChild(w1XpEl('div', (w1XpStr(c.category) || T.noCategory) + ': ' + w1XpRows(c.totals).map(function (t) { return w1XpStr(t.text); }).join('; '), 'w1xp-sub')); }); sum.appendChild(d); }
+  body.appendChild(sum); rows.forEach(function (x) { body.appendChild(w1XpRow(x)); }); if (Number(j.notShown) > 0) body.appendChild(w1XpEl('p', T.more(Number(j.notShown)), 'w1xp-sub'));
+}
+function w1XpRow(x) {
+  const T = W1_XP_TEXT; const c = w1XpEl('div', '', 'w1xp-card'); c.setAttribute('data-expense', w1XpStr(x.expenseId, 64)); c.appendChild(w1XpEl('div', w1XpStr(x.text), 'w1xp-main')); c.appendChild(w1XpEl('div', w1XpDay(x.day) + (x.category ? ' | ' + w1XpStr(x.category) : ''), 'w1xp-sub')); if (x.note) c.appendChild(w1XpEl('div', w1XpStr(x.note), 'w1xp-sub'));
+  const bar = w1XpEl('div', '', 'w1xp-bar'); bar.appendChild(w1XpBtn(T.edit, function () { w1XpForm(x); }, 'edit')); bar.appendChild(w1XpBtn(T.del, function () { w1XpPrepare({ action: 'expense_delete', expenseId: x.expenseId }, function () { w1XpList(); }); }, 'delete')); c.appendChild(bar); return c;
+}
+// Add (x = null) or change. A change sends only the boxes that are different. typed: what she wrote before, when she comes back.
+function w1XpForm(x, typed) {
+  const T = W1_XP_TEXT; const body = w1XpView(true).body; body.appendChild(w1XpEl('div', x ? T.editTitle : T.addTitle, 'w1xp-main')); const old = { amount: x ? w1XpStr(x.amount) : '', currency: x ? w1XpStr(x.currency) : '', day: x ? w1XpStr(x.day, 10) : '', category: x ? w1XpStr(x.category) : '', note: x ? w1XpStr(x.note) : '' };
+  const now = typed || old; const box = {}; ['amount', 'currency', 'day', 'category', 'note'].forEach(function (k) { box[k] = w1XpField(body, k, T.fields[k], now[k], k === 'day' ? 'date' : ''); if (T.hints[k]) box[k].placeholder = T.hints[k]; });
+  box.amount.inputMode = 'decimal'; if (!x) { box.currency.placeholder = T.ownCurrency; body.appendChild(w1XpEl('p', T.dayHelp, 'w1xp-sub')); } box.amount.focus();
+  const choices = w1XpEl('div', '', 'w1xp-bar', 'w1xp-choices'); body.appendChild(choices);
+  const go = w1XpBtn(T.next, function () {
+    const val = { amount: w1XpAmount(box.amount.value), currency: box.currency.value.trim(), day: box.day.value, category: box.category.value.trim(), note: box.note.value.trim() }; if (!val.amount) { w1XpNote(T.needAmount, true); return; }
+    const ask = x ? { action: 'expense_edit', expenseId: x.expenseId } : { action: 'expense_add' }; const n = Object.keys(ask).length;
+    Object.keys(val).forEach(function (k) { if (x ? val[k] !== old[k] && (val[k] !== '' || k === 'category' || k === 'note') : val[k] !== '') ask[k] = val[k]; }); if (x && Object.keys(ask).length === n) { w1XpNote(T.noChange, true); return; }
+    choices.textContent = ''; go.disabled = true; w1XpPrepare(ask, function () { w1XpForm(x, val); }, function (e) {   // the door refused or asks: the form stays as she filled it in, and a real choice is one tap
+      go.disabled = false; const err = e.body && e.body.error; const key = /^currency_/.test(err || '') ? 'currency' : /^day_/.test(err || '') ? 'day' : ''; const list = key ? w1XpRows(e.body.choices) : []; if (list.length) choices.appendChild(w1XpEl('span', T.which));
+      list.forEach(function (c) { choices.appendChild(w1XpBtn(key === 'day' ? w1XpDay(c.label) : w1XpStr(c.label, 40), function () { box[key].value = w1XpStr(c.id, 40); go.click(); }, 'choice')); });
+    });
+  }, 'next'); go.classList.add('main'); const bar = w1XpEl('div', '', 'w1xp-bar'); bar.appendChild(go); body.appendChild(bar);
+}
+// Step 1: the door settles every value and answers the full card. Nothing is written.
+async function w1XpPrepare(ask, back, refused) {
+  const T = W1_XP_TEXT; const seq = W1_XP.seq; w1XpNote(T.loading, false); let j; let card;
+  try { j = await w1XpCall(ask); card = w1XpRows(j.card); if (!w1XpStr(j.proposalId) || !card.length) throw new Error(T.failed); } catch (e) { if (seq === W1_XP.seq) { w1XpNote(e.message, true); if (refused) refused(e); } return; }
+  if (seq !== W1_XP.seq) return; const del = ask.action === 'expense_delete'; const body = w1XpView(true).body; const box = w1XpEl('div', '', 'w1xp-card', 'w1xp-preview'); box.appendChild(w1XpEl('div', del ? T.checkDelete : T.check, 'w1xp-main'));
+  card.forEach(function (c) { const a = w1XpStr(c.after); const b = w1XpStr(c.before); box.appendChild(w1XpEl('div', w1XpStr(c.label, 60) + ': ' + (a || b) + (a && b ? T.was + b + ')' : ''))); }); box.appendChild(w1XpEl('div', T.nothingYet, 'w1xp-sub')); body.appendChild(box);
+  const bar = w1XpEl('div', '', 'w1xp-bar'); const yes = w1XpBtn(del ? T.yesDelete : T.save, function () { yes.disabled = true; w1XpSend({ action: 'apply', proposalId: j.proposalId }, del ? T.deleted : ask.action === 'expense_add' ? T.saved : T.changed); }, 'confirm'); yes.classList.add('main'); bar.appendChild(yes); bar.appendChild(w1XpBtn(T.cancel, back, 'cancel')); body.appendChild(bar);
+}
+// Step 2 (and undo): sent once, never again by itself. An answer that is lost or not clear is said as such, and the list is read again.
+async function w1XpSend(body, okText) {
+  if (W1_XP.busy) return; W1_XP.busy = true; const T = W1_XP_TEXT; const seq = W1_XP.seq; w1XpNote(T.loading, false); let said;
+  try { const j = await w1XpCall(body); said = { text: okText, undoId: body.action === 'apply' ? w1XpStr(j.undoId, 64) : '' }; } catch (e) { said = { text: e.unsure ? T.unsure : e.message, undoId: '' }; } finally { W1_XP.busy = false; }
+  const o = document.getElementById('w1xp-overlay'); if (o && o.classList.contains('open')) await w1XpList(said); else if (seq !== W1_XP.seq && said.text !== okText) alert(T.title + ': ' + said.text);   // the window was closed meanwhile: a failure is still said
+}
+function w1XpUndo(id) { return w1XpSend({ action: 'undo', undoId: id }, W1_XP_TEXT.undone); }
+function w1XpClose() { const o = document.getElementById('w1xp-overlay'); if (o) o.classList.remove('open'); W1_XP.seq++; }
+function w1XpBuild() {
+  if (document.getElementById('w1xp-overlay')) return; const T = W1_XP_TEXT; const o = w1XpEl('div', '', '', 'w1xp-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1xp-title');
+  const box = w1XpEl('div', '', '', 'w1xp-box'); const head = w1XpEl('div', '', '', 'w1xp-head'); head.appendChild(w1XpEl('h2', T.title, '', 'w1xp-title')); const x = w1XpBtn('\u00d7', w1XpClose, 'close'); x.id = 'w1xp-close'; x.setAttribute('aria-label', T.close); head.appendChild(x); box.appendChild(head);
+  const back = w1XpBtn(T.back, function () { w1XpList(); }, 'back'); back.id = 'w1xp-back'; back.style.display = 'none'; box.appendChild(back); const note = w1XpEl('p', '', '', 'w1xp-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1XpEl('div', '', '', 'w1xp-body')); box.appendChild(w1XpBtn(T.done, w1XpClose, 'done'));
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1XpClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1XpClose(); }); document.body.appendChild(o);
+}
+function w1XpOpen() { if (!W1_XP.flag) return; w1XpBuild(); document.getElementById('w1xp-overlay').classList.add('open'); document.getElementById('w1xp-close').focus(); w1XpList(); }
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_XP.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1XpEl('div', '', 'settings-row', 'w1xp-entry'); b.appendChild(w1XpEl('span', W1_XP_TEXT.open)); b.addEventListener('click', w1XpOpen); row.parentNode.insertBefore(b, row);
+});
+</script>
+<!-- w1-expenses:js:end -->
 </body>
 </html>
