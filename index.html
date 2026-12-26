@@ -29335,7 +29335,7 @@ function w1CpNum(v) {
   return /^\d+,\d{1,2}$/.test(s) ? s.replace(',', '.') : s;
 }
 // "25.000" or "1,500": twenty-five or twenty-five thousand, by country. Both readings, for the seller to choose; null when there is only one.
-function w1CpTwo(v) { const m = /^([1-9]\d{0,2})[.,](\d{3})$/.exec(w1CpNum(v)); return m ? [m[1] + m[2], String(Number(m[1] + '.' + m[2]))] : null; }
+function w1CpTwo(v, currency) { return w1PqRead(v, currency).two || null; }   // the shared reader (block w1-price-question)
 function w1CpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1CpBtn(text, name, fn, main) { const b = w1CpEl('button', text, main ? 'main' : ''); b.type = 'button'; b.setAttribute('data-w1cp', name); b.addEventListener('click', fn); return b; }
 async function w1CpLoad(phone, turn, say, bad, typed) {   // typed: what the seller filled in, kept after a refusal
@@ -29358,7 +29358,7 @@ async function w1CpLoad(phone, turn, say, bad, typed) {   // typed: what the sel
       const pr = field('product', document.createElement('select')); pr.appendChild(new Option(T.choose, '')); known.concat(rest).forEach(function(p) { pr.appendChild(new Option(p.name, p.id)); }); if (known.length === 1) pr.value = known[0].id; if (!known.length && !all) box.appendChild(w1CpEl('p', T.noProducts, 'w1cp-note err'));
       const am = field('price', document.createElement('input')); am.inputMode = 'decimal'; am.maxLength = 20; const only = amounts.length === 1 ? amounts[0] : null; if (only && only.price) am.value = String(only.price);
       const cu = field('currency', document.createElement('select')); cu.appendChild(new Option(T.choose, '')); const list = Array.isArray(j.currencies) ? j.currencies : []; list.forEach(function(c) { cu.appendChild(new Option(c, c)); }); if (only && only.currency) cu.value = only.currency; else if (list.length === 1) cu.value = list[0];
-      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } const save = function(price) { act('priceSave', { productId: pr.value, price: price, currency: cu.value }, { product: pr.value, price: am.value, currency: cu.value }); }; const two = w1CpTwo(am.value); if (!two) { save(w1CpNum(am.value)); return; }
+      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } const save = function(price) { act('priceSave', { productId: pr.value, price: price, currency: cu.value }, { product: pr.value, price: am.value, currency: cu.value }); }; const two = w1CpTwo(am.value, cu.value); if (!two) { save(w1CpNum(am.value)); return; }
         note.className = 'w1cp-note'; note.textContent = T.which + ' ';   /* no thousands sign: it is read differently by country */ two.forEach(function(v, i) { note.appendChild(w1CpBtn(v + ' ' + cu.value, 'two-' + i, function() { save(v); })); }); }, true));
       const old = function() { if (note.querySelector('button')) note.textContent = ''; }; am.addEventListener('input', old); [pr, cu].forEach(function(e) { e.addEventListener('change', old); });   // a changed box: the question was about the old values
       if (typed) { pr.value = typed.product; am.value = typed.price; cu.value = typed.currency; } if (!list.length) box.appendChild(w1CpEl('p', T.noCurrency, 'w1cp-note err'));
@@ -29889,5 +29889,70 @@ async function w1OtDecorateDetail(orderId) {
 })();
 </script>
 <!-- w1-order-totals:js:end -->
+<!-- w1-price-question:js:start - a typed amount that can mean two things ("25.000", "1,500", or 12.5 in a currency without small coins) is asked, never guessed and never rounded -->
+<style>
+/* w1-price-question:css:start */
+#w1pq { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,0.45); }
+#w1pq .w1pq-box { width: 100%; max-width: 360px; padding: 16px; border-radius: 14px; background: var(--panel); color: var(--text); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; font-size: 15px; overflow-wrap: anywhere; }
+#w1pq .w1pq-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+#w1pq button { min-height: 44px; min-width: 44px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+#w1pq button.main { border: 2px solid var(--accent, var(--text)); font-weight: 600; }
+/* w1-price-question:css:end */
+</style>
+<script>
+// Switch OFF: every price field works exactly as before. ON: only what the seller typed just now is looked at, never a price that was already saved. w1PqRead and w1PqAsk are also used by other windows, behind their own switches.
+const W1_PQ = { flag: false, open: false };
+const W1_PQ_WORDS = {
+  en: { which: 'Which amount do you mean?', wrote: 'You wrote: ', bad: 'This amount could not be read. Write only the number. You wrote: ', close: 'Close' },
+  ar: { which: '\u0623\u064a \u0645\u0628\u0644\u063a \u062a\u0642\u0635\u062f\u061f', wrote: '\u0643\u062a\u0628\u062a: ', bad: '\u062a\u0639\u0630\u0631\u062a \u0642\u0631\u0627\u0621\u0629 \u0647\u0630\u0627 \u0627\u0644\u0645\u0628\u0644\u063a. \u0627\u0643\u062a\u0628 \u0627\u0644\u0631\u0642\u0645 \u0641\u0642\u0637. \u0643\u062a\u0628\u062a: ', close: '\u0625\u063a\u0644\u0627\u0642' },
+  es: { which: '\u00bfQu\u00e9 importe quieres decir?', wrote: 'Has escrito: ', bad: 'No se pudo leer este importe. Escribe solo el n\u00famero. Has escrito: ', close: 'Cerrar' },
+  fr: { which: 'Quel montant voulez-vous dire ?', wrote: 'Vous avez \u00e9crit : ', bad: 'Ce montant n\u2019a pas pu \u00eatre lu. \u00c9crivez seulement le nombre. Vous avez \u00e9crit : ', close: 'Fermer' },
+  tr: { which: 'Hangi tutar\u0131 kastediyorsunuz?', wrote: 'Yazd\u0131\u011f\u0131n\u0131z: ', bad: 'Bu tutar okunamad\u0131. Yaln\u0131zca say\u0131y\u0131 yaz\u0131n. Yazd\u0131\u011f\u0131n\u0131z: ', close: 'Kapat' }
+};
+function w1PqT(k) { return (W1_PQ_WORDS[currentLang] || W1_PQ_WORDS.en)[k]; }
+// { value: '12.5' } one meaning; { two: [thousands, small] } both meanings; { bad: true } not an amount. Digits of any alphabet; words and signs around the number are allowed ("$50", "50 USD").
+function w1PqRead(text, currency) {
+  let s = String(text === null || text === undefined ? '' : text).trim().replace(/\p{Nd}/gu, function (c) { let n = c.codePointAt(0); let d = 0; while (d < 9 && /\p{Nd}/u.test(String.fromCodePoint(n - 1))) { n--; d++; } return String(d); }).replace(/\u066b/g, '.').replace(/\u060c/g, ',').replace(/(\d)[\s'\u2019\u066c](?=\d{3}(?!\d))/g, '$1');
+  const one = function (v) { return { value: v.indexOf('.') < 0 ? v.replace(/^0+(?=\d)/, '') : v.replace(/^0+(?=\d)/, '').replace(/\.?0+$/, '') }; };
+  if (/^[.,]\d/.test(s)) s = '0' + s; const m = s.match(/\d+(?:[.,]\d+)*/g); if (!m || m.length !== 1 || /-\s*\d/.test(s)) return { bad: true }; s = m[0];
+  const marks = s.replace(/\d/g, ''); if (!marks) return one(s); const last = marks[marks.length - 1];
+  if (marks.length > 1) { if (/^\d{1,3}(\.\d{3})+$/.test(s) || /^\d{1,3}(,\d{3})+$/.test(s)) return one(s.replace(/[.,]/g, '')); return (last === '.' ? /^\d{1,3}(,\d{3})+\.\d+$/ : /^\d{1,3}(\.\d{3})+,\d+$/).test(s) ? one(s.slice(0, s.lastIndexOf(last)).replace(/[.,]/g, '') + '.' + s.slice(s.lastIndexOf(last) + 1)) : { bad: true }; }
+  const p = s.split(last); const small = one(p[0] + '.' + p[1]).value; if (p[1].length === 3 && /^[1-9]\d{0,2}$/.test(p[0])) return { two: [p[0] + p[1], small] };
+  const i = w1CurInfo(currency); if (i && i.digits === 0 && p[1].length < 3 && Number(p[1]) > 0) return { two: [one(p[0] + p[1].padEnd(3, '0')).value, small] };   // no small coins: 12.5 is often said for 12500
+  return { value: small };
+}
+// Answers the amount as text, or null when the seller closed the question or the amount cannot be read. No thousands sign in the choices: it is read differently by country.
+function w1PqAsk(text, currency) {
+  const r = w1PqRead(text, currency); if (r.value !== undefined) return Promise.resolve(r.value); if (W1_PQ.open) return Promise.resolve(null); W1_PQ.open = true;
+  return new Promise(function (done) {
+    const el = function (tag, t, cls) { const e = document.createElement(tag); if (t) e.textContent = t; if (cls) e.className = cls; return e; }; const back = el('div'); back.id = 'w1pq'; const box = el('div', '', 'w1pq-box'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); const top = el('div', '', 'w1pq-top'); const was = document.activeElement;
+    const end = function (v) { W1_PQ.open = false; document.removeEventListener('keydown', key, true); back.remove(); if (was && was.focus) was.focus(); done(v); }; const key = function (e) { if (e.key === 'Escape') { e.stopPropagation(); end(null); } }; document.addEventListener('keydown', key, true);
+    const head = el('span', r.two ? w1PqT('which') : ''); top.appendChild(head); const x = el('button', '\u2715'); x.type = 'button'; x.setAttribute('aria-label', w1PqT('close')); x.setAttribute('data-w1pq', 'close'); x.addEventListener('click', function () { end(null); }); top.appendChild(x); box.appendChild(top); box.setAttribute('aria-label', w1PqT(r.two ? 'which' : 'bad'));
+    if (r.two) box.appendChild(el('div', w1PqT('wrote') + String(text).trim())); else head.textContent = w1PqT('bad') + String(text).trim().slice(0, 40); (r.two || []).forEach(function (v, i) { const b = el('button', (v + ' ' + String(currency || '')).trim(), 'main'); b.type = 'button'; b.setAttribute('data-w1pq', 'two-' + i); b.addEventListener('click', function () { end(v); }); box.appendChild(b); });
+    back.appendChild(box); document.body.appendChild(back); (box.querySelector('.main') || x).focus();
+  });
+}
+(function () {
+  document.addEventListener('input', function (e) { const t = e.target; if (W1_PQ.flag && t && t.tagName === 'INPUT') t.w1pqTyped = t.value; }, true);
+  const typed = function (id) { const e = document.getElementById(id); return e && e.value.trim() !== '' && e.w1pqTyped === e.value ? e : null; };
+  const order = function () { const o = allLoadedOrders.find(function (x) { return x.id === currentOrderId; }); return (o && o.currency) || null; };
+  // name of the save function -> the fields it reads; own: the currency of the opened order comes first, then the currency the seller sells in
+  const wrap = function (name, ids, own) {
+    const before = window[name]; if (typeof before !== 'function') return;
+    window[name] = function () {
+      const self = this; const args = arguments; if (!W1_PQ.flag) return before.apply(self, args); if (W1_PQ.open) return undefined; const list = ids.apply(null, args).map(typed).filter(Boolean); if (!list.length) return before.apply(self, args);
+      return (async function () {
+        const at = currentOrderId; let cur = own ? order() : null; if (!cur) { try { cur = await ensureSellerCurrency(); } catch (e) { cur = null; } } if (W1_PQ.open) return undefined;
+        for (const e of list) { const was = e.value; const v = await w1PqAsk(was, cur); if (v === null || e.value !== was || !e.isConnected || currentOrderId !== at) return undefined; e.w1pqTyped = null; if (v !== was) { e.value = v; if (e.oninput) e.oninput(); } }
+        return before.apply(self, args);
+      })();
+    };
+  };
+  const fixed = function () { return document.getElementById('pd-discount-type').value === 'percent' ? [] : ['pd-discount-value']; };
+  wrap('saveProductForm', function () { return ['pf-wholesale_price', 'pf-retail_price', 'pf-cost_price']; }); wrap('selectPaymentMethod', function () { return ['oc-shipping-cost']; }); wrap('saveManualOrder', function () { return ['oc-shipping-cost']; }); wrap('confirmPayment', function () { return ['pm-amount-paid']; }); wrap('confirmDiscount', fixed);
+  wrap('confirmReturn', function () { return ['return-amount-input']; }, true); wrap('saveAmountReceived', function () { return ['order-amount-received-input']; }, true); wrap('updateOrderStatus', function () { return ['order-amount-received-input']; }, true); wrap('submitShippingPrice', function (id, orderId, free) { return free ? [] : ['ship-input-' + id]; });
+})();
+</script>
+<!-- w1-price-question:js:end -->
 </body>
 </html>
