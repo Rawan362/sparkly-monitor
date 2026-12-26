@@ -75,3 +75,29 @@ test('a first message that is not certain: its own words, and Send stays off', {
 test('the bar of a new version waits until the note was closed', { skip }, async () => {
   const x = await open({}); const got = await x.page.evaluate(() => { W1_RL.touched = true; w1RlNew(false); const has = (i) => !!document.getElementById(i); const a = has('w1rl'); w1NsNote('Test'); const b = has('w1rl'); w1RlBar(); const c = has('w1rl'); document.querySelector('#w1ns-note button').click(); return [a, b, c, has('w1rl'), has('w1ns-note')]; }); assert.deepEqual(got, [true, false, false, true, false]); await x.page.close();
 });
+const LOST = { ok: false, error: 'unsure', message: 'No answer came back.' };
+const payBox = async (x, id) => x.page.evaluate(async (open) => { window.__read = []; window.__opened = 0; currentOrderId = open; refreshLoadedOrder = async (i) => { window.__read.push(i); }; openOrderDetail = async () => { window.__opened++; }; const real = window.fetch; window.fetch = (u, o) => (/rest\/v1\/orders/.test(String(u)) ? Promise.resolve(new Response('[{"order_total":100,"amount_received":0,"payments":[]}]')) : real(u, o)); const old = document.getElementById('order-amount-received-input'); if (old) old.remove(); document.body.insertAdjacentHTML('beforeend', '<input id="order-amount-received-input" value="20"><button id="t-save">Save</button>'); }, id);
+test('a payment whose answer was lost is handled the same way; an order closed meanwhile is still read again', { skip }, async () => {
+  const x = await open({ 'seller-orders': LOST }); await payBox(x, 'o1'); await x.page.evaluate(async () => { const b = document.getElementById('t-save'); await saveAmountReceived(b); await saveAmountReceived(b); });
+  assert.equal(x.of('seller-orders').filter((c) => c[1].action === 'recordPayment').length, 1); assert.equal(x.dialogs[1], 'Enter the amount first.');
+  const got = await x.page.evaluate(async () => { window.__read = []; window.__opened = 0; document.getElementById('order-amount-received-input').value = '7'; currentOrderId = 'o2'; await recordOrderPayment('o1', 'add', 5).catch(() => {}); return [window.__read, window.__opened, document.getElementById('order-amount-received-input').value]; }); assert.deepEqual(got, [['o1'], 0, '7']); await x.page.close();
+});
+test('No to "is this a payment?" is not an uncertain save: the amount stays', { skip }, async () => {
+  const x = await open({ 'seller-orders': { ok: false, error: 'confirm_payment', message: 'Test question?', seen: { waiting: false, total: 100, amount: 20 } } }); await payBox(x, 'o1'); const got = await x.page.evaluate(async () => { w1SfAsk = async () => 'no'; W1_SF.told = null; await recordOrderPayment('o1', 'add', 20).catch(() => {}); return [window.__read, document.getElementById('order-amount-received-input').value]; }); assert.deepEqual(got, [[], '20']); await x.page.close();
+});
+const sell = (x, taps, edit) => x.page.evaluate(async ([n, id]) => {
+  window.__asked = []; w1SfAsk = async (a) => { window.__asked.push(a); return window.__say; }; document.getElementById('oc-phone').value = '100200300'; currentEditingOrderId = id; currentPaymentMethod = 'cash'; confirmedAmountPaid = 0; currentOrderCart = [{ product_id: null, product_name: 'Test One', unit_price: 10, quantity: 1 }]; for (let i = 0; i < n; i++) await saveManualOrder(); return window.__asked;
+}, [taps, edit || null]);
+for (const [name, answer] of [['not certain', NO], ['lost', LOST]]) test('a new sale, answer ' + name + ': a second tap asks first and sends nothing on Go back', { skip }, async () => {
+  const x = await open({ 'seller-orders': answer }); const sent = () => x.of('seller-orders').filter((c) => c[1].action === 'saveOrder').length;
+  await x.page.evaluate(() => { window.__say = ''; }); assert.deepEqual(await sell(x, 3), ['This sale may be saved already.', 'This sale may be saved already.']); assert.equal(sent(), 1);
+  await x.page.evaluate(() => { window.__say = 'again'; }); await x.page.evaluate(() => saveManualOrder()); assert.equal(sent(), 2);
+  await x.page.evaluate(async () => { window.__say = ''; await openOrderCreateForm(); }); assert.deepEqual(await sell(x, 1), []); assert.equal(sent(), 3);   // another sale is not asked about
+  await x.page.evaluate(() => openOrderCreateForm()); assert.deepEqual(await sell(x, 2, 'o9'), []); assert.equal(sent(), 5); await x.page.close();
+});
+test('a new sale that was clearly refused can be saved again without a question', { skip }, async () => {
+  const x = await open({ 'seller-orders': { ok: false, error: 'bad_input', message: 'Test refusal' } }); assert.deepEqual(await sell(x, 2), []); assert.equal(x.of('seller-orders').filter((c) => c[1].action === 'saveOrder').length, 2); await x.page.close();
+});
+test('Update was tapped while something was being sent: a note that comes then stops the reload', { skip }, async () => {
+  const x = await open({}); const got = await x.page.evaluate(async () => { let n = 0; w1RlReload = () => { n++; }; W1_RL.touched = true; W1_RL.lookMs = 20; W1_RL.quietMs = 60; w1RlNew(false); W1_RL.writes = 1; document.querySelector('[data-w1rl="now"]').click(); await new Promise((r) => setTimeout(r, 100)); w1NsNote('Test'); W1_RL.writes = 0; await new Promise((r) => setTimeout(r, 400)); const a = n; document.querySelector('#w1ns-note button').click(); document.querySelector('[data-w1rl="now"]').click(); await new Promise((r) => setTimeout(r, 400)); return [a, n]; }); assert.deepEqual(got, [0, 1]); await x.page.close();
+});
