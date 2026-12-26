@@ -6252,6 +6252,8 @@ async function getValidAuthToken() {
 }
 // Read for the sign-out call only (the sessions door needs the login token before storage is cleared).
 function w1StoredLoginToken() { try { return localStorage.getItem('sparkly_auth_token'); } catch (e) { return null; } }
+// Only whether this device holds a normal login, never the login itself.
+function w1HasStoredLogin() { try { return !!(localStorage.getItem('sparkly_auth_token') || localStorage.getItem('sparkly_refresh_token')); } catch (e) { return true; } }
 // </auth-guard>
 
 async function callSellerCalling(action, enabled) {
@@ -29968,7 +29970,7 @@ window.fetch = async function (url, init) {
 };
 // A device that never got a login (the old chat ID, or an old link) cannot open anything any more: it is asked to sign in, once, instead of showing empty screens.
 function w1CtNoLogin() {
-  let has = true; try { has = !!(localStorage.getItem('sparkly_auth_token') || localStorage.getItem('sparkly_refresh_token') || localStorage.getItem('sparkly_session_linked')); } catch (e) { has = true; } if (has || !SELLER_CHAT_ID) return false;
+  let has = true; try { has = w1HasStoredLogin() || !!localStorage.getItem('sparkly_session_linked'); } catch (e) { has = true; } if (has || !SELLER_CHAT_ID) return false;
   if (!W1_CT.asked) { W1_CT.asked = true; clearAllAuthStorage(); alert(W1_CT_TEXT.login); w1CtReload(); } return true;
 }
 function w1CtReload() { location.reload(); }
@@ -30027,7 +30029,7 @@ async function w1DlPost(body) {
   let r; try { r = await fetch(W1_DL_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { return { lost: true }; }
   if (r.status === 503 || r.status === 404 || r.status === 502) return { off: true }; let j = null; try { j = await r.json(); } catch (e) { j = null; } return j && typeof j === 'object' ? (j.error === 'not_available' ? Object.assign({ off: true }, j) : j) : { lost: true };
 }
-function w1DlLinked() { try { return localStorage.getItem(W4_LINKED_FLAG) === '1' && !localStorage.getItem('sparkly_auth_token') && !localStorage.getItem('sparkly_refresh_token'); } catch (e) { return false; } }
+function w1DlLinked() { try { return localStorage.getItem(W4_LINKED_FLAG) === '1' && !w1HasStoredLogin(); } catch (e) { return false; } }
 async function w1DlOwner(token) { try { const r = await fetch('https://sparklly.site/webhook/seller-own-row', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: 'me' }) }); const j = await r.json(); return j && j.ok === true && j.chatId ? String(j.chatId) : null; } catch (e) { return null; } }
 // The login of this linked device, or null (then every screen does what it did before for a device without a login).
 async function w1DlLogin() {
