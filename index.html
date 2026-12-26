@@ -22776,7 +22776,7 @@ async function w1OrCall(action, extra) {
   } catch (e) { throw new Error(W1_OR_TEXT.noConnection); }
   if (r.status === 503 || r.status === 404 || r.status === 502) throw w1OrNotAvailable();
   let j;
-  try { j = await r.json(); } catch (e) { throw new Error(W1_OR_TEXT.failed); }
+  try { j = await r.json(); } catch (e) { if (!W1_NS.flag) throw new Error(W1_OR_TEXT.failed); const lost = new Error(W1_DR_LOST[currentLang] || W1_DR_LOST.en); lost.code = 'unsure'; throw lost; }   // no answer that can be read: it may be saved
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1OrNotAvailable();
@@ -30429,8 +30429,8 @@ function w1NsText(k) { return (W1_NS_WORDS[currentLang] || W1_NS_WORDS.en)[k]; }
 const W1_NS_PAGES = /^https:\/\/sparklly\.site\/webhook\/(answer-inbox-question|start-new-conversation|shipping-carrier-setup|seller-(ads|ads-advisor-tracking|ads-connect|ads-conversions|calling-settings|send-location|send-media|send-text|send-voice|small-writes|stock-invoices|bot-settings|business-chats|chat-flags|chats|customers|inbox-cards|location|manage|model-picker|notifications|notify-hours|order-lines|orders|own-row|process-rules|product-writes))$/;
 // The page's general sentence says the same as ours; anything else it says (what to look at) is kept.
 function w1NsWords(own) { const t = typeof own === 'string' ? own.trim().slice(0, 500) : ''; return w1NsText('unsure') + (!t || t === 'not_confirmed' || /^I could not see this change in your saved data/.test(t) ? '' : '\n\n' + t); }
-// The page is not certain, or its answer was lost on the way (the app's own answer then, w1-door-answers).
-function w1NsUnsure(e) { return !!e && (e.code === 'not_confirmed' || e.code === 'unsure'); }
+// The page is not certain (not_confirmed, or a failed save with unknown: true), it was saved in part, or its answer was lost on the way.
+function w1NsUnsure(e) { return !!e && (['not_confirmed', 'unsure', 'partial'].indexOf(e.code) >= 0 || (!!e.body && e.body.unknown === true)); }
 function w1NsNote(text) {
   let bar = document.getElementById('w1ns-note'); if (bar) bar.remove(); bar = document.createElement('div'); bar.id = 'w1ns-note'; bar.setAttribute('role', 'alert');
   bar.style.cssText = 'position:fixed;left:12px;right:12px;margin:0 auto;max-width:480px;bottom:calc(140px + env(safe-area-inset-bottom));z-index:99999;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);';
