@@ -30647,23 +30647,24 @@ async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!
 <!-- w1-login-token:js:end -->
 <!-- w1-calm-reload:js:start -->
 <style>
-  #w1rl { position: fixed; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 100000; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
+  #w1rl { position: fixed; left: 12px; right: 12px; top: calc(84px + env(safe-area-inset-top)); z-index: 100000; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
   #w1rl span { flex: 1; min-width: 140px; } #w1rl button { min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
 </style>
 <script>
 // The page takes a new version by loading itself again. With this switch ON it does so by itself only while nobody has touched this page yet, so
 // nothing can be lost. Once it was touched, a small bar says that a new version is ready, and the person taps Update when it suits. Later
 // hides the bar for an hour. The first visit needs no second load: the page is new already.
-const W1_RL = { flag: false, due: false, writes: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 500 };
+const W1_RL = { flag: false, due: false, writes: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 200, quietMs: 1500, busyAt: 0 };
 const W1_RL_WORDS = {
-  en: { ready: 'A new version is ready.', now: 'Update', later: 'Later', wait: 'Something is still being sent. The update comes right after it.' },
-  ar: { ready: '\u064a\u062a\u0648\u0641\u0631 \u0625\u0635\u062f\u0627\u0631 \u062c\u062f\u064a\u062f.', now: '\u062a\u062d\u062f\u064a\u062b', later: '\u0644\u0627\u062d\u0642\u064b\u0627', wait: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0634\u064a\u0621 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u0633\u064a\u0623\u062a\u064a \u0627\u0644\u062a\u062d\u062f\u064a\u062b \u0628\u0639\u062f\u0647 \u0645\u0628\u0627\u0634\u0631\u0629.' },
-  es: { ready: 'Hay una versi\u00f3n nueva.', now: 'Actualizar', later: 'M\u00e1s tarde', wait: 'Todav\u00eda se est\u00e1 enviando algo. La actualizaci\u00f3n viene justo despu\u00e9s.' },
-  fr: { ready: 'Une nouvelle version est pr\u00eate.', now: 'Mettre \u00e0 jour', later: 'Plus tard', wait: 'Un envoi est encore en cours. La mise \u00e0 jour suit juste apr\u00e8s.' },
-  tr: { ready: 'Yeni bir s\u00fcr\u00fcm haz\u0131r.', now: 'G\u00fcncelle', later: 'Daha sonra', wait: 'H\u00e2l\u00e2 g\u00f6nderilen bir \u015fey var. G\u00fcncelleme hemen ard\u0131ndan gelir.' }
+  en: { ready: 'A new version is ready. Text you have not sent will be lost.', now: 'Update', later: 'Later', wait: 'Something is still being sent. The update comes right after it.' },
+  ar: { ready: '\u064a\u062a\u0648\u0641\u0631 \u0625\u0635\u062f\u0627\u0631 \u062c\u062f\u064a\u062f. \u0627\u0644\u0646\u0635 \u0627\u0644\u0630\u064a \u0644\u0645 \u062a\u0631\u0633\u0644\u0647 \u0633\u064a\u0636\u064a\u0639.', now: '\u062a\u062d\u062f\u064a\u062b', later: '\u0644\u0627\u062d\u0642\u064b\u0627', wait: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0634\u064a\u0621 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u0633\u064a\u0623\u062a\u064a \u0627\u0644\u062a\u062d\u062f\u064a\u062b \u0628\u0639\u062f\u0647 \u0645\u0628\u0627\u0634\u0631\u0629.' },
+  es: { ready: 'Hay una versi\u00f3n nueva. Se perder\u00e1 el texto que no hayas enviado.', now: 'Actualizar', later: 'M\u00e1s tarde', wait: 'Todav\u00eda se est\u00e1 enviando algo. La actualizaci\u00f3n viene justo despu\u00e9s.' },
+  fr: { ready: 'Une nouvelle version est pr\u00eate. Le texte non envoy\u00e9 sera perdu.', now: 'Mettre \u00e0 jour', later: 'Plus tard', wait: 'Un envoi est encore en cours. La mise \u00e0 jour suit juste apr\u00e8s.' },
+  tr: { ready: 'Yeni bir s\u00fcr\u00fcm haz\u0131r. G\u00f6ndermedi\u011finiz metin kaybolur.', now: 'G\u00fcncelle', later: 'Daha sonra', wait: 'H\u00e2l\u00e2 g\u00f6nderilen bir \u015fey var. G\u00fcncelleme hemen ard\u0131ndan gelir.' }
 };
 function w1RlText(k) { return (W1_RL_WORDS[currentLang] || W1_RL_WORDS.en)[k]; }
 function w1RlReload() { location.reload(); }
+// A save can have several steps with a short pause between them, so sending is over only after a quiet moment.
 function w1RlSending() { return W1_RL.writes > 0 || Object.keys(_sendPending).some(function (k) { return _sendPending[k] > 0; }); }
 // first: no version was in charge of this page before
 function w1RlNew(first) { if (first) return; W1_RL.due = true; if (!W1_RL.touched && !w1RlSending()) { w1RlReload(); return; } w1RlBar(); }
@@ -30671,15 +30672,16 @@ function w1RlClose() { const e = document.getElementById('w1rl'); if (e) e.remov
 function w1RlBar() {
   if (!W1_RL.due || document.getElementById('w1rl')) return; const bar = document.createElement('div'); bar.id = 'w1rl'; bar.setAttribute('role', 'status'); const text = document.createElement('span'); text.textContent = w1RlText('ready'); bar.appendChild(text);
   const now = document.createElement('button'); now.type = 'button'; now.textContent = w1RlText('now'); now.setAttribute('data-w1rl', 'now'); const later = document.createElement('button'); later.type = 'button'; later.textContent = w1RlText('later'); later.setAttribute('data-w1rl', 'later');
-  now.addEventListener('click', function () { if (!w1RlSending()) { w1RlReload(); return; } text.textContent = w1RlText('wait'); now.disabled = true; clearInterval(W1_RL.timer); W1_RL.timer = setInterval(function () { if (w1RlSending()) return; clearInterval(W1_RL.timer); w1RlReload(); }, W1_RL.lookMs); });
+  now.addEventListener('click', function () { let quiet = Date.now(); now.disabled = true; clearInterval(W1_RL.timer); W1_RL.timer = setInterval(function () { if (w1RlSending() || W1_RL.busyAt > quiet) { quiet = Date.now(); text.textContent = w1RlText('wait'); return; } if (Date.now() - quiet < W1_RL.quietMs) return; clearInterval(W1_RL.timer); w1RlReload(); }, W1_RL.lookMs); });
   later.addEventListener('click', function () { clearInterval(W1_RL.timer); w1RlClose(); setTimeout(w1RlBar, W1_RL.laterMs); });
   bar.appendChild(now); bar.appendChild(later); document.body.appendChild(bar);
 }
 (function () {
-  const mark = function (e) { if (!e.target || !e.target.closest || !e.target.closest('#w1rl')) W1_RL.touched = true; }; ['input', 'pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
+  const mark = function (e) { if (!e.target || !e.target.closest || !e.target.closest('#w1rl')) W1_RL.touched = true; }; ['input', 'change', 'click', 'drop', 'paste', 'pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
+  if (document.activeElement && document.activeElement !== document.body) W1_RL.touched = true;   // somebody was faster than this script
   const before = window.fetch; window.fetch = function (url, init) {
     const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); if (m === 'GET' || m === 'HEAD') return before.apply(this, arguments);
-    W1_RL.writes++; const end = function () { W1_RL.writes--; }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
+    W1_RL.writes++; const end = function () { W1_RL.writes--; W1_RL.busyAt = Date.now(); }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
   };
 })();
 </script>
