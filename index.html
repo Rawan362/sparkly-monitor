@@ -14467,8 +14467,11 @@ window.agentDecide = async function(decision) {
   const btn = document.getElementById('inbox-agent-good-btn');
   btn.disabled = true;
   try {
+    if (W1_IC.flag) await w1IcClose(q, 'good', null, 'Good (' + agentScope + ')', true);
+    else {
     await agentSaveResolutions(q, 'good', null);
     await agentCloseCard(q, 'Good (' + agentScope + ')');
+    }
     alert('Saved. When this rule breaks again for ' + (agentScope === 'all' ? 'any customer' : (agentScope === 'group' ? 'a customer in this group' : 'this customer')) + ', the agent fixes it the same way and does not send you a card.');
     closeInboxDetail();
     await loadInboxList();
@@ -14505,6 +14508,8 @@ window.agentSaveAdjust = async function() {
     if (wantSend) {
       const msg = document.getElementById('inbox-agent-draft').value.trim();
       if (!msg) { alert('The message to the customer is empty.'); return; }
+      if (W1_IC.flag) { if (!(await w1IcSaveThenSend(q, instruction, msg))) return; sentNote = ' Sent to the customer: ' + msg; }
+      else {
       const sendBody = { questionId: q.id, answerText: msg, scope: 'this_customer' };
       const sendToken = await w1InboxToken(); if (sendToken) sendBody.token = sendToken;
       const res = await fetch(ANSWER_INBOX_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sendBody) });
@@ -14512,9 +14517,13 @@ window.agentSaveAdjust = async function() {
       if (!data || !data.success) throw new Error((data && data.error) || 'Could not send the message to the customer');
       if (data.warning) alert(data.warning);
       sentNote = ' Sent to the customer: ' + msg;
+      }
     }
+    if (W1_IC.flag) { if (!wantSend) await w1IcClose(q, 'adjust', instruction, 'Adjusted (' + agentScope + '): ' + instruction, true); }
+    else {
     await agentSaveResolutions(q, 'adjust', instruction);
     await agentCloseCard(q, 'Adjusted (' + agentScope + '): ' + instruction + sentNote);
+    }
     alert((agentScope === 'all' ? 'Saved for all customers.' : (agentScope === 'group' ? 'Saved for the group.' : 'Saved for this customer.')) + ' From now on the agent follows your adjustment when this rule breaks.' + (wantSend ? ' The correction was sent to the customer.' : ''));
     closeInboxDetail();
     await loadInboxList();
@@ -14529,7 +14538,7 @@ window.inboxDismissAlert = async function() {
   if (!q) return;
   try {
     const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
-    const r = await fetch(SUPABASE_URL + '/rest/v1/pending_questions?id=eq.' + q.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'answered', answer: '(seen)' }) });
+    const r = W1_IC.flag ? await w1IcSave({ action: 'dismissAlert', id: q.id }, true) : await fetch(SUPABASE_URL + '/rest/v1/pending_questions?id=eq.' + q.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'answered', answer: '(seen)' }) });
     if (!r.ok) throw new Error('Could not update (' + r.status + ')');
     closeInboxDetail();
     await loadInboxList();
@@ -14562,6 +14571,8 @@ window.submitLesson = async function() {
   const btn = document.getElementById('inbox-lesson-save-btn');
   btn.disabled = true;
   try {
+    if (W1_IC.flag) await w1IcLesson(q, lessonScope, text);
+    else {
     const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
     if (lessonScope === 'all_customers') {
       const r1 = await fetch(SUPABASE_URL + '/rest/v1/seller_learned_answers', { method: 'POST', headers, body: JSON.stringify({ seller_id: SELLER_CHAT_ID, question_summary: q.question, answer: text, scope: 'all_customers', department: q.department || 'manager' }) });
@@ -14569,6 +14580,7 @@ window.submitLesson = async function() {
     }
     const r2 = await fetch(SUPABASE_URL + '/rest/v1/pending_questions?id=eq.' + q.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'answered', answer: lessonScope === 'all_customers' ? text : '(solved in the chat)', answer_scope: lessonScope }) });
     if (!r2.ok) throw new Error('Could not update (' + r2.status + ')');
+    }
     alert(lessonScope === 'all_customers' ? 'Saved. When a customer has a problem like this, the AI will handle it by itself like this:\n\n' + text : 'Okay. This stays only with this customer; the AI will not use it for others.');
     closeInboxDetail();
     await loadInboxList();
@@ -14590,7 +14602,8 @@ async function startLessonIfNeeded(phone) {
     const q = rows && rows[0];
     if (!q) return;
     const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' };
-    await fetch(SUPABASE_URL + '/rest/v1/pending_questions?id=eq.' + q.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'lesson' }) });
+    if (W1_IC.flag) { try { await w1IcSave({ action: 'startLesson', phone: String(phone) }, false); } catch (e2) { try { debugLog('inbox cards: the lesson could not be started'); } catch (e3) {} } }   // the lesson form can still be saved
+    else await fetch(SUPABASE_URL + '/rest/v1/pending_questions?id=eq.' + q.id, { method: 'PATCH', headers, body: JSON.stringify({ status: 'lesson' }) });
     try { checkNotificationsDot(); checkInboxDot(); } catch (e) {}
     if (confirm('You turned the AI back on for this customer. Do you want to tell the AI now how you solved the problem, so it can handle it next time?')) {
       await openSellerInboxFromChats();
@@ -30343,6 +30356,52 @@ bulkImportProductsFromCsv = function (file, cb) {
 };
 </script>
 <!-- w1-closed-tables:js:end -->
+<!-- w1-inbox-cards:js:start -->
+<script>
+// The Inbox cards (Good, Adjust, Got it, the lesson form, starting a lesson) go through the page seller-inbox-cards and never to a table when this
+// switch is ON. The page finds the shop from the login and saves the rules together with the card, all or nothing. There is no older way behind it.
+// "Send to the customer and save": the rule is saved FIRST, then the message goes. The page that sends the message closes the card by itself, and a
+// closed card takes no rule any more; and when the sending fails, a second try could reach the customer twice.
+const W1_IC = { flag: false, undoId: '', timer: null };
+const W1_IC_MAX = { instruction: 2000, answer: 4000, topic: 300, summary: 500, rules: 20 };
+const W1_IC_WORDS = {
+  en: { undo: 'Undo', saved: 'Saved.', undone: 'The change was undone.', long: 'Please make the text shorter: at most {n} characters.', notSent: 'Your rule is saved, but the message was not sent to the customer. Open the chat to send it.', unsure: 'Your rule is saved, but we do not know if the message reached the customer. Look at the chat before you send it again.' },
+  ar: { undo: '\u062a\u0631\u0627\u062c\u0639', saved: '\u062a\u0645 \u0627\u0644\u062d\u0641\u0638.', undone: '\u062a\u0645 \u0627\u0644\u062a\u0631\u0627\u062c\u0639 \u0639\u0646 \u0627\u0644\u062a\u063a\u064a\u064a\u0631.', long: '\u064a\u0631\u062c\u0649 \u062a\u0642\u0635\u064a\u0631 \u0627\u0644\u0646\u0635: {n} \u062d\u0631\u0641 \u0643\u062d\u062f \u0623\u0642\u0635\u0649.', notSent: '\u062a\u0645 \u062d\u0641\u0638 \u0627\u0644\u0642\u0627\u0639\u062f\u0629\u060c \u0644\u0643\u0646 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0644\u0645 \u062a\u064f\u0631\u0633\u0644 \u0625\u0644\u0649 \u0627\u0644\u0632\u0628\u0648\u0646. \u0627\u0641\u062a\u062d \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0644\u0625\u0631\u0633\u0627\u0644\u0647\u0627.', unsure: '\u062a\u0645 \u062d\u0641\u0638 \u0627\u0644\u0642\u0627\u0639\u062f\u0629\u060c \u0644\u0643\u0646\u0646\u0627 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0648\u0635\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0625\u0644\u0649 \u0627\u0644\u0632\u0628\u0648\u0646. \u0627\u0646\u0638\u0631 \u0641\u064a \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0642\u0628\u0644 \u0625\u0631\u0633\u0627\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.' },
+  es: { undo: 'Deshacer', saved: 'Guardado.', undone: 'Se deshizo el cambio.', long: 'Acorta el texto: como m\u00e1ximo {n} caracteres.', notSent: 'Tu regla est\u00e1 guardada, pero el mensaje no se envi\u00f3 al cliente. Abre el chat para enviarlo.', unsure: 'Tu regla est\u00e1 guardada, pero no sabemos si el mensaje lleg\u00f3 al cliente. Mira el chat antes de enviarlo otra vez.' },
+  fr: { undo: 'Annuler', saved: 'Enregistr\u00e9.', undone: 'La modification a \u00e9t\u00e9 annul\u00e9e.', long: 'Raccourcissez le texte : {n} caract\u00e8res au maximum.', notSent: 'Votre r\u00e8gle est enregistr\u00e9e, mais le message n\'a pas \u00e9t\u00e9 envoy\u00e9 au client. Ouvrez la discussion pour l\'envoyer.', unsure: 'Votre r\u00e8gle est enregistr\u00e9e, mais nous ne savons pas si le message est arriv\u00e9 au client. Regardez la discussion avant de le renvoyer.' },
+  tr: { undo: 'Geri al', saved: 'Kaydedildi.', undone: 'De\u011fi\u015fiklik geri al\u0131nd\u0131.', long: 'L\u00fctfen metni k\u0131salt\u0131n: en fazla {n} karakter.', notSent: 'Kural\u0131n\u0131z kaydedildi, ancak mesaj m\u00fc\u015fteriye g\u00f6nderilmedi. G\u00f6ndermek i\u00e7in sohbeti a\u00e7\u0131n.', unsure: 'Kural\u0131n\u0131z kaydedildi, ancak mesaj\u0131n m\u00fc\u015fteriye ula\u015f\u0131p ula\u015fmad\u0131\u011f\u0131n\u0131 bilmiyoruz. Tekrar g\u00f6ndermeden \u00f6nce sohbete bak\u0131n.' }
+};
+function w1IcText(k) { return (W1_IC_WORDS[currentLang] || W1_IC_WORDS.en)[k]; }
+function w1IcShort(text, max) { if (String(text || '').length > max) throw new Error(w1IcText('long').replace('{n}', max)); }
+async function w1IcSave(body, offer) { const j = await w1CtCall('seller-inbox-cards', body, true); if (offer && j.undoId && !j.unchanged) w1IcNote(w1IcText('saved'), j.undoId); return { ok: true, status: 200 }; }
+async function w1IcClose(q, decision, instruction, answer, offer) {
+  w1IcShort(instruction, W1_IC_MAX.instruction); const scope = agentScope === 'all' ? 'all_customers' : agentScope === 'group' ? 'group' : 'this_customer'; const body = { action: 'closeCard', id: q.id, answer: String(answer).slice(0, 900), scope: scope };
+  if (scope === 'group') body.groupId = await agentPrepareGroup(q);
+  const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i; const rules = ((q.meta && q.meta.breaks) || []).slice(0, W1_IC_MAX.rules).map(function (b) { return { guidelineId: uuid.test(String(b.id || '')) ? b.id : null, topic: String(b.topic || '').trim().slice(0, W1_IC_MAX.topic) || null, decision: decision, instruction: instruction || null }; }); if (rules.length) body.rules = rules;
+  return w1IcSave(body, offer);
+}
+function w1IcLesson(q, scope, text) {
+  const all = scope === 'all_customers'; w1IcShort(all ? text : '', W1_IC_MAX.answer); const body = { action: 'submitLesson', id: q.id, scope: scope, answer: all ? text : '(solved in the chat)' };
+  if (all) { body.summary = (String(q.question || '').trim() || text).slice(0, W1_IC_MAX.summary); body.department = q.department || 'manager'; } return w1IcSave(body, true);
+}
+// true: saved and sent. false: saved, not (surely) sent; the person was told and the card is closed. An error: nothing was saved and nothing was sent.
+async function w1IcSaveThenSend(q, instruction, msg) {
+  await w1IcClose(q, 'adjust', instruction, 'Adjusted (' + agentScope + '): ' + instruction + ' Message for the customer: ' + msg, false); let j = null; let status = 0;
+  try { const body = { questionId: q.id, answerText: msg, scope: 'this_customer' }; const token = await w1InboxToken(); if (token) body.token = token; const r = await fetch(ANSWER_INBOX_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); status = r.status; j = await r.json(); } catch (e) { j = null; }
+  if (j && j.success) { if (j.warning) alert(j.warning); return true; }
+  alert(j && j.success === false && status < 500 ? w1IcText('notSent') : w1IcText('unsure')); closeInboxDetail(); try { await loadInboxList(); await checkInboxDot(); } catch (e) {} return false;
+}
+function w1IcNote(text, undoId) {
+  let bar = document.getElementById('w1-ic-note'); if (bar) bar.remove(); clearTimeout(W1_IC.timer); W1_IC.undoId = undoId || ''; bar = document.createElement('div'); bar.id = 'w1-ic-note'; bar.setAttribute('role', 'status');
+  bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:9000;max-width:92vw;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:20px;padding:6px 8px 6px 14px;display:flex;align-items:center;gap:10px;font-size:13.5px;box-shadow:0 4px 16px rgba(0,0,0,.18);';
+  const words = document.createElement('span'); words.textContent = text; bar.appendChild(words); if (undoId) { const b = document.createElement('button'); b.type = 'button'; b.id = 'w1-ic-undo'; b.textContent = w1IcText('undo'); b.style.cssText = 'min-height:44px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);border-radius:14px;padding:5px 14px;font-size:13px;cursor:pointer;'; b.onclick = w1IcUndo; bar.appendChild(b); }
+  document.body.appendChild(bar); W1_IC.timer = setTimeout(function () { bar.remove(); W1_IC.undoId = ''; }, undoId ? 10000 : 6000);
+}
+async function w1IcUndo() {
+  const id = W1_IC.undoId; if (!id) return; W1_IC.undoId = ''; try { await w1CtCall('seller-inbox-cards', { action: 'undo', undoId: id }, true); w1IcNote(w1IcText('undone')); } catch (e) { w1IcNote(e.message); } try { await loadInboxList(); await checkInboxDot(); } catch (e) {}
+}
+</script>
+<!-- w1-inbox-cards:js:end -->
 <!-- w1-device-login:js:start - a device linked with a code gets its own short login, and linking goes through the server (no code table any more) -->
 <script>
 // Switch OFF: linking and every call are exactly as before. ON: (1) a linked device asks the Device Link page for a login of ten minutes, renewed every five, kept in memory only, and uses it wherever a login is asked for;
