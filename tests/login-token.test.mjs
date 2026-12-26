@@ -1,4 +1,4 @@
-// Older pages get the login of the person (field token), each behind its own switch (W1_LT). ON: only Connect WhatsApp.
+// Older pages get the login of the person (field token), each behind its own switch (W1_LT). All five are ON.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ async function open(on, token) {
   const all = async () => { await page.evaluate(async () => { for (const u of Object.values(W1_LT_URLS)) await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"chatId":"web_s1","n":1}' }); }); return calls.filter((c) => /"n":1/.test(c[1] || '')).map((c) => c[1]); };
   return { page, calls, all };
 }
-test('only Connect WhatsApp is ON in the code, ASCII only', () => { const js = html.slice(html.indexOf('w1-login-token:js:start'), html.indexOf('w1-login-token:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/localStorage/.test(js)); for (const k of KEYS) assert.match(js, new RegExp('const W1_LT = \\{[^}]*\\b' + k + ': ' + (k === 'signupCallback'))); });
+test('all five pages are ON in the code, ASCII only', () => { const js = html.slice(html.indexOf('w1-login-token:js:start'), html.indexOf('w1-login-token:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/localStorage/.test(js)); for (const k of KEYS) assert.match(js, new RegExp('const W1_LT = \\{[^}]*\\b' + k + ': true')); });
 test('OFF: every call goes out exactly as before', { skip }, async () => { const x = await open(false, 'test-token'); assert.deepEqual(await x.all(), KEYS.map(() => '{"chatId":"web_s1","n":1}')); await x.page.close(); });
 test('ON: the login is added and nothing else changes; no login or a login of another shop = as before; other pages are untouched', { skip }, async () => {
   const x = await open(true, 'test-token'); assert.deepEqual(await x.all(), KEYS.map(() => '{"chatId":"web_s1","n":1,"token":"test-token"}')); x.calls.length = 0; await x.page.evaluate(() => fetch('https://sparklly.site/webhook/seller-counts', { method: 'POST', body: '{"n":1}' })); assert.equal(x.calls.find((c) => c[0] === 'seller-counts')[1], '{"n":1}'); await x.page.close();
