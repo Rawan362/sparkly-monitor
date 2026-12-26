@@ -28,7 +28,7 @@ async function open(flag, more, start) {
     if (u.endsWith('/webhook/seller-order-asks')) { const b = JSON.parse(route.request().postData()); calls.push(b); let a = more ? more(b, d, calls) : null; if (a === 'lost') return route.abort('connectionreset'); if (typeof a === 'number') return route.fulfill({ status: a, headers: h, body: 'x' }); return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify(a || d.answer(b)) }); }
     return route.fulfill({ status: u.includes('/webhook/') ? 404 : 200, contentType: 'application/json', headers: h, body: '[]' }); });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(600);
-  await page.evaluate(async (f) => { getValidAuthToken = async function () { return 'test-token'; }; W1_SPC.flag = f; if (f) await w1SpcLoad(); }, flag); await page.waitForTimeout(200);
+  await page.evaluate(async (f) => { getValidAuthToken = async function () { return 'test-token'; }; W1_SPC.flag = f; if (f) await w1SpcLoad(W1_SPC); }, flag); await page.waitForTimeout(200);
   const tap = async (n, i) => { await page.evaluate(([k, x]) => document.querySelectorAll('[data-w1spc="' + k + '"]')[x || 0].click(), [n, i]); await page.waitForTimeout(300); };
   const txt = (s) => page.evaluate((q) => { const e = document.querySelector(q); return e ? e.textContent : null; }, s); const picked = () => page.evaluate(() => { const e = document.querySelector('[data-w1spc="choice"]:checked'); return e ? e.value : null; }); const shown = () => page.evaluate(() => { const e = document.getElementById('w1spc-row'); return !!e && e.style.display !== 'none'; }); return { page, calls, tap, txt, picked, shown };
 }
