@@ -29779,19 +29779,19 @@ function w1CurInfo(code) {
   const c = String(code || '').trim().toUpperCase(); if (!w1CurTable) { try { w1CurTable = JSON.parse(document.getElementById('w1-currency-table').textContent); } catch (e) { w1CurTable = {}; } }
   return Object.prototype.hasOwnProperty.call(w1CurTable, c) ? { code: c, symbol: w1CurTable[c][1], digits: w1CurTable[c][0] } : null;
 }
-// The shared money function (convertTotal in src/shared/money/money.ts), step for step, on whole numbers: the main total at its own decimals, times or divided by the seller's own rate, then rounded once
+// The shared money function (convertTotal in src/shared/money/money.ts), step for step, on whole numbers: the main total at its own decimals (a currency without small coins: the exact total, 12.5 stays 12.5), times or divided by the seller's own rate, then rounded once
 // (exactly as converted, or up or down to the seller's step). Answers the amount as text, or null when something is missing: never a guess.
 function w1CurDec(v) { const m = /^(\d{1,15})(?:\.(\d{1,12}))?$/.exec(typeof v === 'number' ? (isFinite(v) ? String(v) : '') : typeof v === 'string' ? v.trim() : ''); return m ? { n: BigInt(m[1] + (m[2] || '')), d: w1CurPow((m[2] || '').length) } : null; }
 function w1CurPow(n) { return BigInt('1' + '0'.repeat(n)); }
 function w1CurHalfUp(n, d) { const two = BigInt(2); return (two * n + d) / (two * d); }
 function w1CurSecond(total, q) {
   const zero = BigInt(0); const t = w1CurDec(total); const main = w1CurInfo(q.main); const sec = w1CurInfo(q.second); const rate = w1CurDec(q.rate); const op = String(q.operation || '').trim().toLowerCase(); if (!t || !main || !sec || !rate || rate.n === zero || (op !== 'multiply' && op !== 'divide')) return null;
-  const num = t.n * (op === 'multiply' ? rate.n : rate.d) * w1CurPow(sec.digits); const den = t.d * (op === 'multiply' ? rate.d : rate.n); const mode = q.rounding ? q.rounding.mode : null; let out;
+  const whole = main.digits === 0; const top = whole ? t.n : w1CurHalfUp(t.n * w1CurPow(main.digits), t.d); const num = top * (op === 'multiply' ? rate.n : rate.d) * w1CurPow(sec.digits); const den = (whole ? t.d : w1CurPow(main.digits)) * (op === 'multiply' ? rate.d : rate.n); const mode = q.rounding ? q.rounding.mode : null; let out;
   if (mode === 'up' || mode === 'down') { const st = w1CurDec(q.rounding.step); if (!st || st.n === zero) return null; const sn = st.n * w1CurPow(sec.digits); const a = num * st.d; const b = den * sn; out = w1CurHalfUp((mode === 'up' ? (a + b - BigInt(1)) / b : a / b) * sn, st.d); } else out = w1CurHalfUp(num, den);
   const x = out.toString().padStart(sec.digits + 1, '0'); return sec.digits ? x.slice(0, -sec.digits) + '.' + x.slice(-sec.digits) : x;
 }
-// An amount in the seller's own currency: symbol and number; a price typed as 12.5 is shown as 12.5, also where the currency has no small coins; a label that is no code is shown as it is; no currency known = the number alone, never another currency's sign.
-function w1CurOwn(v, label) { const i = w1CurInfo(label); const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: i ? (i.digits || 2) : 2 }); const sign = label ? currencyCodeToSymbol(label) : ''; return sign ? sign + (/[A-Za-z]$/.test(sign) || !i ? ' ' : '') + n : n; }
+// An amount in the seller's own currency: symbol and number; a price typed as 12.5 is shown as 12.5, also where the currency has no small coins (a calculated amount like 6.6667 is still shown whole there); a label that is no code is shown as it is; no currency known = the number alone, never another currency's sign.
+function w1CurOwn(v, label) { const i = w1CurInfo(label); const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: i ? (i.digits || (Number(Number(v).toFixed(2)) === Number(v) ? 2 : 0)) : 2 }); const sign = label ? currencyCodeToSymbol(label) : ''; return sign ? sign + (/[A-Za-z]$/.test(sign) || !i ? ' ' : '') + n : n; }
 // A sign that several currencies share (for example a dollar sign) says nothing about which one it is: then the text of before stays, so no currency newly looks like another one.
 function w1CurSign(code) { const i = w1CurInfo(code); return i && !Object.keys(w1CurTable).some(function (k) { return k !== i.code && w1CurTable[k][1] === i.symbol; }) ? i.symbol : null; }
 function w1CurFmt(v, code) {
@@ -30196,19 +30196,21 @@ function w1PqWindow(r, text, currency) {
   };
   // name of the save function -> the fields it reads (ids or the fields themselves); order: which order it is about, when it is about one
   const wrap = function (name, ids, order, how) {
-    const before = window[name]; if (typeof before !== 'function') return; const busy = new Map();   // the fields that are being saved now -> their values and when it ends
+    const before = window[name]; if (typeof before !== 'function') return; const busy = new Map();   // the fields whose amount is being looked at now, before the save itself starts -> the order, the values and when that ends
     const run = window[name] = function () {
       const self = this; const args = arguments; if (!W1_PQ.flag) return before.apply(self, args); const all = ids.apply(null, args).map(function (x) { return typeof x === 'string' ? document.getElementById(x) : x; }).filter(Boolean);
-      const e0 = all.find(function (e) { return busy.has(e); }); if (e0) { const b = busy.get(e0); return b.values.indexOf(e0.value) >= 0 ? undefined : b.end.then(function () { return run.apply(self, args); }); }   // the same field again: a double tap is one save, a newer value is saved after it. Other fields and orders never wait
-      const list = all.filter(typed); if (!list.length) return before.apply(self, args); const mine = { values: list.map(function (e) { return e.value; }) }; list.forEach(function (e) { busy.set(e, mine); });
-      const work = (async function () {
+const at = currentOrderId; const now = function () { return JSON.stringify(all.map(function (e) { return e.value; })); }; const told = now(); const stop = function () { w1ChNote(w1PqT('kept'), true); };
+      const e0 = all.find(function (e) { return busy.has(e); });   // the same field of the same order again: a double tap is one save. A newer value or another order comes after it, and only when it is still what was tapped
+      if (e0) { const b = busy.get(e0); return b.at === at && b.values.indexOf(e0.value) >= 0 ? undefined : b.end.then(function () { if (currentOrderId !== at || now() !== told) { stop(); return undefined; } return run.apply(self, args); }); }
+      const list = all.filter(typed); if (!list.length) return before.apply(self, args); const mine = { at: at, values: list.map(function (e) { return e.value; }) }; list.forEach(function (e) { busy.set(e, mine); });
+      let free = null; mine.end = new Promise(function (ok) { free = function () { list.forEach(function (e) { if (busy.get(e) === mine) busy.delete(e); }); ok(); }; });
+      return (async function () {
         try {
-          const at = currentOrderId; const kind = how ? how.apply(null, args) : {}; const cur = kind.plain ? '' : await money(order ? order.apply(null, args) : null); const stop = function () { w1ChNote(w1PqT('kept'), true); };
+          const kind = how ? how.apply(null, args) : {}; const cur = kind.plain ? '' : await money(order ? order.apply(null, args) : null);
           for (const e of list) { const was = e.value; const v = await settle(e, cur, kind); if (v === null || e.value !== was || !e.isConnected || currentOrderId !== at) { if (v === null || e.value === was || name !== 'saveBizField') stop(); return undefined; } e.w1pqTyped = null; if (v !== was) { e.value = v; mine.values.push(v); if (e.oninput) e.oninput(); } }
-          return await before.apply(self, args);
-        } finally { list.forEach(function (e) { busy.delete(e); }); }
+          const saved = before.apply(self, args); free(); return await saved;   // from here on the screen's own rules count, as without this question
+        } finally { free(); }
       })();
-      mine.end = work.then(function () {}, function () {}); return work;
     };
   };
   const these = function () { const a = Array.from(arguments); return function () { return a; }; }; const opened = function () { return currentOrderId; };
