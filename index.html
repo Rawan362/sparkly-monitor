@@ -29762,5 +29762,78 @@ function w1CurFmt(v, code) {
 })();
 </script>
 <!-- w1-currency-data:js:end -->
+<!-- w1-order-totals:js:start - Orders list and order details: the total in the second currency beside the main total -->
+<style>
+/* w1-order-totals:css:start */
+.w1ot-alt { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+/* w1-order-totals:css:end */
+</style>
+<script>
+// Switch OFF = nothing changes: the two existing screens are only wrapped. ON = under each order total (and in the order details) the total in the seller's second currency,
+// from the rate saved on that order (rate_snapshot) or else the seller's saved rate and operation, then the seller's own rounding (exact / up / down to a step) once, on the final total only.
+// Shown only when the seller's second currency is switched on in Settings. Read-only: nothing is saved here.
+const W1_OT = { flag: false, cfg: null, at: 0, busy: null };
+const W1_OT_DOOR = { rounding: 'https://sparklly.site/webhook/shipping-fees', roundingGet: 'roundingGet' };
+const W1_OT_TEXT = { total: 'Total in ' };
+function w1OtRound(x, mode, step) { const n = Number(x), st = Number(step); if (!(n > 0) || !(st > 0) || (mode !== 'up' && mode !== 'down')) return n; const q = n / st; const r = (mode === 'up' ? Math.ceil(q - 1e-9) : Math.floor(q + 1e-9)) * st; return Math.round(r * 1e6) / 1e6; }
+function w1OtDigits(code) { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: String(code || '').toUpperCase() }).resolvedOptions().maximumFractionDigits; } catch (e) { return 2; } }
+function w1OtFmt(v, code) {
+  const d = typeof w1CurFmt === 'function' && typeof W1_CUR !== 'undefined' && W1_CUR.flag ? null : w1OtDigits(code);
+  if (d === null) { const s = w1CurFmt(v, code); if (s !== null) return s; }
+  const dg = d === null ? 2 : d; return Number(v).toLocaleString(undefined, { minimumFractionDigits: dg, maximumFractionDigits: dg });
+}
+async function w1OtLoadCfg() {
+  if (W1_OT.cfg && Date.now() - W1_OT.at < 60000) return W1_OT.cfg;
+  if (W1_OT.busy) return W1_OT.busy;
+  W1_OT.busy = (async function () {
+    const cfg = { show: false, label: '', rate: 0, op: 'multiply', mode: 'exact', step: 0 };
+    try {
+      const url = SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation'; const r = await w1SrFetch(url, { headers: { apikey: SUPABASE_ANON_KEY } });
+      const rows = r && r.ok ? await r.json() : []; const c = Array.isArray(rows) && rows[0] ? rows[0] : {};
+      cfg.show = c.show_alt_currency_in_pos === true; cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = c.alt_currency_operation === 'divide' ? 'divide' : 'multiply';
+    } catch (e) { /* second currency stays off */ }
+    if (cfg.show) {
+      try {
+        const token = await getValidAuthToken();
+        if (token) { const r = await fetch(W1_OT_DOOR.rounding, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: W1_OT_DOOR.roundingGet }) }); if (r.ok) { const j = await r.json(); if (j && j.ok === true && (j.mode === 'up' || j.mode === 'down')) { cfg.mode = j.mode; cfg.step = Number(j.step) || 0; } } }
+      } catch (e) { /* no rounding: exactly as converted */ }
+    }
+    W1_OT.cfg = cfg; W1_OT.at = Date.now(); W1_OT.busy = null; return cfg;
+  })();
+  return W1_OT.busy;
+}
+function w1OtText(o, cfg) {
+  if (!cfg || !cfg.show) return '';
+  const snap = o && o.rate_snapshot && typeof o.rate_snapshot === 'object' ? o.rate_snapshot : null;
+  const label = snap && snap.to ? String(snap.to).toUpperCase() : cfg.label; const rate = snap && Number(snap.rate) > 0 ? Number(snap.rate) : cfg.rate; const op = snap && snap.op ? (snap.op === 'divide' ? 'divide' : 'multiply') : cfg.op;
+  const total = Number(o && o.order_total); if (!label || !(rate > 0) || !isFinite(total) || !(total > 0)) return '';
+  const conv = op === 'divide' ? total / rate : total * rate; const rounded = w1OtRound(conv, cfg.mode, cfg.step);
+  return W1_OT_TEXT.total + label + ': ' + w1OtFmt(rounded, label);
+}
+async function w1OtDecorateList() {
+  if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show) return;
+  const listEl = document.getElementById('orders-list'); if (!listEl) return;
+  let orders = currentOrderStatusFilter ? allLoadedOrders.filter(function (o) { return o.order_status === currentOrderStatusFilter; }) : allLoadedOrders;
+  if (currentOrderPhoneFilter) orders = orders.filter(function (o) { return o.phone === currentOrderPhoneFilter; });
+  const cards = listEl.querySelectorAll(':scope > .order-card'); if (cards.length !== orders.length) return;
+  cards.forEach(function (card, i) {
+    const box = card.querySelector('.order-card-total'); if (!box || card.querySelector('.w1ot-alt')) return; const t = w1OtText(orders[i], cfg); if (!t) return;
+    const el = document.createElement('div'); el.className = 'w1ot-alt'; el.textContent = t; box.insertAdjacentElement('afterend', el);
+  });
+}
+async function w1OtDecorateDetail(orderId) {
+  if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show) return;
+  const o = allLoadedOrders.find(function (x) { return x.id === orderId; }); if (!o) return; const t = w1OtText(o, cfg); if (!t) return;
+  const box = document.getElementById('order-detail-fields'); if (!box || box.querySelector('.w1ot-alt')) return;
+  const rows = box.querySelectorAll('.order-detail-row'); let tr = null; rows.forEach(function (r) { const l = r.querySelector('.label'); if (!tr && l && l.textContent === 'Total') tr = r; }); if (!tr) return;
+  const row = document.createElement('div'); row.className = 'order-detail-row w1ot-alt'; const l = document.createElement('span'); l.className = 'label'; l.textContent = t.slice(0, t.indexOf(':')); const v = document.createElement('span'); v.className = 'value'; v.textContent = t.slice(t.indexOf(':') + 2); row.appendChild(l); row.appendChild(v); tr.insertAdjacentElement('afterend', row);
+}
+(function () {
+  if (typeof renderOrdersList === 'function') { const o = renderOrdersList; renderOrdersList = function () { const r = o.apply(this, arguments); if (W1_OT.flag) w1OtDecorateList(); return r; }; }
+  if (typeof window.openOrderDetail === 'function') { const o = window.openOrderDetail; window.openOrderDetail = async function (id) { const r = await o.apply(this, arguments); if (W1_OT.flag) w1OtDecorateDetail(id); return r; }; }
+  window.w1OtText = w1OtText; window.w1OtRound = w1OtRound;
+})();
+</script>
+<!-- w1-order-totals:js:end -->
 </body>
 </html>
