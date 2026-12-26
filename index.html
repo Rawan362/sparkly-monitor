@@ -28933,7 +28933,7 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 //  - rest: after a call with no answer the same question tells an off door ("not available") from a broken connection (today's internet text).
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
-  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-product-writes', 'seller-chat-flags'],
+  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-product-writes', 'seller-chat-flags', 'seller-manage'],
   rest: ['seller-orders-reads', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api', 'seller-device-link']
 };
 const W1_DR_LOST = {
@@ -29891,6 +29891,156 @@ async function w1OtDecorateDetail(orderId) {
 })();
 </script>
 <!-- w1-order-totals:js:end -->
+<!-- w1-expenses:js:start - Expenses window: list, one total per currency, add, change, delete, undo (seller-manage door, expenses actions) -->
+<style>
+/* w1-expenses:css:start */
+#w1xp-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1xp-overlay.open { display: flex; }
+#w1xp-box { width: 100%; max-width: 620px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+#w1xp-head { display: flex; align-items: center; gap: 8px; }
+#w1xp-head h2 { flex: 1; margin: 0; font-size: 18px; }
+.w1xp-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.w1xp-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; padding: 8px 14px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.w1xp-btn:disabled { opacity: 0.5; cursor: default; }
+.w1xp-btn[aria-pressed="true"], .w1xp-btn.main { border: 2px solid var(--accent, var(--text)); }
+#w1xp-note { margin: 0; font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+#w1xp-note.err { color: var(--danger, var(--text)); }
+#w1xp-body { display: flex; flex-direction: column; gap: 8px; }
+.w1xp-card { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.w1xp-main { font-weight: 600; }
+.w1xp-sub { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+.w1xp-lab { display: flex; flex-direction: column; gap: 4px; }
+.w1xp-in { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line, var(--border)); border-radius: 10px; background: transparent; color: var(--text); font: inherit; }
+/* w1-expenses:css:end */
+</style>
+<script>
+// Door (switch SELLER_MANAGE_EXPENSES, off): seller-manage { action:'expenses_list', period | from, to, skip } -> { count, totals, byCategory, expenses, notShown }; expense_add, expense_edit and expense_delete answer a full
+// card and a one-use proposalId and write nothing; { action:'apply', proposalId } saves exactly that card -> { undoId }; { action:'undo', undoId } puts it back. Every amount, total and day text is made by the door:
+// this screen never adds, rounds or converts. No seller id is sent. Nothing is saved on this device.
+const W1_XP = { flag: false, seq: 0, period: 'this_month', from: '', to: '', busy: false };
+const W1_XP_DOOR = { url: 'https://sparklly.site/webhook/seller-manage', periods: ['this_month', 'last_month', 'all', 'dates'], max: { amount: 30, currency: 20, day: 10, category: 60, note: 500 } };
+const W1_XP_WORDS = {
+en: {
+  title: 'Expenses', open: 'Expenses', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...',
+  periods: { this_month: 'This month', last_month: 'Last month', all: 'Everything', dates: 'Choose dates' }, from: 'First day', to: 'Last day', show: 'Show', needDates: 'Choose the first day, the last day, or both.',
+  total: 'Total: ', perCurrency: 'Each currency has its own total.', byCategory: 'What it was for', noCategory: 'Not named', none: 'No expenses here.', more: 'Show more ({n} older)', noProfit: 'Expenses are not part of your profit numbers yet.',
+  add: 'Add an expense', edit: 'Change', del: 'Delete', addTitle: 'New expense', editTitle: 'Change this expense',
+  fields: { amount: 'Amount', currency: 'Currency (three letters)', day: 'Day', category: 'What it was for', note: 'Note' }, ownCurrency: 'Empty = your own currency', hints: { category: 'For example: fuel, rent' }, dayHelp: 'Leave the day empty for today.',
+  next: 'Continue', cancel: 'Go back', needAmount: 'Write the amount first.', noChange: 'Change something first.', which: 'Choose one:',
+  check: 'Check before you save', checkDelete: 'Check before you delete', nothingYet: 'Nothing is saved yet.', save: 'Save', yesDelete: 'Delete it', was: ' (now: ', saved: 'Saved.', changed: 'Changed.', deleted: 'Deleted.', undo: 'Undo', undone: 'Undone. It is as it was before.',
+  unsure: 'We do not know if it worked. Look at the list before you try again.', off: 'This is not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'That did not work. Nothing was changed. Try again.'
+},
+ar: { title: '\u0627\u0644\u0645\u0635\u0627\u0631\u064a\u0641', open: '\u0627\u0644\u0645\u0635\u0627\u0631\u064a\u0641', close: '\u0625\u063a\u0644\u0627\u0642', done: '\u062a\u0645', back: '\u0631\u062c\u0648\u0639', loading: '\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644...', periods: { this_month: '\u0647\u0630\u0627 \u0627\u0644\u0634\u0647\u0631', last_month: '\u0627\u0644\u0634\u0647\u0631 \u0627\u0644\u0645\u0627\u0636\u064a', all: '\u0627\u0644\u0643\u0644', dates: '\u0627\u062e\u062a\u0631 \u0627\u0644\u062a\u0648\u0627\u0631\u064a\u062e' }, from: '\u0623\u0648\u0644 \u064a\u0648\u0645', to: '\u0622\u062e\u0631 \u064a\u0648\u0645', show: '\u0639\u0631\u0636', needDates: '\u0627\u062e\u062a\u0631 \u0623\u0648\u0644 \u064a\u0648\u0645 \u0623\u0648 \u0622\u062e\u0631 \u064a\u0648\u0645 \u0623\u0648 \u0643\u0644\u064a\u0647\u0645\u0627.', total: '\u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a: ', perCurrency: '\u0644\u0643\u0644 \u0639\u0645\u0644\u0629 \u0625\u062c\u0645\u0627\u0644\u064a \u062e\u0627\u0635 \u0628\u0647\u0627.', byCategory: '\u0633\u0628\u0628 \u0627\u0644\u0645\u0635\u0631\u0648\u0641', noCategory: '\u0628\u0644\u0627 \u0627\u0633\u0645', none: '\u0644\u0627 \u062a\u0648\u062c\u062f \u0645\u0635\u0627\u0631\u064a\u0641 \u0647\u0646\u0627.', more: '\u0639\u0631\u0636 \u0627\u0644\u0645\u0632\u064a\u062f ({n} \u0623\u0642\u062f\u0645)', noProfit: '\u0627\u0644\u0645\u0635\u0627\u0631\u064a\u0641 \u0644\u064a\u0633\u062a \u0636\u0645\u0646 \u0623\u0631\u0642\u0627\u0645 \u0623\u0631\u0628\u0627\u062d\u0643 \u0628\u0639\u062f.', add: '\u0623\u0636\u0641 \u0645\u0635\u0631\u0648\u0641\u064b\u0627', edit: '\u062a\u063a\u064a\u064a\u0631', del: '\u062d\u0630\u0641', addTitle: '\u0645\u0635\u0631\u0648\u0641 \u062c\u062f\u064a\u062f', editTitle: '\u062a\u063a\u064a\u064a\u0631 \u0647\u0630\u0627 \u0627\u0644\u0645\u0635\u0631\u0648\u0641', fields: { amount: '\u0627\u0644\u0645\u0628\u0644\u063a', currency: '\u0627\u0644\u0639\u0645\u0644\u0629 (\u062b\u0644\u0627\u062b\u0629 \u0623\u062d\u0631\u0641)', day: '\u0627\u0644\u064a\u0648\u0645', category: '\u0633\u0628\u0628 \u0627\u0644\u0645\u0635\u0631\u0648\u0641', note: '\u0645\u0644\u0627\u062d\u0638\u0629' }, ownCurrency: '\u0641\u0627\u0631\u063a = \u0639\u0645\u0644\u062a\u0643 \u0623\u0646\u062a', hints: { category: '\u0645\u062b\u0644\u064b\u0627: \u0648\u0642\u0648\u062f\u060c \u0625\u064a\u062c\u0627\u0631' }, dayHelp: '\u0627\u062a\u0631\u0643 \u0627\u0644\u064a\u0648\u0645 \u0641\u0627\u0631\u063a\u064b\u0627 \u0625\u0630\u0627 \u0643\u0627\u0646 \u0627\u0644\u064a\u0648\u0645.', next: '\u0645\u062a\u0627\u0628\u0639\u0629', cancel: '\u0631\u062c\u0648\u0639', needAmount: '\u0627\u0643\u062a\u0628 \u0627\u0644\u0645\u0628\u0644\u063a \u0623\u0648\u0644\u064b\u0627.', noChange: '\u063a\u064a\u0651\u0631 \u0634\u064a\u0626\u064b\u0627 \u0623\u0648\u0644\u064b\u0627.', which: '\u0627\u062e\u062a\u0631 \u0648\u0627\u062d\u062f\u064b\u0627:', check: '\u062a\u062d\u0642\u0642 \u0642\u0628\u0644 \u0627\u0644\u062d\u0641\u0638', checkDelete: '\u062a\u062d\u0642\u0642 \u0642\u0628\u0644 \u0627\u0644\u062d\u0630\u0641', nothingYet: '\u0644\u0645 \u064a\u064f\u062d\u0641\u0638 \u0634\u064a\u0621 \u0628\u0639\u062f.', save: '\u062d\u0641\u0638', yesDelete: '\u0627\u062d\u0630\u0641\u0647', was: ' (\u0627\u0644\u0622\u0646: ', saved: '\u062a\u0645 \u0627\u0644\u062d\u0641\u0638.', changed: '\u062a\u0645 \u0627\u0644\u062a\u063a\u064a\u064a\u0631.', deleted: '\u062a\u0645 \u0627\u0644\u062d\u0630\u0641.', undo: '\u062a\u0631\u0627\u062c\u0639', undone: '\u062a\u0645 \u0627\u0644\u062a\u0631\u0627\u062c\u0639. \u0639\u0627\u062f \u0643\u0644 \u0634\u064a\u0621 \u0643\u0645\u0627 \u0643\u0627\u0646.', unsure: '\u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0646\u062c\u062d \u0630\u0644\u0643. \u0627\u0646\u0638\u0631 \u0625\u0644\u0649 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', off: '\u0647\u0630\u0627 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d \u0628\u0639\u062f. \u062d\u0627\u0648\u0644 \u0644\u0627\u062d\u0642\u064b\u0627.', noConnection: '\u062a\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0627\u0644\u062e\u0627\u062f\u0645. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', relogin: '\u064a\u0631\u062c\u0649 \u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c \u062b\u0645 \u0627\u0644\u062f\u062e\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0648\u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0646 \u062c\u062f\u064a\u062f.', failed: '\u0644\u0645 \u064a\u0646\u062c\u062d \u0630\u0644\u0643. \u0644\u0645 \u064a\u062a\u063a\u064a\u0631 \u0634\u064a\u0621. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.' },
+es: { title: 'Gastos', open: 'Gastos', close: 'Cerrar', done: 'Listo', back: 'Atr\u00e1s', loading: 'Cargando...', periods: { this_month: 'Este mes', last_month: 'El mes pasado', all: 'Todo', dates: 'Elegir fechas' }, from: 'Primer d\u00eda', to: '\u00daltimo d\u00eda', show: 'Mostrar', needDates: 'Elige el primer d\u00eda, el \u00faltimo o los dos.', total: 'Total: ', perCurrency: 'Cada moneda tiene su propio total.', byCategory: 'Para qu\u00e9 fue', noCategory: 'Sin nombre', none: 'No hay gastos aqu\u00ed.', more: 'Mostrar m\u00e1s ({n} anteriores)', noProfit: 'Los gastos todav\u00eda no cuentan en tus ganancias.', add: 'A\u00f1adir un gasto', edit: 'Cambiar', del: 'Borrar', addTitle: 'Gasto nuevo', editTitle: 'Cambiar este gasto', fields: { amount: 'Importe', currency: 'Moneda (tres letras)', day: 'D\u00eda', category: 'Para qu\u00e9 fue', note: 'Nota' }, ownCurrency: 'Vac\u00edo = tu propia moneda', hints: { category: 'Por ejemplo: gasolina, alquiler' }, dayHelp: 'Deja el d\u00eda vac\u00edo si es hoy.', next: 'Continuar', cancel: 'Volver', needAmount: 'Escribe primero el importe.', noChange: 'Cambia algo primero.', which: 'Elige uno:', check: 'Revisa antes de guardar', checkDelete: 'Revisa antes de borrar', nothingYet: 'Todav\u00eda no se ha guardado nada.', save: 'Guardar', yesDelete: 'Borrarlo', was: ' (ahora: ', saved: 'Guardado.', changed: 'Cambiado.', deleted: 'Borrado.', undo: 'Deshacer', undone: 'Deshecho. Todo est\u00e1 como antes.', unsure: 'No sabemos si funcion\u00f3. Mira la lista antes de intentarlo otra vez.', off: 'Todav\u00eda no est\u00e1 disponible. Int\u00e9ntalo m\u00e1s tarde.', noConnection: 'No se pudo conectar con el servidor. Revisa tu conexi\u00f3n e int\u00e9ntalo otra vez.', relogin: 'Cierra sesi\u00f3n, vuelve a entrar e int\u00e9ntalo otra vez.', failed: 'No funcion\u00f3. No se cambi\u00f3 nada. Int\u00e9ntalo otra vez.' },
+fr: { title: 'D\u00e9penses', open: 'D\u00e9penses', close: 'Fermer', done: 'Termin\u00e9', back: 'Retour', loading: 'Chargement...', periods: { this_month: 'Ce mois-ci', last_month: 'Le mois dernier', all: 'Tout', dates: 'Choisir les dates' }, from: 'Premier jour', to: 'Dernier jour', show: 'Afficher', needDates: 'Choisissez le premier jour, le dernier, ou les deux.', total: 'Total : ', perCurrency: 'Chaque devise a son propre total.', byCategory: '\u00c0 quoi cela a servi', noCategory: 'Sans nom', none: 'Aucune d\u00e9pense ici.', more: 'Afficher plus ({n} plus anciennes)', noProfit: 'Les d\u00e9penses ne sont pas encore compt\u00e9es dans vos b\u00e9n\u00e9fices.', add: 'Ajouter une d\u00e9pense', edit: 'Modifier', del: 'Supprimer', addTitle: 'Nouvelle d\u00e9pense', editTitle: 'Modifier cette d\u00e9pense', fields: { amount: 'Montant', currency: 'Devise (trois lettres)', day: 'Jour', category: '\u00c0 quoi cela a servi', note: 'Note' }, ownCurrency: 'Vide = votre propre devise', hints: { category: 'Par exemple : carburant, loyer' }, dayHelp: 'Laissez le jour vide pour aujourd\u2019hui.', next: 'Continuer', cancel: 'Revenir', needAmount: '\u00c9crivez d\u2019abord le montant.', noChange: 'Modifiez d\u2019abord quelque chose.', which: 'Choisissez :', check: 'V\u00e9rifiez avant d\u2019enregistrer', checkDelete: 'V\u00e9rifiez avant de supprimer', nothingYet: 'Rien n\u2019est encore enregistr\u00e9.', save: 'Enregistrer', yesDelete: 'Supprimer', was: ' (maintenant : ', saved: 'Enregistr\u00e9.', changed: 'Modifi\u00e9.', deleted: 'Supprim\u00e9.', undo: 'Annuler', undone: 'Annul\u00e9. Tout est comme avant.', unsure: 'Nous ne savons pas si cela a march\u00e9. Regardez la liste avant de r\u00e9essayer.', off: 'Ce n\u2019est pas encore disponible. R\u00e9essayez plus tard.', noConnection: 'Impossible de joindre le serveur. V\u00e9rifiez votre connexion et r\u00e9essayez.', relogin: 'D\u00e9connectez-vous, reconnectez-vous, puis r\u00e9essayez.', failed: 'Cela n\u2019a pas march\u00e9. Rien n\u2019a \u00e9t\u00e9 modifi\u00e9. R\u00e9essayez.' },
+tr: { title: 'Giderler', open: 'Giderler', close: 'Kapat', done: 'Tamam', back: 'Geri', loading: 'Y\u00fckleniyor...', periods: { this_month: 'Bu ay', last_month: 'Ge\u00e7en ay', all: 'Hepsi', dates: 'Tarih se\u00e7' }, from: '\u0130lk g\u00fcn', to: 'Son g\u00fcn', show: 'G\u00f6ster', needDates: '\u0130lk g\u00fcn\u00fc, son g\u00fcn\u00fc ya da ikisini se\u00e7in.', total: 'Toplam: ', perCurrency: 'Her para biriminin kendi toplam\u0131 vard\u0131r.', byCategory: 'Ne i\u00e7in', noCategory: 'Ads\u0131z', none: 'Burada gider yok.', more: 'Daha fazla g\u00f6ster ({n} eski)', noProfit: 'Giderler hen\u00fcz k\u00e2r rakamlar\u0131n\u0131za dahil de\u011fil.', add: 'Gider ekle', edit: 'De\u011fi\u015ftir', del: 'Sil', addTitle: 'Yeni gider', editTitle: 'Bu gideri de\u011fi\u015ftir', fields: { amount: 'Tutar', currency: 'Para birimi (\u00fc\u00e7 harf)', day: 'G\u00fcn', category: 'Ne i\u00e7in', note: 'Not' }, ownCurrency: 'Bo\u015f = kendi para biriminiz', hints: { category: '\u00d6rne\u011fin: yak\u0131t, kira' }, dayHelp: 'Bug\u00fcn i\u00e7inse g\u00fcn\u00fc bo\u015f b\u0131rak\u0131n.', next: 'Devam', cancel: 'Geri d\u00f6n', needAmount: '\u00d6nce tutar\u0131 yaz\u0131n.', noChange: '\u00d6nce bir \u015feyi de\u011fi\u015ftirin.', which: 'Birini se\u00e7in:', check: 'Kaydetmeden \u00f6nce kontrol edin', checkDelete: 'Silmeden \u00f6nce kontrol edin', nothingYet: 'Hen\u00fcz hi\u00e7bir \u015fey kaydedilmedi.', save: 'Kaydet', yesDelete: 'Sil', was: ' (\u015fimdi: ', saved: 'Kaydedildi.', changed: 'De\u011fi\u015ftirildi.', deleted: 'Silindi.', undo: 'Geri al', undone: 'Geri al\u0131nd\u0131. Her \u015fey \u00f6nceki gibi.', unsure: '\u0130\u015fe yaray\u0131p yaramad\u0131\u011f\u0131n\u0131 bilmiyoruz. Yeniden denemeden \u00f6nce listeye bak\u0131n.', off: 'Bu hen\u00fcz kullan\u0131lam\u0131yor. L\u00fctfen sonra yeniden deneyin.', noConnection: 'Sunucuya ula\u015f\u0131lamad\u0131. \u0130nternetinizi kontrol edip yeniden deneyin.', relogin: '\u00c7\u0131k\u0131\u015f yap\u0131p yeniden giri\u015f yap\u0131n, sonra tekrar deneyin.', failed: 'Olmad\u0131. Hi\u00e7bir \u015fey de\u011fi\u015fmedi. Yeniden deneyin.' }
+};
+const W1_XP_TEXT = new Proxy({}, { get: function (_, k) { return (W1_XP_WORDS[currentLang] || W1_XP_WORDS.en)[k]; } });
+function w1XpEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1XpBtn(text, fn, name) { const b = w1XpEl('button', text, 'w1xp-btn'); b.type = 'button'; if (name) b.setAttribute('data-w1xp', name); b.addEventListener('click', fn); return b; }
+function w1XpStr(v, n) { return typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n || 600) : ''; }
+function w1XpRows(v) { return Array.isArray(v) ? v.filter(function (x) { return x && typeof x === 'object'; }) : []; }
+function w1XpNote(t, bad) { const n = document.getElementById('w1xp-note'); if (n) { n.textContent = t || ''; n.className = bad ? 'err' : ''; } }
+function w1XpDay(v) { const d = new Date(w1XpStr(v, 10) + 'T00:00:00Z'); return isNaN(d.getTime()) ? w1XpStr(v, 10) : d.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }); }
+// The door's answer, or an Error with plain words. unsure:true on the error means that the change may have been made.
+async function w1XpCall(body) {
+  const T = W1_XP_TEXT; const fail = function (m, unsure, j) { const e = new Error(m); e.unsure = unsure === true; e.body = j || null; return e; };
+  const token = await getValidAuthToken(); if (!token) throw fail(T.relogin);
+  let r; try { r = await fetch(W1_XP_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: token })) }); } catch (e) { throw fail(T.noConnection, true); }
+  if (r.status === 404 || r.status === 503) throw fail(T.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object') throw fail(T.failed, true);
+  if (j.ok === true) return j;
+  if (j.error === 'bad_action') throw fail(T.off); if (j.error === 'unsure') throw fail(T.noConnection, true);   // the app's own answer when nothing came back (w1-door-answers)
+  throw fail(j.error === 'not_logged_in' ? T.relogin : w1XpStr(j.message) || T.failed, j.error === 'unconfirmed', j);
+}
+// A new view: an answer that comes after the seller went somewhere else is not drawn.
+function w1XpView(back) { const seq = ++W1_XP.seq; const body = document.getElementById('w1xp-body'); body.textContent = ''; document.getElementById('w1xp-back').style.display = back ? '' : 'none'; w1XpNote('', false); return { body: body, live: function () { return seq === W1_XP.seq; } }; }
+function w1XpField(box, key, label, value, type) {
+  const l = w1XpEl('label', '', 'w1xp-lab'); l.appendChild(w1XpEl('span', label, 'w1xp-sub')); const i = document.createElement('input'); i.className = 'w1xp-in'; i.id = 'w1xp-in-' + key; i.type = type || 'text'; i.value = value || ''; i.autocomplete = 'off'; if (!type) i.dir = 'auto';
+  if (W1_XP_DOOR.max[key]) i.maxLength = W1_XP_DOOR.max[key]; l.appendChild(i); box.appendChild(l); return i;
+}
+// The list. said: what just happened, shown above it (with Undo when there is something to undo).
+async function w1XpList(said) {
+  const T = W1_XP_TEXT; const v = w1XpView(false); const body = v.body; const bar = w1XpEl('div', '', 'w1xp-bar');
+  W1_XP_DOOR.periods.forEach(function (p) { const b = w1XpBtn(T.periods[p], function () { W1_XP.period = p; w1XpList(); }, 'period-' + p); b.setAttribute('aria-pressed', p === W1_XP.period ? 'true' : 'false'); bar.appendChild(b); }); body.appendChild(bar);
+  const add = w1XpBtn(T.add, function () { w1XpForm(null); }, 'add'); add.classList.add('main'); body.appendChild(add);
+  if (said) { const s = w1XpEl('div', '', 'w1xp-card'); s.id = 'w1xp-said'; s.setAttribute('role', 'status'); s.appendChild(w1XpEl('div', said.text)); if (said.undoId) { const u = w1XpBtn(T.undo, function () { u.disabled = true; w1XpUndo(said.undoId); }, 'undo'); s.appendChild(u); } body.appendChild(s); }
+  const ask = { action: 'expenses_list' };
+  if (W1_XP.period === 'dates') {
+    const box = w1XpEl('div', '', 'w1xp-card'); const f = w1XpField(box, 'from', T.from, W1_XP.from, 'date'); const t = w1XpField(box, 'to', T.to, W1_XP.to, 'date');
+    box.appendChild(w1XpBtn(T.show, function () { W1_XP.from = f.value; W1_XP.to = t.value; w1XpList(); }, 'show')); body.appendChild(box);
+    if (!W1_XP.from && !W1_XP.to) { w1XpNote(T.needDates, false); return; } if (W1_XP.from) ask.from = W1_XP.from; if (W1_XP.to) ask.to = W1_XP.to;
+  } else ask.period = W1_XP.period;
+  w1XpNote(T.loading, false); let j; try { j = await w1XpCall(ask); } catch (e) {
+    if (!v.live()) return;
+    if (e.body && e.body.error === 'day_needed' && W1_XP.period !== 'dates') { W1_XP.period = 'dates'; const text = e.message; await w1XpList(said); w1XpNote(text, true); return; }   // her time zone is not known: she chooses the days herself
+    w1XpNote(e.message, true); return;
+  }
+  if (!v.live()) return; w1XpNote('', false); const rows = w1XpRows(j.expenses); const totals = w1XpRows(j.totals);
+  if (!rows.length) { body.appendChild(w1XpEl('p', T.none, 'w1xp-sub')); return; }
+  const sum = w1XpEl('div', '', 'w1xp-card', 'w1xp-totals'); totals.forEach(function (t) { sum.appendChild(w1XpEl('div', T.total + w1XpStr(t.text), 'w1xp-main')); }); if (totals.length > 1) sum.appendChild(w1XpEl('div', T.perCurrency, 'w1xp-sub'));
+  const cats = w1XpRows(j.byCategory); if (cats.length > 1) { const d = document.createElement('details'); d.appendChild(w1XpEl('summary', T.byCategory)); cats.forEach(function (c) { d.appendChild(w1XpEl('div', (w1XpStr(c.category) || T.noCategory) + ': ' + w1XpRows(c.totals).map(function (t) { return w1XpStr(t.text); }).join('; '), 'w1xp-sub')); }); sum.appendChild(d); }
+  sum.appendChild(w1XpEl('div', T.noProfit, 'w1xp-sub')); body.appendChild(sum); const seen = {}; w1XpPart(j, ask, v, seen);
+}
+// One part of the list (the door gives 50 at a time). An expense that is already on the screen is not drawn twice.
+function w1XpPart(j, ask, v, seen) {
+  const T = W1_XP_TEXT; const fresh = w1XpRows(j.expenses).filter(function (x) { const id = w1XpStr(x.expenseId, 64); if (!id || seen[id]) return false; seen[id] = true; return true; }); fresh.forEach(function (x) { v.body.appendChild(w1XpRow(x)); });
+  if (!(Number(j.notShown) > 0) || !fresh.length) return;
+  const b = w1XpBtn(T.more.replace('{n}', Number(j.notShown)), async function () { b.disabled = true; w1XpNote(T.loading, false); let next; try { next = await w1XpCall(Object.assign({}, ask, { skip: Object.keys(seen).length })); } catch (e) { if (v.live()) { b.disabled = false; w1XpNote(e.message, true); } return; } if (!v.live()) return; w1XpNote('', false); b.remove(); w1XpPart(next, ask, v, seen); }, 'more'); v.body.appendChild(b);
+}
+function w1XpRow(x) {
+  const T = W1_XP_TEXT; const c = w1XpEl('div', '', 'w1xp-card'); c.setAttribute('data-expense', w1XpStr(x.expenseId, 64)); c.appendChild(w1XpEl('div', w1XpStr(x.text), 'w1xp-main')); c.appendChild(w1XpEl('div', w1XpDay(x.day) + (x.category ? ' | ' + w1XpStr(x.category) : ''), 'w1xp-sub')); if (x.note) c.appendChild(w1XpEl('div', w1XpStr(x.note), 'w1xp-sub'));
+  const bar = w1XpEl('div', '', 'w1xp-bar'); bar.appendChild(w1XpBtn(T.edit, function () { w1XpForm(x); }, 'edit')); bar.appendChild(w1XpBtn(T.del, function () { w1XpPrepare({ action: 'expense_delete', expenseId: x.expenseId }, function () { w1XpList(); }); }, 'delete')); c.appendChild(bar); return c;
+}
+// Add (x = null) or change. A change sends only the boxes that are different. typed: what she wrote before, when she comes back.
+function w1XpForm(x, typed) {
+  const T = W1_XP_TEXT; const body = w1XpView(true).body; body.appendChild(w1XpEl('div', x ? T.editTitle : T.addTitle, 'w1xp-main')); const old = { amount: x ? w1XpStr(x.amount) : '', currency: x ? w1XpStr(x.currency) : '', day: x ? w1XpStr(x.day, 10) : '', category: x ? w1XpStr(x.category) : '', note: x ? w1XpStr(x.note) : '' };
+  const now = typed || old; const box = {}; ['amount', 'currency', 'day', 'category', 'note'].forEach(function (k) { box[k] = w1XpField(body, k, T.fields[k], now[k], k === 'day' ? 'date' : ''); if (T.hints[k]) box[k].placeholder = T.hints[k]; });
+  box.amount.inputMode = 'decimal'; if (!x) { box.currency.placeholder = T.ownCurrency; body.appendChild(w1XpEl('p', T.dayHelp, 'w1xp-sub')); } box.amount.focus();
+  const choices = w1XpEl('div', '', 'w1xp-bar', 'w1xp-choices'); body.appendChild(choices);
+  let sure = typed || (x ? old : null);   // an amount that is saved or was settled before is not asked again
+  const go = w1XpBtn(T.next, async function () {
+    const val = { amount: box.amount.value.trim(), currency: box.currency.value.trim(), day: box.day.value, category: box.category.value.trim(), note: box.note.value.trim() }; if (!val.amount) { w1XpNote(T.needAmount, true); return; }
+    if (!sure || sure.amount !== val.amount || sure.currency !== val.currency) { go.disabled = true; let cur = val.currency; if (!cur) { try { cur = await ensureSellerCurrency(); } catch (e) { cur = ''; } } const v = await w1PqAsk(val.amount, cur); go.disabled = false; if (v === null || !go.isConnected || box.amount.value.trim() !== val.amount) return; val.amount = v; box.amount.value = v; sure = { amount: v, currency: val.currency }; }   // 25.000 or 12.5 dinars: she says which one
+    const ask = x ? { action: 'expense_edit', expenseId: x.expenseId } : { action: 'expense_add' }; const n = Object.keys(ask).length;
+    Object.keys(val).forEach(function (k) { if (x ? val[k] !== old[k] && (val[k] !== '' || k === 'category' || k === 'note') : val[k] !== '') ask[k] = val[k]; }); if (x && Object.keys(ask).length === n) { w1XpNote(T.noChange, true); return; }
+    choices.textContent = ''; go.disabled = true; w1XpPrepare(ask, function () { w1XpForm(x, val); }, function (e) {   // the door refused or asks: the form stays as she filled it in, and a real choice is one tap
+      go.disabled = false; const err = e.body && e.body.error; const key = /^currency_/.test(err || '') ? 'currency' : /^day_/.test(err || '') ? 'day' : ''; const list = key ? w1XpRows(e.body.choices) : []; if (list.length) choices.appendChild(w1XpEl('span', T.which));
+      list.forEach(function (c) { choices.appendChild(w1XpBtn(key === 'day' ? w1XpDay(c.label) : w1XpStr(c.label, 40), function () { box[key].value = w1XpStr(c.id, 40); go.click(); }, 'choice')); });
+    });
+  }, 'next'); go.classList.add('main'); const bar = w1XpEl('div', '', 'w1xp-bar'); bar.appendChild(go); body.appendChild(bar);
+}
+// Step 1: the door settles every value and answers the full card. Nothing is written.
+async function w1XpPrepare(ask, back, refused) {
+  const T = W1_XP_TEXT; const seq = W1_XP.seq; w1XpNote(T.loading, false); let j; let card;
+  try { j = await w1XpCall(ask); card = w1XpRows(j.card); if (!w1XpStr(j.proposalId) || !card.length) throw new Error(T.failed); } catch (e) { if (seq === W1_XP.seq) { w1XpNote(e.message, true); if (refused) refused(e); } return; }
+  if (seq !== W1_XP.seq) return; const del = ask.action === 'expense_delete'; const body = w1XpView(true).body; const box = w1XpEl('div', '', 'w1xp-card', 'w1xp-preview'); box.appendChild(w1XpEl('div', del ? T.checkDelete : T.check, 'w1xp-main'));
+  card.forEach(function (c) { const a = w1XpStr(c.after); const b = w1XpStr(c.before); box.appendChild(w1XpEl('div', w1XpStr(c.label, 60) + ': ' + (a || b) + (a && b ? T.was + b + ')' : ''))); }); box.appendChild(w1XpEl('div', T.nothingYet, 'w1xp-sub')); body.appendChild(box);
+  const bar = w1XpEl('div', '', 'w1xp-bar'); const yes = w1XpBtn(del ? T.yesDelete : T.save, function () { yes.disabled = true; w1XpSend({ action: 'apply', proposalId: j.proposalId }, del ? T.deleted : ask.action === 'expense_add' ? T.saved : T.changed); }, 'confirm'); yes.classList.add('main'); bar.appendChild(yes); bar.appendChild(w1XpBtn(T.cancel, back, 'cancel')); body.appendChild(bar);
+}
+// Step 2 (and undo): sent once, never again by itself. An answer that is lost or not clear is said as such, and the list is read again.
+async function w1XpSend(body, okText) {
+  if (W1_XP.busy) return; W1_XP.busy = true; const T = W1_XP_TEXT; const seq = W1_XP.seq; w1XpNote(T.loading, false); let said;
+  try { const j = await w1XpCall(body); said = { text: okText, undoId: body.action === 'apply' ? w1XpStr(j.undoId, 64) : '' }; } catch (e) { said = { text: e.unsure ? T.unsure : e.message, undoId: '' }; if (e.unsure) W1_XP.period = 'all'; }   // the list must show it whatever its day is
+  finally { W1_XP.busy = false; }
+  const o = document.getElementById('w1xp-overlay'); if (o && o.classList.contains('open')) await w1XpList(said); else if (seq !== W1_XP.seq && said.text !== okText) alert(T.title + ': ' + said.text);   // the window was closed meanwhile: a failure is still said
+}
+function w1XpUndo(id) { return w1XpSend({ action: 'undo', undoId: id }, W1_XP_TEXT.undone); }
+function w1XpClose() { const o = document.getElementById('w1xp-overlay'); if (o) o.classList.remove('open'); W1_XP.seq++; }
+function w1XpBuild() {
+  if (document.getElementById('w1xp-overlay')) return; const T = W1_XP_TEXT; const o = w1XpEl('div', '', '', 'w1xp-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1xp-title');
+  const box = w1XpEl('div', '', '', 'w1xp-box'); const head = w1XpEl('div', '', '', 'w1xp-head'); head.appendChild(w1XpEl('h2', T.title, '', 'w1xp-title')); const x = w1XpBtn('\u00d7', w1XpClose, 'close'); x.id = 'w1xp-close'; x.setAttribute('aria-label', T.close); head.appendChild(x); box.appendChild(head);
+  const back = w1XpBtn(T.back, function () { w1XpList(); }, 'back'); back.id = 'w1xp-back'; back.style.display = 'none'; box.appendChild(back); const note = w1XpEl('p', '', '', 'w1xp-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1XpEl('div', '', '', 'w1xp-body')); box.appendChild(w1XpBtn(T.done, w1XpClose, 'done'));
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1XpClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1XpClose(); }); document.body.appendChild(o);
+}
+function w1XpOpen() { if (!W1_XP.flag) return; w1XpBuild(); document.getElementById('w1xp-overlay').classList.add('open'); document.getElementById('w1xp-close').focus(); w1XpList(); }
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_XP.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1XpEl('div', '', 'settings-row', 'w1xp-entry'); b.appendChild(w1XpEl('span', W1_XP_TEXT.open)); b.addEventListener('click', w1XpOpen); row.parentNode.insertBefore(b, row);
+});
+</script>
+<!-- w1-expenses:js:end -->
 <!-- w1-price-question:js:start - a typed amount that can mean two things ("25.000", "1,500", or 12.5 in a currency without small coins) is asked, never guessed and never rounded -->
 <style>
 /* w1-price-question:css:start */
