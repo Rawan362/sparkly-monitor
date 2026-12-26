@@ -1,0 +1,102 @@
+[
+  {
+    "name": "non-dollar main, 2 decimals both",
+    "total": "100.00",
+    "seller": { "main": "EUR", "second": "GBP", "rate": "0.85", "operation": "multiply" },
+    "main": "100.00",
+    "second": "85.00"
+  },
+  {
+    "name": "half-up at the second currency's decimals",
+    "total": "19.99",
+    "seller": { "main": "EUR", "second": "GBP", "rate": "0.85", "operation": "multiply" },
+    "main": "19.99",
+    "second": "16.99"
+  },
+  {
+    "name": "3-decimal main to 0-decimal second",
+    "total": "12.345",
+    "seller": { "main": "KWD", "second": "JPY", "rate": "480", "operation": "multiply" },
+    "main": "12.345",
+    "second": "5926"
+  },
+  {
+    "name": "round up to a step of 100 in a 0-decimal currency",
+    "total": "12.345",
+    "seller": {
+      "main": "KWD",
+      "second": "JPY",
+      "rate": "480",
+      "operation": "multiply",
+      "rounding": { "mode": "up", "step": "100" }
+    },
+    "main": "12.345",
+    "second": "6000"
+  },
+  {
+    "name": "round down to a step of 100",
+    "total": "12.345",
+    "seller": {
+      "main": "KWD",
+      "second": "JPY",
+      "rate": "480",
+      "operation": "multiply",
+      "rounding": { "mode": "down", "step": "100" }
+    },
+    "main": "12.345",
+    "second": "5900"
+  },
+  {
+    "name": "0-decimal main to 3-decimal second, divide",
+    "total": "1000",
+    "seller": { "main": "JPY", "second": "KWD", "rate": "480", "operation": "divide" },
+    "main": "1000",
+    "second": "2.083"
+  },
+  {
+    "name": "round up to a step of 0.5 in a 3-decimal currency",
+    "total": "1000",
+    "seller": {
+      "main": "JPY",
+      "second": "KWD",
+      "rate": "480",
+      "operation": "divide",
+      "rounding": { "mode": "up", "step": "0.5" }
+    },
+    "main": "1000",
+    "second": "2.500"
+  },
+  {
+    "name": "round down to a step of 0.5",
+    "total": "1000",
+    "seller": {
+      "main": "JPY",
+      "second": "KWD",
+      "rate": "480",
+      "operation": "divide",
+      "rounding": { "mode": "down", "step": "0.5" }
+    },
+    "main": "1000",
+    "second": "2.000"
+  },
+  {
+    "name": "no second currency: main only",
+    "total": "40",
+    "seller": { "main": "USD" },
+    "main": "40.00",
+    "second": null
+  },
+  {
+    "name": "an exact multiple is not pushed up",
+    "total": "50",
+    "seller": {
+      "main": "USD",
+      "second": "EUR",
+      "rate": "2",
+      "operation": "multiply",
+      "rounding": { "mode": "up", "step": "10" }
+    },
+    "main": "50.00",
+    "second": "100.00"
+  }
+]
