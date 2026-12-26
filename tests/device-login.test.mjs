@@ -85,3 +85,7 @@ test('ON, a linked device: "not logged in" from a page gets one new login and on
 test('ON: with the tables closed, a linking page that is off never uses the older way; the words follow the language of the app', { skip }, async () => {
   const x = await open(true, { link: () => 503 }); await x.page.evaluate(() => { W1_CT.flag = true; currentLang = 'fr'; return openNewDeviceLinkScreen(); }); assert.match(x.dialogs[0], /^La liaison/); assert.deepEqual(x.tables, []); await x.close();
 });
+test('ON, a linked device: four calls at the same moment with an ended login all get the new one', { skip }, async () => {
+  const x = await open(true, { linked: true }); await x.page.route('**/webhook/test-page', (r) => { const old = JSON.parse(r.request().postData()).token === 'dl1.test.1'; return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(old ? { ok: false, error: 'not_logged_in' } : { ok: true }) }); });
+  const out = await x.page.evaluate(async () => { const k = await getValidAuthToken(); W1_DL.at -= 6000; return Promise.all([1, 2, 3, 4].map(async () => (await (await fetch('https://sparklly.site/webhook/test-page', { method: 'POST', body: JSON.stringify({ token: k, action: 'x' }) })).json()).ok)); }); assert.deepEqual(out, [true, true, true, true]); assert.equal(x.link('token').length, 2); await x.close();
+});
