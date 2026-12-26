@@ -6289,10 +6289,10 @@ window.refreshCallingStatus = async function() {
     if (res.ok && res.connected === false) { setCallingUi({ on: false, locked: true }, 'Connect your WhatsApp number first.'); return; }
     if (!res.ok) { setCallingUi({ on: false, locked: true }, 'Could not read calling status right now.'); logSystemError('calling-status', res.detail || res.error || 'unknown', null); return; }
     setCallingUi({ on: res.enabled, locked: false });
-    if (res.onboarded && (res.choice === null || res.choice === undefined)) {
+    if (res.onboarded && (res.choice === null || res.choice === undefined) && !(W1_NS.flag && w1NsCalling())) {
       const done = await callSellerCalling('set', true);
       if (done.ok) { setCallingUi({ on: true, locked: false }); }
-      else { logSystemError('calling-auto-enable', done.detail || done.error || 'unknown', null); }
+      else { if (W1_NS.flag && done.error === 'not_confirmed') w1NsCalling(true); logSystemError('calling-auto-enable', done.detail || done.error || 'unknown', null); }
     }
   } finally { _callingBusy = false; }
 };
@@ -14713,7 +14713,8 @@ window.submitInboxAnswer = async function() {
     });
     const data = await res.json();
     if (data.success) {
-      if (finalScope !== 'this_customer') {
+      if (W1_NS.flag && data.warning) alert(String(data.warning).slice(0, 500));   // saved, but not (surely) with the customer: never said as sent
+      else if (finalScope !== 'this_customer') {
         alert('Saved. From now on, when a customer brings up something like this, the AI will handle it by itself like this:\n\n' + (answerText || '(your attached file)') + (finalScope === 'all_customers' ? '\n\nApplies to: all customers.' : '\n\nApplies to: ' + finalScope + '.'));
       } else {
         alert('Sent to this customer. The AI will not treat this as a rule for other customers.');
@@ -18862,7 +18863,7 @@ if ('serviceWorker' in navigator) {
       if (res.status === 503 || res.status === 404) tried = false;   // the page is off: nothing was sent
       const data = await res.json();
       if (data.success === false && data.maybeSent !== true) tried = false;   // the page says itself what happened
-      if (W1_NCL.flag && data.maybeSent === true) { tried = true; throw new Error('not confirmed'); }   // the page did not hear back from WhatsApp in time
+      if (W1_NCL.flag && (data.maybeSent === true || data.code === 'not_confirmed')) { tried = true; throw new Error('not confirmed'); }   // the page did not hear back from WhatsApp in time
 
       if (!data.success) {
         if (data.notOnWhatsApp) { statusEl.textContent = NEWCONV_NOT_ON_WHATSAPP; keepDisabled = true; return; }
@@ -28233,7 +28234,7 @@ async function w1MpSave(model) {
   const r = model ? await w1MpCall('save', { model: model }) : await w1MpCall('reset');
   W1_MP.busy = false;
   if (r.ok === true) { await w1MpReloadQuiet(); W1_MP.msg = W1_MP_TEXT.saved; }
-  else W1_MP.msg = r.code === 'not_logged_in' ? W1_MP_TEXT.login : (r.code === 'no_key' ? W1_MP_TEXT.noKey : W1_MP_TEXT.saveFailed);
+  else W1_MP.msg = r.code === 'not_logged_in' ? W1_MP_TEXT.login : (r.code === 'no_key' ? W1_MP_TEXT.noKey : W1_NS.flag && r.code === 'not_confirmed' ? W1_NS.last : W1_MP_TEXT.saveFailed);
   W1_MP.pick = null; w1MpDraw();
 }
 async function w1MpReloadQuiet() { const r = await w1MpCall('list'); if (r.ok === true && Array.isArray(r.models)) W1_MP.data = r; }
@@ -28256,7 +28257,7 @@ function w1MpDraw2() {
   b.onclick = async function () {
     if (W1_MP.busy) return; W1_MP.busy = true; w1MpDraw();
     const r = await w1MpCall('save', { purposes: Object.assign({ customer: '', admin: '', ads: '' }, W1_MP.pick2) });
-    W1_MP.busy = false; if (r.ok === true) { await w1MpReloadQuiet(); W1_MP.msg = W1_MP_TEXT.saved; } else W1_MP.msg = W1_MP_TEXT.saveFailed; w1MpDraw();
+    W1_MP.busy = false; if (r.ok === true) { await w1MpReloadQuiet(); W1_MP.msg = W1_MP_TEXT.saved; } else W1_MP.msg = W1_NS.flag && r.code === 'not_confirmed' ? W1_NS.last : W1_MP_TEXT.saveFailed; w1MpDraw();
   };
   sec.appendChild(b);
   return sec;
@@ -29481,7 +29482,7 @@ async function w1WlGo() {
 const W1_SV = { flag: true, errors: { chats: null, business: null }, moreMessages: false };
 const W1_SV_TEXT = { chats: 'Older chats are not shown.', messages: 'Older messages are not shown.' };
 function w1SvLine(id, text) { const d = document.createElement('div'); d.id = id; d.textContent = text; d.style.cssText = 'text-align:center;color:var(--text-muted);font-size:12.5px;padding:10px;'; return d; }
-function w1SvKeep(kind, e, door) { W1_SV.errors[kind] = W1_SV.flag && e && e.code === 'unconfirmed' && typeof e.undoId === 'string' && e.undoId ? { text: e.message, id: e.undoId, door: door || '' } : null; }
+function w1SvKeep(kind, e, door) { W1_SV.errors[kind] = W1_SV.flag && e && (e.code === 'unconfirmed' || (W1_NS.flag && e.code === 'not_confirmed')) && typeof e.undoId === 'string' && e.undoId ? { text: e.message, id: e.undoId, door: door || '' } : null; }
 function w1SvBusy(kind, e, extra, door) { if (W1_SV.flag && e && e.code === 'busy' && extra && extra.undoId) W1_SV.errors[kind] = { text: e.message, id: extra.undoId, door: door || '' }; }   // the first change is still running: the same Undo can be tried again
 function w1SvTake(kind, text, isError, undoId) { const k = W1_SV.errors[kind]; W1_SV.errors[kind] = null; return isError && !undoId && k && k.text === text ? k : null; }
 (function() {
@@ -30747,6 +30748,49 @@ window.w1CxpNotice = async function (id, orderId) {
 };
 </script>
 <!-- w1-cancelled-parcel:js:end -->
+<!-- w1-not-sure:js:start -->
+<script>
+// Honest words when a save is not certain. A page of the server can answer `not_confirmed`: it could not see the change in the saved data, so the change may be
+// there or not. No screen may then say "Nothing was changed". And a sent message can come back with savedInChat: false: it was sent, but the chat here does
+// not show it, so it must not be sent again. The words are the app's own, in the language of the app; what the page adds itself stands below them.
+// Nothing is sent, repeated or taken back here.
+const W1_NS = { flag: false, last: '', key: 'w1_calling_unsure' };
+const W1_NS_WORDS = {
+  en: { unsure: 'It is not certain that this was saved. It may be saved, fully or in part. Look at it before you do it again.', notShown: 'The message was sent, but it is not shown in your chat here. Do not send it again: the customer would get it twice.', close: 'Close' },
+  ar: { unsure: '\u0644\u064a\u0633 \u0645\u0624\u0643\u062f\u0627\u064b \u0623\u0646 \u0647\u0630\u0627 \u0642\u062f \u062d\u064f\u0641\u0638. \u0631\u0628\u0645\u0627 \u062d\u064f\u0641\u0638 \u0643\u0644\u0647 \u0623\u0648 \u062c\u0632\u0621 \u0645\u0646\u0647. \u0627\u0646\u0638\u0631 \u0625\u0644\u064a\u0647 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0641\u0639\u0644\u0647 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', notShown: '\u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629\u060c \u0644\u0643\u0646\u0647\u0627 \u0644\u0627 \u062a\u0638\u0647\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u062a\u0643 \u0647\u0646\u0627. \u0644\u0627 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0633\u062a\u0635\u0644 \u0625\u0644\u0649 \u0627\u0644\u0632\u0628\u0648\u0646 \u0645\u0631\u062a\u064a\u0646.', close: '\u0625\u063a\u0644\u0627\u0642' },
+  es: { unsure: 'No es seguro que esto se haya guardado. Puede estar guardado, todo o en parte. M\u00edralo antes de hacerlo otra vez.', notShown: 'El mensaje se envi\u00f3, pero no se ve en tu chat aqu\u00ed. No lo env\u00edes otra vez: el cliente lo recibir\u00eda dos veces.', close: 'Cerrar' },
+  fr: { unsure: 'Il n\'est pas certain que cela a \u00e9t\u00e9 enregistr\u00e9. C\'est peut-\u00eatre enregistr\u00e9, en entier ou en partie. Regardez avant de recommencer.', notShown: 'Le message a \u00e9t\u00e9 envoy\u00e9, mais il n\'appara\u00eet pas dans votre discussion ici. Ne le renvoyez pas : le client le recevrait deux fois.', close: 'Fermer' },
+  tr: { unsure: 'Bunun kaydedildi\u011fi kesin de\u011fil. Tamam\u0131 veya bir k\u0131sm\u0131 kaydedilmi\u015f olabilir. Tekrar yapmadan \u00f6nce bak\u0131n.', notShown: 'Mesaj g\u00f6nderildi, ancak buradaki sohbetinizde g\u00f6r\u00fcnm\u00fcyor. Tekrar g\u00f6ndermeyin: m\u00fc\u015fteri mesaj\u0131 iki kez al\u0131r.', close: 'Kapat' }
+};
+function w1NsText(k) { return (W1_NS_WORDS[currentLang] || W1_NS_WORDS.en)[k]; }
+const W1_NS_PAGES = /^https:\/\/sparklly\.site\/webhook\/(answer-inbox-question|start-new-conversation|shipping-carrier-setup|seller-(ads|ads-advisor-tracking|ads-connect|ads-conversions|calling-settings|send-location|send-media|send-text|send-voice|small-writes|stock-invoices|bot-settings|business-chats|chat-flags|chats|customers|inbox-cards|location|manage|model-picker|notifications|notify-hours|order-lines|orders|own-row|process-rules|product-writes))$/;
+// The page's general sentence says the same as ours; anything else it says (what to look at) is kept.
+function w1NsWords(own) { const t = typeof own === 'string' ? own.trim().slice(0, 500) : ''; return w1NsText('unsure') + (!t || t === 'not_confirmed' || /^I could not see this change in your saved data/.test(t) ? '' : '\n\n' + t); }
+function w1NsNote(text) {
+  let bar = document.getElementById('w1ns-note'); if (bar) bar.remove(); bar = document.createElement('div'); bar.id = 'w1ns-note'; bar.setAttribute('role', 'alert');
+  bar.style.cssText = 'position:fixed;left:12px;right:12px;margin:0 auto;max-width:480px;bottom:calc(140px + env(safe-area-inset-bottom));z-index:99999;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);';
+  const words = document.createElement('span'); words.style.flex = '1'; words.textContent = text; const x = document.createElement('button'); x.type = 'button'; x.textContent = w1NsText('close'); x.style.cssText = 'min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-size:14px;cursor:pointer;'; x.onclick = function () { bar.remove(); }; bar.appendChild(words); bar.appendChild(x); document.body.appendChild(bar);
+}
+// Calling is switched on once by the app itself for a new shop. When that was not certain, it is not tried again by itself on this device; the switch in Settings stays free.
+function w1NsCalling(now) { try { if (now) localStorage.setItem(W1_NS.key, SELLER_CHAT_ID); return localStorage.getItem(W1_NS.key) === SELLER_CHAT_ID; } catch (e) { return false; } }
+(function () {
+  const before = window.fetch;
+  window.fetch = async function (url) {
+    const r = await before.apply(this, arguments); if (!W1_NS.flag || typeof url !== 'string' || !W1_NS_PAGES.test(url)) return r;
+    let raw = ''; try { raw = await r.clone().text(); } catch (e) { return r; } if (raw.indexOf('not_confirmed') < 0 && raw.indexOf('savedInChat') < 0) return r;
+    let j = null; try { j = JSON.parse(raw); } catch (e) { return r; } const one = Array.isArray(j) ? j[0] : j; if (!one || typeof one !== 'object') return r;
+    if (one.success === true && one.savedInChat === false) { w1NsNote(w1NsText('notShown')); return r; }
+    if ((one.ok !== false && one.success !== false) || (one.code !== 'not_confirmed' && one.error !== 'not_confirmed')) return r;
+    const inError = typeof one.error === 'string' && one.error !== 'not_confirmed'; const text = w1NsWords(inError ? one.error : one.detail || one.message); W1_NS.last = text;   // two pages keep their sentence in `error`
+    const said = Object.assign({}, one, { message: text }, inError ? { error: text } : {}, 'detail' in one ? { detail: text } : {}); return new Response(JSON.stringify(Array.isArray(j) ? [said].concat(j.slice(1)) : said), { status: r.status, headers: { 'Content-Type': 'application/json' } });
+  };
+  // Many screens put "Could not save: " in front of the page's words. That does not fit here, so the words stand alone.
+  const say = window.alert; window.alert = function (text) { return say.call(window, W1_NS.flag && W1_NS.last && String(text).slice(-W1_NS.last.length) === W1_NS.last ? W1_NS.last : text); };
+  // Screens with their own list of words for each code: this code gets ours. OFF: the code has no words, as before.
+  [AX_CODE_TEXT, BK_TEXT.codes, W1_ACCT_TEXT.codes, W1_LOC_TEXT.codes, W1_AC_TEXT.codes, W1_ACG_TEXT.codes, W1_MR_TEXT.errors, W1_MD_TEXT.errors].forEach(function (list) { Object.defineProperty(list, 'not_confirmed', { enumerable: false, configurable: true, get: function () { return W1_NS.flag ? W1_NS.last || w1NsText('unsure') : undefined; } }); });
+})();
+</script>
+<!-- w1-not-sure:js:end -->
 <!-- w1-login-token:js:start -->
 <script>
 // Older server pages were called with the shop's id only. Each page below gets the login of the person too (field "token"), once its own
