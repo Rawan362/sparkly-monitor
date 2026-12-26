@@ -28932,7 +28932,7 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
   ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-product-writes', 'seller-chat-flags'],
-  rest: ['seller-orders-reads', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
+  rest: ['seller-orders-reads', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api', 'seller-device-link']
 };
 const W1_DR_LOST = {
   en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
@@ -29948,5 +29948,76 @@ window.fetch = async function (url, init) {
 };
 </script>
 <!-- w1-closed-tables:js:end -->
+<!-- w1-device-login:js:start - a device linked with a code gets its own short login, and linking goes through the server (no code table any more) -->
+<script>
+// Switch OFF: linking and every call are exactly as before. ON: (1) a linked device asks the Device Link page for a login of ten minutes, renewed every five, kept in memory only, and uses it wherever a login is asked for;
+// (2) the new device asks the server for a code and a one-time secret, and the signed-in phone approves the code with its own login. Nobody sends or sees a seller id while linking. A server page that is off: the older way runs.
+const W1_DL = { flag: false, token: null, at: 0, chat: null, pending: null, pausedUntil: 0, link: 0, timer: null, tick: null, everyMs: 2000, renewMs: 300000 };
+const W1_DL_URL = 'https://sparklly.site/webhook/seller-device-link';
+const W1_DL_TEXT = {
+  title: 'Waiting to be linked...', sub: 'On your other signed-in device, go to Settings, Linked Devices, Link a New Device, and scan this', expired: 'This code has expired. Please make a new one.', failed: 'The device could not be linked. Please make a new code and try again.',
+  noConnection: 'Could not reach the server. Check your internet connection and try again.', ask: 'Link this new device to your account?', relogin: 'Please sign out and sign in again, then try once more.', off: 'Linking is not available right now. Please try again in a moment.',
+  invalid: 'This code is not valid or has expired. Make a new code on the other device.', unsure: 'No answer came back. Look at the list of devices before you try again.'
+};
+// { off: true } the page is not there; { lost: true } no answer; else the answer itself.
+async function w1DlPost(body) {
+  let r; try { r = await fetch(W1_DL_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { return { lost: true }; }
+  if (r.status === 503 || r.status === 404 || r.status === 502) return { off: true }; let j = null; try { j = await r.json(); } catch (e) { j = null; } return j && typeof j === 'object' ? (j.error === 'not_available' ? Object.assign({ off: true }, j) : j) : { lost: true };
+}
+function w1DlLinked() { try { return localStorage.getItem(W4_LINKED_FLAG) === '1' && !localStorage.getItem('sparkly_auth_token') && !localStorage.getItem('sparkly_refresh_token'); } catch (e) { return false; } }
+async function w1DlOwner(token) { try { const r = await fetch('https://sparklly.site/webhook/seller-own-row', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: 'me' }) }); const j = await r.json(); return j && j.ok === true && j.chatId ? String(j.chatId) : null; } catch (e) { return null; } }
+// The login of this linked device, or null (then every screen does what it did before for a device without a login).
+async function w1DlLogin() {
+  if (W1_DL.token && W1_DL.chat === SELLER_CHAT_ID && Date.now() - W1_DL.at < W1_DL.renewMs) return W1_DL.token; if (W1_DL.pending) return W1_DL.pending; if (Date.now() < W1_DL.pausedUntil) return null;
+  W1_DL.pending = (async function () {
+    const mine = localStorage.getItem('sparkly_session_token'); if (!mine) return null; const chat = SELLER_CHAT_ID; const j = await w1DlPost({ action: 'token', sessionToken: mine });
+    if (!j.token) { W1_DL.pausedUntil = Date.now() + 15000; const old = W1_DL.chat === chat && Date.now() - W1_DL.at < W1_DL.renewMs + 240000 && (j.off || j.lost) ? W1_DL.token : null; if (!old) W1_DL.token = null; return old; }
+    if (W1_DL.chat !== chat) { const owner = await w1DlOwner(j.token); if (owner === null) return null; if (owner !== String(chat)) throw new Error(AUTH_MISMATCH_MESSAGE); }   // the seller on the screen must be the seller of this login
+    if (chat !== SELLER_CHAT_ID) return null; W1_DL.token = j.token; W1_DL.at = Date.now(); W1_DL.chat = chat; return j.token;
+  })();
+  try { return await W1_DL.pending; } finally { W1_DL.pending = null; }
+}
+const w1DlBefore = getValidAuthToken;
+getValidAuthToken = async function () { return W1_DL.flag && SELLER_CHAT_ID && w1DlLinked() ? w1DlLogin() : w1DlBefore.apply(this, arguments); };
+function w1DlStop() { W1_DL.link++; clearTimeout(W1_DL.timer); clearInterval(W1_DL.tick); }
+function w1DlSay(text) { const e = document.getElementById('link-check-status'); if (e) e.textContent = text; }
+function w1DlShow(code, seconds, turn) {
+  document.getElementById('link-title').textContent = W1_DL_TEXT.title; document.getElementById('link-sub').textContent = W1_DL_TEXT.sub; document.getElementById('link-qr-img').src = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(code);
+  document.getElementById('link-code-display').textContent = code; document.getElementById('link-instructions-text').style.display = 'none'; w1DlSay(''); document.getElementById('link-device-overlay').classList.add('show'); const end = Date.now() + seconds * 1000; const el = document.getElementById('link-expiry-timer');
+  clearInterval(W1_DL.tick); W1_DL.tick = setInterval(function () { if (turn !== W1_DL.link) return; const left = Math.max(0, Math.floor((end - Date.now()) / 1000)); if (el) el.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); if (!left) { closeLinkDeviceFlow(); alert(W1_DL_TEXT.expired); } }, 1000);
+}
+// The code was approved: this device registers itself, gets its login, and asks who it belongs to. Any missing step: nothing is kept.
+async function w1DlFinish(code, turn) {
+  w1DlStop(); const mine = window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'sess-' + Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  const c = await w4LinkedPost('claimLinked', { code: code, sessionToken: mine, deviceLabel: detectDeviceLabel() }); const t = c.ok ? await w1DlPost({ action: 'token', sessionToken: mine }) : {}; const chat = t.token ? await w1DlOwner(t.token) : null;
+  if (!chat) { if (c.ok) w4LinkedPost('logoutLinked', { sessionToken: mine }).catch(function () {}); closeLinkDeviceFlow(); alert(W1_DL_TEXT.failed); return; }
+  applyLinkedSeller(chat); localStorage.setItem('sparkly_session_token', mine); localStorage.setItem(W4_LINKED_FLAG, '1'); localStorage.setItem(W1_SESSW_FLAG, '1'); W1_DL.token = t.token; W1_DL.at = Date.now(); W1_DL.chat = chat;
+  document.getElementById('link-device-overlay').classList.remove('show'); document.removeEventListener('keydown', loginKeyHandler); ['login-overlay', 'landing'].forEach(function (id) { const e = document.getElementById(id); if (e) e.remove(); }); startApp();
+}
+async function w1DlPoll(code, secret, turn) {
+  if (turn !== W1_DL.link) return; const j = await w1DlPost({ action: 'status', code: code, secret: secret }); if (turn !== W1_DL.link) return;
+  if (j.state === 'approved') { w1DlFinish(code, turn); return; } if (j.error === 'invalid_code') { closeLinkDeviceFlow(); alert(W1_DL_TEXT.expired); return; }
+  w1DlSay(j.lost || j.off ? W1_DL_TEXT.noConnection : ''); W1_DL.timer = setTimeout(function () { w1DlPoll(code, secret, turn); }, W1_DL.everyMs);
+}
+(function () {
+  const openOld = window.openNewDeviceLinkScreen; const closeOld = window.closeLinkDeviceFlow; const claimOld = claimDeviceCode;
+  window.openNewDeviceLinkScreen = async function () {
+    if (!W1_DL.flag) return openOld.apply(this, arguments); w1DlStop(); const turn = W1_DL.link; const j = await w1DlPost({ action: 'create' }); if (turn !== W1_DL.link) return;
+    if (j.off) return openOld.apply(this, arguments); if (!j.code || !j.secret) { alert(j.lost ? W1_DL_TEXT.noConnection : typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_DL_TEXT.off); return; }
+    w1DlShow(String(j.code), Number(j.expiresInSeconds) || 600, turn); w1DlPoll(String(j.code), String(j.secret), turn);   // the secret stays in memory only
+  };
+  const scanOld = window.openDeviceScanner; window.openDeviceScanner = function () { const i = document.getElementById('scanner-manual-input'); if (i && W1_DL.flag) { i.maxLength = 20; i.placeholder = 'Or enter the code'; } return scanOld.apply(this, arguments); };   // the new codes have 12 characters
+  window.closeLinkDeviceFlow = function () { w1DlStop(); return closeOld.apply(this, arguments); };
+  // The signed-in phone. A code of the older kind (6 characters) still goes the older way.
+  claimDeviceCode = async function (raw) {
+    const code = String(raw || '').replace(/[\s-]/g, '').toUpperCase(); if (!W1_DL.flag || code.length !== 12) return claimOld.apply(this, arguments); const T = W1_DL_TEXT;
+    if (!confirm(T.ask)) return; let token = null; try { token = await getValidAuthToken(); } catch (e) { alert(e.message); return; } if (!token) { alert(T.relogin); return; }
+    const j = await w1DlPost({ action: 'approve', token: token, code: code });
+    if (j.ok === true) { stopDeviceScanner(); await renderDevicesList(); alert(t('device_linked_success')); return; }
+    alert(j.lost || j.error === 'unconfirmed' ? T.unsure : j.off ? T.off : j.error === 'invalid_code' ? T.invalid : j.error === 'not_logged_in' ? T.relogin : typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : T.failed);
+  };
+})();
+</script>
+<!-- w1-device-login:js:end -->
 </body>
 </html>
