@@ -1,0 +1,35 @@
+// Older pages get the login of the person (field token), each behind its own switch (W1_LT), all OFF.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let chromium = null;
+try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) { try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; } }
+const skip = chromium ? false : 'Playwright is not installed';
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+let server; let browser; let base;
+test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const s = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); s.listen(0, '127.0.0.1', () => resolve(s)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
+const KEYS = ['onboarding', 'newConversation', 'testMode', 'adminChat', 'signupCallback'];
+async function open(on, token) {
+  const page = await browser.newPage({ serviceWorkers: 'block' }); const calls = []; const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  await page.route('**/*', (route) => { const q = route.request(); const u = q.url(); if (u.startsWith(base)) return route.continue(); if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); if (u.includes('/webhook/')) calls.push([u.split('/webhook/')[1], q.postData()]); return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: '{}' }); });
+  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(400); await page.evaluate(([o, k, tk]) => { SELLER_CHAT_ID = 'web_s1'; k.forEach((x) => { W1_LT[x] = o; }); window.getValidAuthToken = getValidAuthToken = async () => { if (tk === 'throw') throw new Error('other shop'); return tk; }; }, [on, KEYS, token]); calls.length = 0;
+  const all = async () => { await page.evaluate(async () => { for (const u of Object.values(W1_LT_URLS)) await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"chatId":"web_s1","n":1}' }); }); return calls.filter((c) => /"n":1/.test(c[1] || '')).map((c) => c[1]); };
+  return { page, calls, all };
+}
+test('all switches OFF in the code, ASCII only', () => { const js = html.slice(html.indexOf('w1-login-token:js:start'), html.indexOf('w1-login-token:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/localStorage/.test(js)); for (const k of KEYS) assert.match(js, new RegExp('const W1_LT = \\{[^}]*\\b' + k + ': false')); });
+test('OFF: every call goes out exactly as before', { skip }, async () => { const x = await open(false, 'test-token'); assert.deepEqual(await x.all(), KEYS.map(() => '{"chatId":"web_s1","n":1}')); await x.page.close(); });
+test('ON: the login is added and nothing else changes; no login or a login of another shop = as before; other pages are untouched', { skip }, async () => {
+  const x = await open(true, 'test-token'); assert.deepEqual(await x.all(), KEYS.map(() => '{"chatId":"web_s1","n":1,"token":"test-token"}')); x.calls.length = 0; await x.page.evaluate(() => fetch('https://sparklly.site/webhook/seller-counts', { method: 'POST', body: '{"n":1}' })); assert.equal(x.calls.find((c) => c[0] === 'seller-counts')[1], '{"n":1}'); await x.page.close();
+  for (const t of [null, 'throw']) { const y = await open(true, t); assert.deepEqual(await y.all(), KEYS.map(() => '{"chatId":"web_s1","n":1}')); await y.page.close(); }
+});
+test('ON: the real first sign-up chat sends the login with its own fields', { skip }, async () => {
+  const x = await open(true, 'test-token'); await x.page.evaluate(() => sendOnboardingTurn('Test')); const c = x.calls.filter((k) => k[0] === 'web-onboarding-chat').map((k) => JSON.parse(k[1])); assert.equal(c.length, 1); assert.equal(c[0].token, 'test-token'); assert.equal(c[0].chatId, 'web_s1'); assert.equal(c[0].userText, 'Test'); await x.page.close();
+});
