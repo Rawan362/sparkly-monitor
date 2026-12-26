@@ -30047,7 +30047,14 @@ async function w1OcwAnswer(w, yes, shipping) {
 (function () {
   const before = window.loadOrdersBox; if (typeof before !== 'function') return;
   window.loadOrdersBox = async function () { const r = await before.apply(this, arguments); if (W1_OCW.flag && SELLER_CHAT_ID) { if (W1_OCW.chat === SELLER_CHAT_ID) w1OcwDraw(); w1OcwLoad(false).catch(function () {}); } return r; };
+  // A notice that names an order and has no tap of its own: the waiting card of that order when it still waits, else the order.
+  const tap = w1NoticeTap; w1NoticeTap = function (n) { const own = tap.apply(this, arguments); const id = String((n && n.order_id) || '').replace(/[^\w-]/g, ''); return own || !W1_OCW.flag || !id || n.type === 'invoice_shipping' ? own : 'w1OcwNotice(' + Number(n.id) + ", '" + id + "')"; };
 })();
+window.w1OcwNotice = async function (id, orderId) {
+  Promise.resolve(window.toggleNotificationRead(id, true)).catch(function () {}); closeNotificationsPanel(); hideAllSidebarPanels(); await window.openOrdersBox(); await w1OcwLoad(true);
+  const card = Array.from(document.querySelectorAll('#w1ocw [data-order-id]')).find(function (c) { return c.getAttribute('data-order-id') === orderId; }); if (card) { card.scrollIntoView({ block: 'center' }); return; }
+  document.getElementById('orders-box-tab-content').style.display = 'none'; await window.openOrdersPanel(); if (allLoadedOrders.some(function (o) { return String(o.id) === orderId; })) await window.openOrderDetail(orderId);
+};
 </script>
 <!-- w1-order-waiting:js:end -->
 </body>
