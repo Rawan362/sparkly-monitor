@@ -28994,8 +28994,8 @@ async function w1DpSaved(t, phone, amount) { const n = await w1DpCount(phone, am
 async function w1DpAfterLoss(t, phone, amount, text, code) {
   let s = await w1DpSaved(t, phone, amount); if (s === false) { await new Promise(function(ok) { setTimeout(ok, W1_DP.waitMs); }); s = await w1DpSaved(t, phone, amount); }
   if (s === true) { t.saved = true; return { ok: true }; }
-  if (s === false && text) { if (['bad_input', 'not_logged_in', 'undo_unavailable'].indexOf(code) >= 0) t.sent = false; throw w1SwErr(text); }   // refused before anything was written: this try is over; any other refusal may still have saved it
-  throw w1DpError(s === false ? 'no' : 'unsure');
+  if (s === false && text) { if (['bad_input', 'not_logged_in', 'undo_unavailable'].indexOf(code) >= 0 && !t.unclear) t.sent = false; else t.unclear = true; throw w1SwErr(text); }   // refused before anything was written: this try is over; any other refusal may still have saved it
+  t.unclear = true; throw w1DpError(s === false ? 'no' : 'unsure');
 }
 // What the orders already got of a payment that was logged but not finished: how much less is open on them now.
 function w1DpGot(t, orders) { return t.orders.reduce(function(sum, o) { const n = orders.find(function(x) { return x.id === o.id; }); return sum + Math.max(0, o.remaining - (n ? n.remaining : 0)); }, 0); }
@@ -29359,7 +29359,8 @@ async function w1CpLoad(phone, turn, say, bad, typed) {   // typed: what the sel
       const am = field('price', document.createElement('input')); am.inputMode = 'decimal'; am.maxLength = 20; const only = amounts.length === 1 ? amounts[0] : null; if (only && only.price) am.value = String(only.price);
       const cu = field('currency', document.createElement('select')); cu.appendChild(new Option(T.choose, '')); const list = Array.isArray(j.currencies) ? j.currencies : []; list.forEach(function(c) { cu.appendChild(new Option(c, c)); }); if (only && only.currency) cu.value = only.currency; else if (list.length === 1) cu.value = list[0];
       bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } const save = function(price) { act('priceSave', { productId: pr.value, price: price, currency: cu.value }, { product: pr.value, price: am.value, currency: cu.value }); }; const two = w1CpTwo(am.value); if (!two) { save(w1CpNum(am.value)); return; }
-        note.className = 'w1cp-note'; note.textContent = T.which + ' '; two.forEach(function(v, i) { note.appendChild(w1CpBtn(w1CurFmt(v, cu.value) + ' ' + cu.value, 'two-' + i, function() { save(v); })); }); }, true));
+        note.className = 'w1cp-note'; note.textContent = T.which + ' '; two.forEach(function(v, i) { note.appendChild(w1CpBtn(Number(v).toLocaleString('en-US', { maximumFractionDigits: 3 }) + ' ' + cu.value, 'two-' + i, function() { save(v); })); }); }, true));
+      const old = function() { if (note.querySelector('button')) note.textContent = ''; }; am.addEventListener('input', old); [pr, cu].forEach(function(e) { e.addEventListener('change', old); });   // a changed box: the question was about the old values
       if (typed) { pr.value = typed.product; am.value = typed.price; cu.value = typed.currency; } if (!list.length) box.appendChild(w1CpEl('p', T.noCurrency, 'w1cp-note err'));
     }
     bar.appendChild(w1CpBtn(T.skip, 'skip', function() { act('priceSkip', {}); })); box.appendChild(bar);
