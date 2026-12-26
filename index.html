@@ -5224,7 +5224,7 @@
           <input type="file" id="bc-photo-input" accept="image/*" style="display:none;" onchange="handleBcAttachFile(this, 'image')">
           <input type="file" id="bc-video-input" accept="video/*" style="display:none;" onchange="handleBcAttachFile(this, 'video')">
           <input type="file" id="bc-file-input" style="display:none;" onchange="handleBcAttachFile(this, 'document')">
-          <input type="text" id="bc-input" placeholder="e.g. raise the price of X to $12..." onkeydown="if(event.key==='Enter') sendBusinessChatMessage();">
+          <input type="text" id="bc-input" placeholder="e.g. raise the price of X to 12..." onkeydown="if(event.key==='Enter') sendBusinessChatMessage();">
           <button id="bc-send-btn" onclick="sendBusinessChatMessage()">Send</button>
         </div>
         <div id="bc-attach-menu"></div>
@@ -5747,15 +5747,15 @@
 
       <div class="settings-section-label">Shipping offers</div>
       <div class="biz-fields">
-        <div class="biz-field" style="color:var(--text-muted);font-size:13px;line-height:1.5;">Shipping prices are set per product by talking to your AI in the chat (for example "shipping for this product is 5 dollars per carton"). Here you only set free-shipping offers that apply to a whole order.</div>
+        <div class="biz-field" style="color:var(--text-muted);font-size:13px;line-height:1.5;">Shipping prices are set per product by talking to your AI in the chat (for example "shipping for this product is 5 per carton"). Here you only set free-shipping offers that apply to a whole order.</div>
         <div class="biz-field"><label>Free shipping from this quantity (optional)</label><input type="text" id="biz-shipping-free-qty" data-key="shipping_free_over_qty" data-table="seller_sales_config" data-numeric="true" placeholder="e.g. 100 units" onchange="saveBizField(this)"></div>
         <div class="biz-field"><label>Free shipping from this order total (optional)</label><input type="text" id="biz-shipping-free-amount" data-key="shipping_free_over_amount" data-table="seller_sales_config" data-numeric="true" placeholder="e.g. 500" onchange="saveBizField(this)"></div>
       </div>
 
       <div class="settings-section-label">Currency</div>
       <div class="biz-fields">
-        <div class="biz-field"><label>Currency you sell in</label><input type="text" id="biz-currency-label" data-key="currency_label" data-table="seller_sales_config" placeholder="e.g. USD, EUR, GBP" onchange="saveBizField(this)"></div>
-        <div class="biz-field"><label>Alternate currency customers might ask for</label><input type="text" id="biz-alt-currency-label" data-key="alt_currency_label" data-table="seller_sales_config" placeholder="e.g. USD" onchange="saveBizField(this)"></div>
+        <div class="biz-field"><label>Currency you sell in</label><input type="text" id="biz-currency-label" data-key="currency_label" data-table="seller_sales_config" placeholder="3-letter currency code" onchange="saveBizField(this)"></div>
+        <div class="biz-field"><label>Alternate currency customers might ask for</label><input type="text" id="biz-alt-currency-label" data-key="alt_currency_label" data-table="seller_sales_config" placeholder="3-letter currency code" onchange="saveBizField(this)"></div>
         <div class="biz-field"><label>Conversion rate</label><input type="text" id="biz-alt-currency-rate" data-key="alt_currency_rate" data-table="seller_sales_config" data-numeric="true" placeholder="e.g. 1310" onchange="saveBizField(this)"></div>
         <div class="biz-row" style="padding-left:0;padding-right:0;">
           <div class="biz-row-label"><span class="biz-title" id="biz-alt-currency-op-label">Multiply main currency by rate</span><span class="biz-sub">Toggle to switch between multiply and divide</span></div>
@@ -8885,7 +8885,8 @@ window.openProfile = async function(phone) {
 
     const fmt = (v) => v ? v : '—';
     const fmtDate = (v) => v ? new Date(v).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
-    const fmtMoney = (v) => (v || v === 0) ? '$' + Number(v).toLocaleString() : '—';
+    const ownCurrency = cust ? await ensureSellerCurrency() : '';
+    const fmtMoney = (v) => (v || v === 0) ? escapeHtml(w1CurOwn(v, ownCurrency)) : '—';
 
     content.innerHTML = `
       <div id="profile-body">
@@ -12305,10 +12306,7 @@ window.removeCartItem = function(index) {
 // Switch OFF: every amount is exactly as before. ON: only rounded amounts are added, so the total is always the sum of what is shown. The price of one is never changed.
 // An order that is opened and saved with the same products, prices, quantities and discounts keeps the money it was saved with.
 const W1_LR = { flag: false, digits: 2, old: null };
-function w1LrDigits(label) {   // the decimals of a three-letter currency code; any other label: 2
-  const code = String(label || '').trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(code)) return 2;
-  try { return new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits; } catch (e) { return 2; }
-}
+function w1LrDigits(label) { const i = w1CurInfo(label); return i ? i.digits : 2; }   // from the shared currency table; a label that is no code: 2
 function w1LrRound(v) { if (!W1_LR.flag) return v; const f = Math.pow(10, W1_LR.digits); return (v < 0 ? -1 : 1) * Math.round(Math.abs(v) * f + 1e-9) / f; }   // halves go away from zero
 function w1LrSig() { return JSON.stringify([currentInvoiceDiscount.type || null, Number(currentInvoiceDiscount.value) || 0, currentOrderCart.map(function (i) { return [i.product_id, i.product_name, Number(i.unit_price), Number(i.quantity), i.discount_type || null, Number(i.discount_value) || 0]; })]); }
 function w1LrOpened(order, items) { W1_LR.old = { id: order.id, total: Number(order.order_total) || 0, shipping: Number(order.shipping_cost) || 0, discount: Number(order.discount_amount) || 0, sig: w1LrSig(), lines: currentOrderCart.map(function (c, i) { const it = items[i]; return it && it.line_total != null ? { item: c, total: Number(it.line_total), discount: Number(it.discount_amount) || 0 } : null; }) }; }
@@ -16459,6 +16457,7 @@ window.saveBizField = async function(el) {
     } else {
       await saveBotSetting(key, value);
     }
+    if (key === 'currency_label') cachedSellerCurrency = null;   // the next screen reads the new currency
     // Keep the referral toggle in sync if the reward field was edited directly
     if (key === 'referral_reward') {
       const referralToggle = document.getElementById('biz-toggle-referral');
@@ -29728,19 +29727,31 @@ async function w1PsConfirm(o, c, st, many, sent, token) {
 })();
 </script>
 <!-- w1-send-to-company:js:end -->
-<!-- w1-currency-data:js:start - money shown in each currency's own symbol and decimals (browser Intl), for any currency -->
+<!-- w1-currency-table - data only: for each currency code its decimals and symbol, a copy of the shared money file src/shared/money/currencies.json (tests/fixtures/currencies.json). Browsers do not agree on the decimals, so they are not asked. -->
+<script type="application/json" id="w1-currency-table">{"AED":[2,"AED"],"AFN":[0,"\u060b"],"ALL":[0,"ALL"],"AMD":[2,"\u058f"],"ANG":[2,"ANG"],"AOA":[2,"Kz"],"ARS":[2,"$"],"AUD":[2,"$"],"AWG":[2,"AWG"],"AZN":[2,"\u20bc"],"BAM":[2,"KM"],"BBD":[2,"$"],"BDT":[2,"\u09f3"],"BGN":[2,"BGN"],"BHD":[3,"BHD"],"BIF":[0,"BIF"],"BMD":[2,"$"],"BND":[2,"$"],"BOB":[2,"Bs"],"BRL":[2,"R$"],"BSD":[2,"$"],"BTN":[2,"BTN"],"BWP":[2,"P"],"BYN":[2,"BYN"],"BZD":[2,"$"],"CAD":[2,"$"],"CDF":[2,"CDF"],"CHF":[2,"CHF"],"CLP":[0,"$"],"CNY":[2,"\u00a5"],"COP":[0,"$"],"CRC":[2,"\u20a1"],"CUC":[2,"$"],"CUP":[2,"$"],"CVE":[2,"CVE"],"CZK":[2,"K\u010d"],"DJF":[0,"DJF"],"DKK":[2,"kr"],"DOP":[2,"$"],"DZD":[2,"DZD"],"EGP":[2,"E\u00a3"],"ERN":[2,"ERN"],"ETB":[2,"ETB"],"EUR":[2,"\u20ac"],"FJD":[2,"$"],"FKP":[2,"\u00a3"],"GBP":[2,"\u00a3"],"GEL":[2,"\u20be"],"GHS":[2,"GH\u20b5"],"GIP":[2,"\u00a3"],"GMD":[2,"GMD"],"GNF":[0,"FG"],"GTQ":[2,"Q"],"GYD":[2,"$"],"HKD":[2,"$"],"HNL":[2,"L"],"HRK":[2,"kn"],"HTG":[2,"HTG"],"HUF":[0,"Ft"],"IDR":[0,"Rp"],"ILS":[2,"\u20aa"],"INR":[2,"\u20b9"],"IQD":[0,"IQD"],"IRR":[0,"IRR"],"ISK":[0,"kr"],"JMD":[2,"$"],"JOD":[3,"JOD"],"JPY":[0,"\u00a5"],"KES":[2,"KES"],"KGS":[2,"\u20c0"],"KHR":[2,"\u17db"],"KMF":[0,"CF"],"KPW":[0,"\u20a9"],"KRW":[0,"\u20a9"],"KWD":[3,"KWD"],"KYD":[2,"$"],"KZT":[2,"\u20b8"],"LAK":[0,"\u20ad"],"LBP":[0,"L\u00a3"],"LKR":[2,"Rs"],"LRD":[2,"$"],"LSL":[2,"LSL"],"LYD":[3,"LYD"],"MAD":[2,"MAD"],"MDL":[2,"MDL"],"MGA":[0,"Ar"],"MKD":[2,"MKD"],"MMK":[0,"K"],"MNT":[2,"\u20ae"],"MOP":[2,"MOP"],"MRU":[2,"MRU"],"MUR":[2,"Rs"],"MVR":[2,"MVR"],"MWK":[2,"MWK"],"MXN":[2,"$"],"MYR":[2,"RM"],"MZN":[2,"MZN"],"NAD":[2,"$"],"NGN":[2,"\u20a6"],"NIO":[2,"C$"],"NOK":[2,"kr"],"NPR":[2,"Rs"],"NZD":[2,"$"],"OMR":[3,"OMR"],"PAB":[2,"PAB"],"PEN":[2,"PEN"],"PGK":[2,"PGK"],"PHP":[2,"\u20b1"],"PKR":[0,"Rs"],"PLN":[2,"z\u0142"],"PYG":[0,"\u20b2"],"QAR":[2,"QAR"],"RON":[2,"lei"],"RSD":[2,"RSD"],"RUB":[2,"\u20bd"],"RWF":[0,"RF"],"SAR":[2,"SAR"],"SBD":[2,"$"],"SCR":[2,"SCR"],"SDG":[2,"SDG"],"SEK":[2,"kr"],"SGD":[2,"$"],"SHP":[2,"\u00a3"],"SLE":[2,"SLE"],"SLL":[0,"SLL"],"SOS":[0,"SOS"],"SRD":[2,"$"],"SSP":[2,"\u00a3"],"STN":[2,"Db"],"SVC":[2,"SVC"],"SYP":[0,"\u00a3"],"SZL":[2,"SZL"],"THB":[2,"\u0e3f"],"TJS":[2,"TJS"],"TMT":[2,"TMT"],"TND":[3,"TND"],"TOP":[2,"T$"],"TRY":[2,"\u20ba"],"TTD":[2,"$"],"TWD":[2,"$"],"TZS":[2,"TZS"],"UAH":[2,"\u20b4"],"UGX":[0,"UGX"],"USD":[2,"$"],"UYU":[2,"$"],"UZS":[2,"UZS"],"VES":[2,"VES"],"VND":[0,"\u20ab"],"VUV":[0,"VUV"],"WST":[2,"WST"],"XAF":[0,"FCFA"],"XCD":[2,"$"],"XCG":[2,"Cg."],"XDR":[2,"XDR"],"XOF":[0,"F\u202fCFA"],"XPF":[0,"CFPF"],"XSU":[2,"XSU"],"YER":[0,"YER"],"ZAR":[2,"R"],"ZMW":[2,"ZK"],"ZWG":[2,"ZWG"],"ZWL":[2,"ZWL"]}</script>
+<!-- w1-currency-data:js:start - money shown in each currency's own symbol and decimals (shared table), for any currency; the shared "total in the second currency" -->
 <script>
 // Switch OFF = the three existing functions below behave exactly as before (they are only wrapped, their text is not changed).
-// ON = symbol and number of decimals come from the currency's own data (Intl), so a 0-decimal, 2-decimal or 3-decimal currency all show correctly. Nothing here names a currency.
+// ON = symbol and number of decimals come from the currency's own data (the table above), so a 0-decimal, 2-decimal or 3-decimal currency all show correctly. Nothing here names a currency.
 const W1_CUR = { flag: false };
+let w1CurTable = null;
 function w1CurInfo(code) {
-  const c = String(code || '').trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(c)) return null;
-  try {
-    const nf = new Intl.NumberFormat(undefined, { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' });
-    const part = nf.formatToParts(0).filter(function (p) { return p.type === 'currency'; })[0];
-    return { code: c, symbol: part ? part.value : c, digits: nf.resolvedOptions().maximumFractionDigits };
-  } catch (e) { return null; }
+  const c = String(code || '').trim().toUpperCase(); if (!w1CurTable) { try { w1CurTable = JSON.parse(document.getElementById('w1-currency-table').textContent); } catch (e) { w1CurTable = {}; } }
+  return Object.prototype.hasOwnProperty.call(w1CurTable, c) ? { code: c, symbol: w1CurTable[c][1], digits: w1CurTable[c][0] } : null;
 }
+// The shared money function (convertTotal in src/shared/money/money.ts), step for step, on whole numbers: the main total at its own decimals, times or divided by the seller's own rate, then rounded once
+// (exactly as converted, or up or down to the seller's step). Answers the amount as text, or null when something is missing: never a guess.
+function w1CurDec(v) { const m = /^(\d{1,15})(?:\.(\d{1,12}))?$/.exec(typeof v === 'number' ? (isFinite(v) ? String(v) : '') : typeof v === 'string' ? v.trim() : ''); return m ? { n: BigInt(m[1] + (m[2] || '')), d: w1CurPow((m[2] || '').length) } : null; }
+function w1CurPow(n) { return BigInt('1' + '0'.repeat(n)); }
+function w1CurHalfUp(n, d) { const two = BigInt(2); return (two * n + d) / (two * d); }
+function w1CurSecond(total, q) {
+  const zero = BigInt(0); const t = w1CurDec(total); const main = w1CurInfo(q.main); const sec = w1CurInfo(q.second); const rate = w1CurDec(q.rate); const op = String(q.operation || '').trim().toLowerCase(); if (!t || !main || !sec || !rate || rate.n === zero || (op !== 'multiply' && op !== 'divide')) return null;
+  const minor = w1CurHalfUp(t.n * w1CurPow(main.digits), t.d); const num = minor * (op === 'multiply' ? rate.n : rate.d) * w1CurPow(sec.digits); const den = w1CurPow(main.digits) * (op === 'multiply' ? rate.d : rate.n); const mode = q.rounding ? q.rounding.mode : null; let out;
+  if (mode === 'up' || mode === 'down') { const st = w1CurDec(q.rounding.step); if (!st || st.n === zero) return null; const sn = st.n * w1CurPow(sec.digits); const a = num * st.d; const b = den * sn; out = w1CurHalfUp((mode === 'up' ? (a + b - BigInt(1)) / b : a / b) * sn, st.d); } else out = w1CurHalfUp(num, den);
+  const x = out.toString().padStart(sec.digits + 1, '0'); return sec.digits ? x.slice(0, -sec.digits) + '.' + x.slice(-sec.digits) : x;
+}
+// An amount in the seller's own currency: symbol and number; a label that is no code is shown as it is; no currency known = the number alone, never another currency's sign.
+function w1CurOwn(v, label) { const i = w1CurInfo(label); const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: i ? i.digits : 2 }); const sign = i ? i.symbol : String(label || '').trim(); return sign ? sign + (/[A-Za-z]$/.test(sign) || !i ? ' ' : '') + n : n; }
 function w1CurFmt(v, code) {
   const i = w1CurInfo(code); if (!i) return null; const n = Number(v); if (!isFinite(n)) return null;
   return n.toLocaleString(undefined, { minimumFractionDigits: i.digits, maximumFractionDigits: i.digits });
@@ -29775,22 +29786,16 @@ function w1CurFmt(v, code) {
 const W1_OT = { flag: false, cfg: null, at: 0, busy: null };
 const W1_OT_DOOR = { rounding: 'https://sparklly.site/webhook/shipping-fees', roundingGet: 'roundingGet' };
 const W1_OT_TEXT = { total: 'Total in ' };
-function w1OtRound(x, mode, step) { const n = Number(x), st = Number(step); if (!(n > 0) || !(st > 0) || (mode !== 'up' && mode !== 'down')) return n; const q = n / st; const r = (mode === 'up' ? Math.ceil(q - 1e-9) : Math.floor(q + 1e-9)) * st; return Math.round(r * 1e6) / 1e6; }
-function w1OtDigits(code) { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: String(code || '').toUpperCase() }).resolvedOptions().maximumFractionDigits; } catch (e) { return 2; } }
-function w1OtFmt(v, code) {
-  const d = typeof w1CurFmt === 'function' && typeof W1_CUR !== 'undefined' && W1_CUR.flag ? null : w1OtDigits(code);
-  if (d === null) { const s = w1CurFmt(v, code); if (s !== null) return s; }
-  const dg = d === null ? 2 : d; return Number(v).toLocaleString(undefined, { minimumFractionDigits: dg, maximumFractionDigits: dg });
-}
+function w1OtFmt(v, code) { const d = w1CurInfo(code).digits; return Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }); }
 async function w1OtLoadCfg() {
   if (W1_OT.cfg && Date.now() - W1_OT.at < 60000) return W1_OT.cfg;
   if (W1_OT.busy) return W1_OT.busy;
   W1_OT.busy = (async function () {
-    const cfg = { show: false, label: '', rate: 0, op: 'multiply', mode: 'exact', step: 0 };
+    const cfg = { show: false, main: '', label: '', rate: 0, op: '', mode: 'exact', step: 0 };
     try {
-      const url = SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation'; const r = await w1SrFetch(url, { headers: { apikey: SUPABASE_ANON_KEY } });
+      const url = SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=currency_label,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation'; const r = await w1SrFetch(url, { headers: { apikey: SUPABASE_ANON_KEY } });
       const rows = r && r.ok ? await r.json() : []; const c = Array.isArray(rows) && rows[0] ? rows[0] : {};
-      cfg.show = c.show_alt_currency_in_pos === true; cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = c.alt_currency_operation === 'divide' ? 'divide' : 'multiply';
+      cfg.show = c.show_alt_currency_in_pos === true; cfg.main = String(c.currency_label || '').trim(); cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = String(c.alt_currency_operation || '');
     } catch (e) { /* second currency stays off */ }
     if (cfg.show) {
       try {
@@ -29805,10 +29810,10 @@ async function w1OtLoadCfg() {
 function w1OtText(o, cfg) {
   if (!cfg || !cfg.show) return '';
   const snap = o && o.rate_snapshot && typeof o.rate_snapshot === 'object' ? o.rate_snapshot : null;
-  const label = snap && snap.to ? String(snap.to).toUpperCase() : cfg.label; const rate = snap && Number(snap.rate) > 0 ? Number(snap.rate) : cfg.rate; const op = snap && snap.op ? (snap.op === 'divide' ? 'divide' : 'multiply') : cfg.op;
+  const label = snap && snap.to ? String(snap.to).toUpperCase() : cfg.label; const rate = snap && Number(snap.rate) > 0 ? Number(snap.rate) : cfg.rate; const op = snap && snap.op ? snap.op : cfg.op;
   const total = Number(o && o.order_total); if (!label || !(rate > 0) || !isFinite(total) || !(total > 0)) return '';
-  const conv = op === 'divide' ? total / rate : total * rate; const rounded = w1OtRound(conv, cfg.mode, cfg.step);
-  return W1_OT_TEXT.total + label + ': ' + w1OtFmt(rounded, label);
+  const second = w1CurSecond(total, { main: cfg.main, second: label, rate: rate, operation: op, rounding: { mode: cfg.mode, step: cfg.step } }); if (second === null) return '';   // something is missing: no amount, never a guess
+  return W1_OT_TEXT.total + label + ': ' + w1OtFmt(second, label);
 }
 async function w1OtDecorateList() {
   if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show) return;
@@ -29831,7 +29836,7 @@ async function w1OtDecorateDetail(orderId) {
 (function () {
   if (typeof renderOrdersList === 'function') { const o = renderOrdersList; renderOrdersList = function () { const r = o.apply(this, arguments); if (W1_OT.flag) w1OtDecorateList(); return r; }; }
   if (typeof window.openOrderDetail === 'function') { const o = window.openOrderDetail; window.openOrderDetail = async function (id) { const r = await o.apply(this, arguments); if (W1_OT.flag) w1OtDecorateDetail(id); return r; }; }
-  window.w1OtText = w1OtText; window.w1OtRound = w1OtRound;
+  window.w1OtText = w1OtText;
 })();
 </script>
 <!-- w1-order-totals:js:end -->

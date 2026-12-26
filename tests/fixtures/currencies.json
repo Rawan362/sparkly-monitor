@@ -1,0 +1,650 @@
+{
+  "AED": {
+    "decimals": 2,
+    "symbol": "AED"
+  },
+  "AFN": {
+    "decimals": 0,
+    "symbol": "\u060b"
+  },
+  "ALL": {
+    "decimals": 0,
+    "symbol": "ALL"
+  },
+  "AMD": {
+    "decimals": 2,
+    "symbol": "\u058f"
+  },
+  "ANG": {
+    "decimals": 2,
+    "symbol": "ANG"
+  },
+  "AOA": {
+    "decimals": 2,
+    "symbol": "Kz"
+  },
+  "ARS": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "AUD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "AWG": {
+    "decimals": 2,
+    "symbol": "AWG"
+  },
+  "AZN": {
+    "decimals": 2,
+    "symbol": "\u20bc"
+  },
+  "BAM": {
+    "decimals": 2,
+    "symbol": "KM"
+  },
+  "BBD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "BDT": {
+    "decimals": 2,
+    "symbol": "\u09f3"
+  },
+  "BGN": {
+    "decimals": 2,
+    "symbol": "BGN"
+  },
+  "BHD": {
+    "decimals": 3,
+    "symbol": "BHD"
+  },
+  "BIF": {
+    "decimals": 0,
+    "symbol": "BIF"
+  },
+  "BMD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "BND": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "BOB": {
+    "decimals": 2,
+    "symbol": "Bs"
+  },
+  "BRL": {
+    "decimals": 2,
+    "symbol": "R$"
+  },
+  "BSD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "BTN": {
+    "decimals": 2,
+    "symbol": "BTN"
+  },
+  "BWP": {
+    "decimals": 2,
+    "symbol": "P"
+  },
+  "BYN": {
+    "decimals": 2,
+    "symbol": "BYN"
+  },
+  "BZD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "CAD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "CDF": {
+    "decimals": 2,
+    "symbol": "CDF"
+  },
+  "CHF": {
+    "decimals": 2,
+    "symbol": "CHF"
+  },
+  "CLP": {
+    "decimals": 0,
+    "symbol": "$"
+  },
+  "CNY": {
+    "decimals": 2,
+    "symbol": "\u00a5"
+  },
+  "COP": {
+    "decimals": 0,
+    "symbol": "$"
+  },
+  "CRC": {
+    "decimals": 2,
+    "symbol": "\u20a1"
+  },
+  "CUC": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "CUP": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "CVE": {
+    "decimals": 2,
+    "symbol": "CVE"
+  },
+  "CZK": {
+    "decimals": 2,
+    "symbol": "K\u010d"
+  },
+  "DJF": {
+    "decimals": 0,
+    "symbol": "DJF"
+  },
+  "DKK": {
+    "decimals": 2,
+    "symbol": "kr"
+  },
+  "DOP": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "DZD": {
+    "decimals": 2,
+    "symbol": "DZD"
+  },
+  "EGP": {
+    "decimals": 2,
+    "symbol": "E\u00a3"
+  },
+  "ERN": {
+    "decimals": 2,
+    "symbol": "ERN"
+  },
+  "ETB": {
+    "decimals": 2,
+    "symbol": "ETB"
+  },
+  "EUR": {
+    "decimals": 2,
+    "symbol": "\u20ac"
+  },
+  "FJD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "FKP": {
+    "decimals": 2,
+    "symbol": "\u00a3"
+  },
+  "GBP": {
+    "decimals": 2,
+    "symbol": "\u00a3"
+  },
+  "GEL": {
+    "decimals": 2,
+    "symbol": "\u20be"
+  },
+  "GHS": {
+    "decimals": 2,
+    "symbol": "GH\u20b5"
+  },
+  "GIP": {
+    "decimals": 2,
+    "symbol": "\u00a3"
+  },
+  "GMD": {
+    "decimals": 2,
+    "symbol": "GMD"
+  },
+  "GNF": {
+    "decimals": 0,
+    "symbol": "FG"
+  },
+  "GTQ": {
+    "decimals": 2,
+    "symbol": "Q"
+  },
+  "GYD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "HKD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "HNL": {
+    "decimals": 2,
+    "symbol": "L"
+  },
+  "HRK": {
+    "decimals": 2,
+    "symbol": "kn"
+  },
+  "HTG": {
+    "decimals": 2,
+    "symbol": "HTG"
+  },
+  "HUF": {
+    "decimals": 0,
+    "symbol": "Ft"
+  },
+  "IDR": {
+    "decimals": 0,
+    "symbol": "Rp"
+  },
+  "ILS": {
+    "decimals": 2,
+    "symbol": "\u20aa"
+  },
+  "INR": {
+    "decimals": 2,
+    "symbol": "\u20b9"
+  },
+  "IQD": {
+    "decimals": 0,
+    "symbol": "IQD"
+  },
+  "IRR": {
+    "decimals": 0,
+    "symbol": "IRR"
+  },
+  "ISK": {
+    "decimals": 0,
+    "symbol": "kr"
+  },
+  "JMD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "JOD": {
+    "decimals": 3,
+    "symbol": "JOD"
+  },
+  "JPY": {
+    "decimals": 0,
+    "symbol": "\u00a5"
+  },
+  "KES": {
+    "decimals": 2,
+    "symbol": "KES"
+  },
+  "KGS": {
+    "decimals": 2,
+    "symbol": "\u20c0"
+  },
+  "KHR": {
+    "decimals": 2,
+    "symbol": "\u17db"
+  },
+  "KMF": {
+    "decimals": 0,
+    "symbol": "CF"
+  },
+  "KPW": {
+    "decimals": 0,
+    "symbol": "\u20a9"
+  },
+  "KRW": {
+    "decimals": 0,
+    "symbol": "\u20a9"
+  },
+  "KWD": {
+    "decimals": 3,
+    "symbol": "KWD"
+  },
+  "KYD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "KZT": {
+    "decimals": 2,
+    "symbol": "\u20b8"
+  },
+  "LAK": {
+    "decimals": 0,
+    "symbol": "\u20ad"
+  },
+  "LBP": {
+    "decimals": 0,
+    "symbol": "L\u00a3"
+  },
+  "LKR": {
+    "decimals": 2,
+    "symbol": "Rs"
+  },
+  "LRD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "LSL": {
+    "decimals": 2,
+    "symbol": "LSL"
+  },
+  "LYD": {
+    "decimals": 3,
+    "symbol": "LYD"
+  },
+  "MAD": {
+    "decimals": 2,
+    "symbol": "MAD"
+  },
+  "MDL": {
+    "decimals": 2,
+    "symbol": "MDL"
+  },
+  "MGA": {
+    "decimals": 0,
+    "symbol": "Ar"
+  },
+  "MKD": {
+    "decimals": 2,
+    "symbol": "MKD"
+  },
+  "MMK": {
+    "decimals": 0,
+    "symbol": "K"
+  },
+  "MNT": {
+    "decimals": 2,
+    "symbol": "\u20ae"
+  },
+  "MOP": {
+    "decimals": 2,
+    "symbol": "MOP"
+  },
+  "MRU": {
+    "decimals": 2,
+    "symbol": "MRU"
+  },
+  "MUR": {
+    "decimals": 2,
+    "symbol": "Rs"
+  },
+  "MVR": {
+    "decimals": 2,
+    "symbol": "MVR"
+  },
+  "MWK": {
+    "decimals": 2,
+    "symbol": "MWK"
+  },
+  "MXN": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "MYR": {
+    "decimals": 2,
+    "symbol": "RM"
+  },
+  "MZN": {
+    "decimals": 2,
+    "symbol": "MZN"
+  },
+  "NAD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "NGN": {
+    "decimals": 2,
+    "symbol": "\u20a6"
+  },
+  "NIO": {
+    "decimals": 2,
+    "symbol": "C$"
+  },
+  "NOK": {
+    "decimals": 2,
+    "symbol": "kr"
+  },
+  "NPR": {
+    "decimals": 2,
+    "symbol": "Rs"
+  },
+  "NZD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "OMR": {
+    "decimals": 3,
+    "symbol": "OMR"
+  },
+  "PAB": {
+    "decimals": 2,
+    "symbol": "PAB"
+  },
+  "PEN": {
+    "decimals": 2,
+    "symbol": "PEN"
+  },
+  "PGK": {
+    "decimals": 2,
+    "symbol": "PGK"
+  },
+  "PHP": {
+    "decimals": 2,
+    "symbol": "\u20b1"
+  },
+  "PKR": {
+    "decimals": 0,
+    "symbol": "Rs"
+  },
+  "PLN": {
+    "decimals": 2,
+    "symbol": "z\u0142"
+  },
+  "PYG": {
+    "decimals": 0,
+    "symbol": "\u20b2"
+  },
+  "QAR": {
+    "decimals": 2,
+    "symbol": "QAR"
+  },
+  "RON": {
+    "decimals": 2,
+    "symbol": "lei"
+  },
+  "RSD": {
+    "decimals": 2,
+    "symbol": "RSD"
+  },
+  "RUB": {
+    "decimals": 2,
+    "symbol": "\u20bd"
+  },
+  "RWF": {
+    "decimals": 0,
+    "symbol": "RF"
+  },
+  "SAR": {
+    "decimals": 2,
+    "symbol": "SAR"
+  },
+  "SBD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "SCR": {
+    "decimals": 2,
+    "symbol": "SCR"
+  },
+  "SDG": {
+    "decimals": 2,
+    "symbol": "SDG"
+  },
+  "SEK": {
+    "decimals": 2,
+    "symbol": "kr"
+  },
+  "SGD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "SHP": {
+    "decimals": 2,
+    "symbol": "\u00a3"
+  },
+  "SLE": {
+    "decimals": 2,
+    "symbol": "SLE"
+  },
+  "SLL": {
+    "decimals": 0,
+    "symbol": "SLL"
+  },
+  "SOS": {
+    "decimals": 0,
+    "symbol": "SOS"
+  },
+  "SRD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "SSP": {
+    "decimals": 2,
+    "symbol": "\u00a3"
+  },
+  "STN": {
+    "decimals": 2,
+    "symbol": "Db"
+  },
+  "SVC": {
+    "decimals": 2,
+    "symbol": "SVC"
+  },
+  "SYP": {
+    "decimals": 0,
+    "symbol": "\u00a3"
+  },
+  "SZL": {
+    "decimals": 2,
+    "symbol": "SZL"
+  },
+  "THB": {
+    "decimals": 2,
+    "symbol": "\u0e3f"
+  },
+  "TJS": {
+    "decimals": 2,
+    "symbol": "TJS"
+  },
+  "TMT": {
+    "decimals": 2,
+    "symbol": "TMT"
+  },
+  "TND": {
+    "decimals": 3,
+    "symbol": "TND"
+  },
+  "TOP": {
+    "decimals": 2,
+    "symbol": "T$"
+  },
+  "TRY": {
+    "decimals": 2,
+    "symbol": "\u20ba"
+  },
+  "TTD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "TWD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "TZS": {
+    "decimals": 2,
+    "symbol": "TZS"
+  },
+  "UAH": {
+    "decimals": 2,
+    "symbol": "\u20b4"
+  },
+  "UGX": {
+    "decimals": 0,
+    "symbol": "UGX"
+  },
+  "USD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "UYU": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "UZS": {
+    "decimals": 2,
+    "symbol": "UZS"
+  },
+  "VES": {
+    "decimals": 2,
+    "symbol": "VES"
+  },
+  "VND": {
+    "decimals": 0,
+    "symbol": "\u20ab"
+  },
+  "VUV": {
+    "decimals": 0,
+    "symbol": "VUV"
+  },
+  "WST": {
+    "decimals": 2,
+    "symbol": "WST"
+  },
+  "XAF": {
+    "decimals": 0,
+    "symbol": "FCFA"
+  },
+  "XCD": {
+    "decimals": 2,
+    "symbol": "$"
+  },
+  "XCG": {
+    "decimals": 2,
+    "symbol": "Cg."
+  },
+  "XDR": {
+    "decimals": 2,
+    "symbol": "XDR"
+  },
+  "XOF": {
+    "decimals": 0,
+    "symbol": "F\u202fCFA"
+  },
+  "XPF": {
+    "decimals": 0,
+    "symbol": "CFPF"
+  },
+  "XSU": {
+    "decimals": 2,
+    "symbol": "XSU"
+  },
+  "YER": {
+    "decimals": 0,
+    "symbol": "YER"
+  },
+  "ZAR": {
+    "decimals": 2,
+    "symbol": "R"
+  },
+  "ZMW": {
+    "decimals": 2,
+    "symbol": "ZK"
+  },
+  "ZWG": {
+    "decimals": 2,
+    "symbol": "ZWG"
+  },
+  "ZWL": {
+    "decimals": 2,
+    "symbol": "ZWL"
+  }
+}

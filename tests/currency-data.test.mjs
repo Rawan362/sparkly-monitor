@@ -54,15 +54,13 @@ test('ON: the POS alternate amount follows the same data; OFF it keeps two decim
   assert.equal(r.off, 'KWD 4.5'); assert.equal(r.on, 'KWD 4.500'); await page.close();
 });
 
-// Shared cases from the backend money function (copy of src/shared/money/vectors.json, backend PR 763): the web helper must give the same amounts.
-test('web helper gives the same amounts as the shared backend cases (rounding to a step is up = ceil, down = floor in the second currency)', { skip }, async () => {
-  const vectors = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'money-vectors.json'), 'utf8'));
-  const page = await open();
-  const rows = await page.evaluate((vs) => { W1_CUR.flag = true; return vs.map((v) => {
-    const s = v.seller; const t = Number(v.total); const main = w1CurFmt(t, s.main).replace(/,/g, ''); if (!s.second) return { main: main, got: null };
-    const conv = s.operation === 'divide' ? t / Number(s.rate) : t * Number(s.rate); const rd = s.rounding && s.rounding.mode !== 'exact' ? s.rounding : null;
-    const r = rd ? (rd.mode === 'up' ? Math.ceil(conv / Number(rd.step) - 1e-9) : Math.floor(conv / Number(rd.step) + 1e-9)) * Number(rd.step) : conv;
-    return { main: main, got: w1CurFmt(Math.round(r * 1e6) / 1e6, s.second).replace(/,/g, '') }; }); }, vectors);
-  rows.forEach((x, i) => { assert.equal(x.main, vectors[i].main, vectors[i].name + ' (main)'); assert.equal(x.got, vectors[i].second, vectors[i].name); });
-  await page.close();
+// Copies of src/shared/money/vectors.json and currencies.json from the backend: the web app must give the same amounts, decimals and symbols.
+const fixture = (n) => JSON.parse(fs.readFileSync(path.join(root, 'tests', 'fixtures', n), 'utf8'));
+test('the currency table in the page is the shared one', () => {
+  const m = /<script type="application\/json" id="w1-currency-table">(.*?)<\/script>/.exec(html); assert.ok(![...m[1]].some((c) => c.charCodeAt(0) > 127)); const page = JSON.parse(m[1]); const shared = fixture('currencies.json');
+  assert.deepEqual(page, Object.fromEntries(Object.entries(shared).map(([k, v]) => [k, [v.decimals, v.symbol]])));
+});
+test('the shared "total in the second currency": every backend case gives the same answer; something missing gives no amount', { skip }, async () => {
+  const vectors = fixture('money-vectors.json'); const page = await open(); const got = await page.evaluate((vs) => vs.map((v) => w1CurSecond(v.total, v.seller)), vectors); vectors.forEach((v, i) => assert.equal(got[i], v.second, v.name));
+  const S = { main: 'EUR', second: 'GBP', rate: '0.85', operation: 'multiply' }; const none = await page.evaluate((list) => list.map((x) => w1CurSecond('10', x)), [{ ...S, rate: 0 }, { ...S, rate: null }, { ...S, operation: '' }, { ...S, main: '' }, { ...S, second: 'nope' }, { ...S, rounding: { mode: 'up', step: 0 } }]); assert.deepEqual(none, [null, null, null, null, null, null]); await page.close();
 });

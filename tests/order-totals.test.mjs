@@ -39,7 +39,7 @@ async function open(flag, cfgRow, rounding) {
   return { page, calls };
 }
 const alts = (page) => page.evaluate(() => [...document.querySelectorAll('#orders-list .order-card')].map((c) => (c.querySelector('.w1ot-alt') || { textContent: '' }).textContent));
-const CFG = { show_alt_currency_in_pos: true, alt_currency_label: 'KWD', alt_currency_rate: 2, alt_currency_operation: 'divide' };
+const CFG = { currency_label: 'EUR', show_alt_currency_in_pos: true, alt_currency_label: 'KWD', alt_currency_rate: 2, alt_currency_operation: 'divide' };
 test('OFF: the list is exactly the old one, no extra line, no door call', { skip }, async () => {
   const { page, calls } = await open(false, CFG); await page.evaluate(() => renderOrdersList()); await page.waitForTimeout(400);
   assert.deepEqual(await alts(page), ['', '']); assert.equal(calls.length, 0); await page.close();
@@ -49,11 +49,11 @@ test('ON: each order shows its own second-currency total (saved rate on the orde
   assert.deepEqual(await alts(page), ['Total in KWD: 4.000', 'Total in BHD: 8.000']); await page.close();
 });
 test('ON: rounding up to a step is applied once to the final total; second currency off or missing rate shows nothing', { skip }, async () => {
-  const a = await open(true, { show_alt_currency_in_pos: true, alt_currency_label: 'JPY', alt_currency_rate: 480, alt_currency_operation: 'multiply' }, { ok: true, mode: 'up', step: '100' });
+  const a = await open(true, { currency_label: 'EUR', show_alt_currency_in_pos: true, alt_currency_label: 'JPY', alt_currency_rate: 480, alt_currency_operation: 'multiply' }, { ok: true, mode: 'up', step: '100' });
   await a.page.evaluate(() => { allLoadedOrders[1].rate_snapshot = null; renderOrdersList(); }); await a.page.waitForTimeout(600);
   assert.deepEqual(await alts(a.page), ['Total in JPY: 3,900', 'Total in JPY: 9,600']); assert.deepEqual(a.calls[0], { token: 'test-token', action: 'roundingGet' }); await a.page.close();
   const b = await open(true, { show_alt_currency_in_pos: false, alt_currency_label: 'KWD', alt_currency_rate: 2 }); await b.page.evaluate(() => renderOrdersList()); await b.page.waitForTimeout(500); assert.deepEqual(await alts(b.page), ['', '']); assert.equal(b.calls.length, 0); await b.page.close();
-  const c = await open(true, { show_alt_currency_in_pos: true, alt_currency_label: 'KWD', alt_currency_rate: 0 }); await c.page.evaluate(() => { allLoadedOrders[1].rate_snapshot = null; renderOrdersList(); }); await c.page.waitForTimeout(500); assert.deepEqual(await alts(c.page), ['', '']); await c.page.close();
+  const c = await open(true, { currency_label: 'EUR', show_alt_currency_in_pos: true, alt_currency_label: 'KWD', alt_currency_rate: 0 }); await c.page.evaluate(() => { allLoadedOrders[1].rate_snapshot = null; renderOrdersList(); }); await c.page.waitForTimeout(500); assert.deepEqual(await alts(c.page), ['', '']); await c.page.close();
 });
 test('ON: with a status filter the line stays on the right order; the order details get a row under Total', { skip }, async () => {
   const { page } = await open(true, CFG); await page.evaluate(() => { currentOrderStatusFilter = 'SHIPPED'; renderOrdersList(); }); await page.waitForTimeout(600);
