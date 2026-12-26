@@ -50,7 +50,7 @@ const Q1 = { step: 'ask', gap: { key: 'gender', code: 'gender', question: 'Show 
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 
 async function openApp(handler, calls) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

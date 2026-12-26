@@ -19,7 +19,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 const W = { orderId: 'o1', changeId: 'c-1', askedAt: '2026-01-01T10:00:00Z', cancel: false, before: '2 x Test One', wanted: '1 x Test One, 1 x Test Two', total: 20.5, newTotal: 31, shipping: 5, currency: 'USD', answering: false };
 // a(body, n): the answer of the page (an object, a number = HTTP status, 'lost'); null = the normal one.
 async function open(on, a, list) {
-  const calls = []; const dialogs = []; const st = { list: list || [W] }; const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { dialogs.push(d.message()); st.dismiss ? d.dismiss() : d.accept(); });
+  const calls = []; const dialogs = []; const st = { list: list || [W] }; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { dialogs.push(d.message()); st.dismiss ? d.dismiss() : d.accept(); });
   await page.route('**/*', async (route) => {
     const q = route.request(); const u = q.url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; const json = (s, x) => route.fulfill({ status: s, headers: h, contentType: 'application/json', body: JSON.stringify(x) });
     if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); if (/rest\/v1\/orders\?/.test(u)) return json(200, [{ id: 'o1', phone: '100', product_name: 'Test One', order_total: 20.5, order_status: 'PENDING', created_at: '2026-01-01T00:00:00Z' }]); if (!u.endsWith('/webhook/seller-order-changes')) return json(200, []);

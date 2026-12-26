@@ -66,7 +66,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 // `roasAnswer(body)` answers the roas action; the overview is always answered.
 async function openAds(roasAnswer, calls, token) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

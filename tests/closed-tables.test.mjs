@@ -22,7 +22,7 @@ const ROWS = { orders: [ORDER], order_items: [{ order_id: 'o1', product_id: 'p1'
 const CLOSED = /rest\/v1\/(orders|order_items|customers|seller_products|conversations|client_status|call_recordings|media_device_receipts|debt_payments)\b/;
 // o.door(name, body): an answer object, a number (HTTP status), 'lost', or null for the normal answer.
 async function open(on, o) {
-  o = o || {}; const doors = []; const tables = []; const dialogs = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+  o = o || {}; const doors = []; const tables = []; const dialogs = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
   await page.route('**/*', (route) => {
     const q = route.request(); const u = q.url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; const json = (s, x) => route.fulfill({ status: s, contentType: 'application/json', headers: h, body: JSON.stringify(x) });
     if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); const t = CLOSED.exec(u); if (t) { tables.push(q.method() + ' ' + t[1]); return json(200, ROWS[t[1]] || []); }

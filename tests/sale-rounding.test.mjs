@@ -35,7 +35,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 async function open() {
-  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } }); await page.route('**/*', (route) => (route.request().url().startsWith(base) ? route.continue() : route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' })));
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1200, height: 900 } }); await page.route('**/*', (route) => (route.request().url().startsWith(base) ? route.continue() : route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' })));
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(600);
   await page.evaluate(() => {
     window.__sale = async (o) => {   // fills the form as the screen does and catches what would be saved

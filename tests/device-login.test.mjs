@@ -19,7 +19,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 const SEEN = /rest\/v1\/device_link_codes/;
 // o.link(body): the answer of the Device Link page (an object, a number = HTTP status, or 'lost'); o.linked: this device was linked before.
 async function open(on, o) {
-  o = o || {}; const doors = []; const tables = []; const dialogs = []; const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } }); const page = await ctx.newPage(); page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+  o = o || {}; const doors = []; const tables = []; const dialogs = []; const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const page = await ctx.newPage(); page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
   await page.route('**/*', (route) => {
     const q = route.request(); const u = q.url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; const json = (s, x) => route.fulfill({ status: s, headers: h, contentType: 'application/json', body: JSON.stringify(x) });
     if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); if (SEEN.test(u)) { tables.push(q.method()); return json(q.method() === 'POST' ? 201 : 200, []); }

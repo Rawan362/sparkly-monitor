@@ -29,7 +29,7 @@ function makeServer() { return new Promise((resolve) => { const srv = http.creat
 test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 async function open(flag, defaults) {
-  on = flag; const page = await browser.newPage({ viewport: { width: 900, height: 900 } }); const seen = { rules: [], defaults: 0 };
+  on = flag; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 900, height: 900 } }); const seen = { rules: [], defaults: 0 };
   await page.route('**/*', (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     if (u.includes('/webhook/seller-market-defaults')) { seen.defaults++; const a = defaults ? defaults() : { status: 503, json: { ok: false, error: 'not_available' } }; return route.fulfill({ status: a.status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(a.json) }); }
     if (u.includes('/webhook/seller-process-rules')) { const b = JSON.parse(route.request().postData()); seen.rules.push(b); const j = b.action === 'list' ? { ok: true, rules: [] } : { ok: true, count: 1, undoId: 'u1' }; return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify(j) }); }

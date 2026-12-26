@@ -31,7 +31,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 async function open() {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const deletes = []; const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const deletes = []; const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
   await page.route('**/*', (route) => {
     const q = route.request(); if (q.url().startsWith(base)) return route.continue();
     if (q.method() === 'DELETE') deletes.push(new URL(q.url()).pathname.split('/').pop() + new URL(q.url()).search);

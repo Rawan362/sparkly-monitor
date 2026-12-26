@@ -52,7 +52,7 @@ const TOKEN = b64({ alg: 'none' }) + '.' + b64({ sub: 'u1', email: 'admin@exampl
 const SELLER = 'web_u1';
 
 async function openAdmin({ hasSeller = true, theme = 'light', size = { width: 420, height: 900 } } = {}) {
-  const page = await browser.newPage({ viewport: size });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size });
   const calls = { own: [], admin: [], engine: [] };
   await page.route('**/*', async (route) => {
     const u = route.request().url();

@@ -56,7 +56,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 const ST = { nc: { ok: true, state: 'not_connected', canConnect: true }, waiting: { ok: true, state: 'waiting_for_approval', canConnect: false, message: 'Waiting for approval.' }, na: { ok: false, code: 'not_available' } };
 async function openApp(theme, answer, calls, size, token) {
-  const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();
@@ -190,7 +190,7 @@ test('a connected seller sees the Ads setup checklist in the same window', { ski
 });
 
 test('the history, alerts and ad expert opener cards are drawn inside the Ads manager window, after the window is opened, and never in Business settings', { skip }, async () => {
-  const hits = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const hits = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
   const CH = { reportMetrics: ['spend'], digestMetrics: ['spend'], alertMetrics: ['ctr'], alertConditions: ['above', 'below'], maxAlertRules: 2 };
   await page.route('**/*', (route) => {
