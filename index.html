@@ -29893,7 +29893,7 @@ async function w1OtDecorateDetail(orderId) {
 <script>
 // Switch OFF: every address goes out exactly as before. ON: an address of one of these tables never leaves the app. A read or a change that a server page can do goes to that page with the person's own login; for everything
 // else, and when the page does not answer, the app says so and nothing is read or changed the older way.
-const W1_CT = { flag: false, queue: [], timer: null, fails: 0, why: '', csv: Promise.resolve(), gapMs: 2300, asked: false };
+const W1_CT = { flag: false, queue: [], timer: null, fails: 0, why: '', csv: Promise.resolve(), gapMs: 2300, fill: 0, fillAt: 0, asked: false };
 const W1_CT_AT = 'https://sparklly.site/webhook/';
 const W1_CT_READS = { orders: { owner: 'seller_id', max: 2000 }, order_items: { owner: 'seller_id', max: 5000 }, customers: { owner: 'seller_id', max: 2000 }, seller_products: { owner: 'chat_id', max: 2000 } };
 const W1_CT_TABLES = Object.keys(W1_CT_READS).concat(['conversations', 'client_status', 'call_recordings', 'media_device_receipts', 'debt_payments']);
@@ -29982,12 +29982,17 @@ w1CtGuard('loadOrdersBox', function () { const l = document.getElementById('orde
 w1CtGuard('openOrderDetail', function () { const f = document.getElementById('order-detail-fields'); if (!f) return; const e = document.createElement('div'); e.setAttribute('role', 'alert'); e.className = 'w1ct-fail'; e.style.cssText = 'padding:10px 0;font-size:13px;'; e.textContent = W1_CT.why; f.prepend(e); });
 // The product file. One file at a time and one product at a time, slowly enough for the server page (it takes about 30 a minute after the first few); nothing is ever sent twice, and every row that was not saved is counted with its reason.
 const w1CtImport = bulkImportProductsFromCsv;
+// Counted over all files: eight may go at once, then one every gapMs, the same way the server counts.
+async function w1CtTurn() {
+  const left = function () { return Math.max(0, W1_CT.fill - (Date.now() - W1_CT.fillAt) / W1_CT.gapMs); }; const wait = Math.ceil((left() - 7) * W1_CT.gapMs); if (wait > 0) await new Promise(function (ok) { setTimeout(ok, wait); });
+  W1_CT.fill = left() + 1; W1_CT.fillAt = Date.now();
+}
 async function w1CtRowsIn(rows, cb) {
   const T = W1_CT_TEXT; let saved = 0; let failed = 0; let noName = 0; let unit = 0; let why = ''; let run = 0; const num = function (v) { return v ? parseFloat(v) : null; };
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]; const name = String(row.product_name || row.name || '').trim(); if (!name) { noName++; continue; }
     if (run >= 3) { failed++; continue; }   // three in a row failed: the rest is not tried
-    if (saved + failed >= 8) await new Promise(function (ok) { setTimeout(ok, W1_CT.gapMs); }); const own = String(row.sell_unit || row.unit || '').trim();
+    await w1CtTurn(); const own = String(row.sell_unit || row.unit || '').trim();
     const product = { product_name: name, product_category: (row.product_category || 'general').toLowerCase(), product_code: 'p' + Math.floor(100000 + Math.random() * 900000), sell_unit: own || T.unit, wholesale_price: num(row.wholesale_price), retail_price: num(row.retail_price), cost_price: num(row.cost_price), target_customers: row.target_customers || '', key_features: row.key_features || '', is_active: true };
     try { await w1CtCall('seller-product-writes', { action: 'save', product: product }, true); saved++; run = 0; if (!own) unit++; } catch (e) { failed++; run++; why = e.message; }
     if ((saved + failed) % 5 === 0) w1ChNote(T.progress.replace('{n}', saved + ' / ' + rows.length), false);
