@@ -20302,7 +20302,7 @@ async function w1SwTry(action, extra) {
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') { W1_SW.pausedUntil = Date.now() + W1_SW_PAUSE_MS; return null; }
-    throw w1SwErr(code === 'not_logged_in' ? W1_SW_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_SW_TEXT.failed));
+    const no = w1SwErr(code === 'not_logged_in' ? W1_SW_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_SW_TEXT.failed)); no.code = code; throw no;
   }
   return j;
 }
@@ -28991,10 +28991,10 @@ async function w1DpCount(phone, amount) {
   } catch (e) { return null; }
 }
 async function w1DpSaved(t, phone, amount) { const n = await w1DpCount(phone, amount); return n === null ? null : n > t.before; }
-async function w1DpAfterLoss(t, phone, amount, text) {
+async function w1DpAfterLoss(t, phone, amount, text, code) {
   let s = await w1DpSaved(t, phone, amount); if (s === false) { await new Promise(function(ok) { setTimeout(ok, W1_DP.waitMs); }); s = await w1DpSaved(t, phone, amount); }
   if (s === true) { t.saved = true; return { ok: true }; }
-  if (s === false && text) { t.sent = false; throw w1SwErr(text); }   // refused for certain: this try is over
+  if (s === false && text) { if (['bad_input', 'not_logged_in', 'undo_unavailable'].indexOf(code) >= 0) t.sent = false; throw w1SwErr(text); }   // refused before anything was written: this try is over; any other refusal may still have saved it
   throw w1DpError(s === false ? 'no' : 'unsure');
 }
 // What the orders already got of a payment that was logged but not finished: how much less is open on them now.
@@ -29012,7 +29012,7 @@ async function w1DpLog(before, extra) {
   W1_DP.now = key; if (t.saved) return { ok: true, undoId: t.undoId, left: t.left };
   t.sent = true; let r;
   try { r = await before('logDebtPayment', { phone: phone, amount: amount, requestId: t.id }); } catch (e) {
-    const lost = Object.keys(W1_DR_LOST).some(function(k) { return W1_DR_LOST[k] === e.message; }); return w1DpAfterLoss(t, phone, amount, lost ? '' : e.message);
+    const lost = Object.keys(W1_DR_LOST).some(function(k) { return W1_DR_LOST[k] === e.message; }); return w1DpAfterLoss(t, phone, amount, lost ? '' : e.message, e.code);
   }
   if (r === null) {   // the door is off: the older way, once. A door that stopped while it was working looks the same, so the payments are read first.
     let s = await w1DpSaved(t, phone, amount); if (s === false) { await new Promise(function(ok) { setTimeout(ok, W1_DP.waitMs); }); s = await w1DpSaved(t, phone, amount); }
