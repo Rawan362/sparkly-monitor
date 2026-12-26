@@ -11514,7 +11514,7 @@ function buildOneInvoiceHtml(o, items, layout, symbol, businessName, extra) {
   extra = extra || {};
   window._invoiceCurrentOrder = o;
   const snap = ensureRateSnapshot(o, extra);
-  const altTotal = snap ? invoiceAltConvert(grandTotal0(o), snap.rate, snap.op) : null;
+  const altTotal = snap ? w1OtInvoice(grandTotal0(o), snap, invoiceAltConvert(grandTotal0(o), snap.rate, snap.op)) : null;
   const shipping = o.shipping_cost || 0;
   const productsSubtotal = (o.order_total || 0) - shipping + (o.discount_amount || 0);
   const grandTotal = o.order_total || 0;
@@ -11591,7 +11591,7 @@ function buildOneInvoiceHtml(o, items, layout, symbol, businessName, extra) {
         ${(Array.isArray(o.payments) ? o.payments : []).map(p => `<div class="invoice-total-row" style="font-size:11.5px;color:#555;"><span>Paid ${escapeHtml(p.date ? new Date(p.date).toLocaleString([], { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')}</span><span>${(Number(p.amount) || 0) < 0 ? '−' : ''}${symbol}${Math.abs(Number(p.amount) || 0).toLocaleString()}</span></div>`).join('')}
         <div class="invoice-total-row paid"><span>Amount Paid</span><span>${symbol}${received.toLocaleString()}</span></div>
         ${remaining > 0.01 ? `<div class="invoice-total-row remaining"><span>Remaining</span><span>${symbol}${remaining.toLocaleString()}</span></div>` : ''}
-        ${(remaining > 0.01 && snap) ? `<div class="invoice-total-row remaining"><span>Remaining in ${escapeHtml(snap.to)}</span><span>${invoiceFmtAlt(invoiceAltConvert(remaining, snap.rate, snap.op), snap.to)} ${escapeHtml(snap.to)}</span></div>` : ''}
+        ${(remaining > 0.01 && snap && altTotal !== null) ? `<div class="invoice-total-row remaining"><span>Remaining in ${escapeHtml(snap.to)}</span><span>${invoiceFmtAlt(w1OtInvoice(remaining, snap, invoiceAltConvert(remaining, snap.rate, snap.op)), snap.to)} ${escapeHtml(snap.to)}</span></div>` : ''}
       </div>
 
       ${statusHtml}
@@ -11603,7 +11603,7 @@ function buildOneInvoiceHtml(o, items, layout, symbol, businessName, extra) {
 
     <div class="invoice-seller-only" style="margin:22px 0 0;background:#fffbe6;border:1px solid #f0d78c;border-radius:10px;padding:12px 14px;color:#1a1a1a;font-size:13px;">
       <div style="font-weight:700;margin-bottom:6px;">Seller notes <span style="font-weight:400;color:#8a6d00;">(only you see this — not printed, not sent to the customer)</span></div>
-      ${snap ? `<div style="margin-bottom:8px;line-height:1.5;">Rate on ${escapeHtml(snap.date)}: ${snap.op === 'divide' ? '1 ' + escapeHtml(snap.to) + ' = ' + Number(snap.rate).toLocaleString() + ' ' + escapeHtml(snap.from) : '1 ' + escapeHtml(snap.from) + ' = ' + Number(snap.rate).toLocaleString() + ' ' + escapeHtml(snap.to)}.<br>Total ${symbol}${grandTotal.toLocaleString()} converted to ${invoiceFmtAlt(altTotal, snap.to)} ${escapeHtml(snap.to)} with this rate.</div>` : ''}
+      ${snap ? `<div style="margin-bottom:8px;line-height:1.5;">Rate on ${escapeHtml(snap.date)}: ${snap.op === 'divide' ? '1 ' + escapeHtml(snap.to) + ' = ' + Number(snap.rate).toLocaleString() + ' ' + escapeHtml(snap.from) : '1 ' + escapeHtml(snap.from) + ' = ' + Number(snap.rate).toLocaleString() + ' ' + escapeHtml(snap.to)}.${altTotal !== null ? `<br>Total ${symbol}${grandTotal.toLocaleString()} converted to ${invoiceFmtAlt(altTotal, snap.to)} ${escapeHtml(snap.to)} with this rate.` : ''}</div>` : ''}
       <textarea id="invoice-seller-note" rows="3" placeholder="Write a note about this invoice…" style="width:100%;box-sizing:border-box;border:1px solid #e0cf94;border-radius:8px;padding:8px;font:inherit;background:#fff;color:#1a1a1a;">${escapeHtml(o.seller_note || '')}</textarea>
       <button onclick="saveInvoiceNote('${o.id}', this)" style="margin-top:6px;border:none;background:#1a1a1a;color:#fff;font-weight:700;padding:8px 16px;border-radius:8px;cursor:pointer;">Save note</button>
     </div>
@@ -11647,6 +11647,7 @@ async function fetchInvoiceConfig() {
     headers: { apikey: SUPABASE_ANON_KEY }
   }).then(r => r.json());
   const config = (configRes && configRes[0]) || {};
+  if (W1_OT.flag) await w1OtLoadCfg();   // the seller's rounding, before the invoice is drawn
   return {
     businessName: config.invoice_business_name || 'Invoice',
     layout: String(config.invoice_layout || 'a4').trim().toLowerCase() === 'slip' ? 'slip' : 'a4',
@@ -12306,8 +12307,8 @@ window.removeCartItem = function(index) {
 // Switch OFF: every amount is exactly as before. ON: only rounded amounts are added, so the total is always the sum of what is shown. The price of one is never changed.
 // An order that is opened and saved with the same products, prices, quantities and discounts keeps the money it was saved with.
 const W1_LR = { flag: false, digits: 2, old: null };
-function w1LrDigits(label) { const i = w1CurInfo(label); return i ? i.digits : 2; }   // from the shared currency table; a label that is no code: 2
-function w1LrRound(v) { if (!W1_LR.flag) return v; const f = Math.pow(10, W1_LR.digits); return (v < 0 ? -1 : 1) * Math.round(Math.abs(v) * f + 1e-9) / f; }   // halves go away from zero
+function w1LrDigits(label) { const i = w1CurInfo(label); return i ? i.digits : null; }   // from the shared currency table; a label that is no known code, or a currency that could not be read: not rounded
+function w1LrRound(v) { if (!W1_LR.flag || W1_LR.digits === null) return v; const f = Math.pow(10, W1_LR.digits); return (v < 0 ? -1 : 1) * Math.round(Math.abs(v) * f + 1e-9) / f; }   // halves go away from zero
 function w1LrSig() { return JSON.stringify([currentInvoiceDiscount.type || null, Number(currentInvoiceDiscount.value) || 0, currentOrderCart.map(function (i) { return [i.product_id, i.product_name, Number(i.unit_price), Number(i.quantity), i.discount_type || null, Number(i.discount_value) || 0]; })]); }
 function w1LrOpened(order, items) { W1_LR.old = { id: order.id, total: Number(order.order_total) || 0, shipping: Number(order.shipping_cost) || 0, discount: Number(order.discount_amount) || 0, sig: w1LrSig(), lines: currentOrderCart.map(function (c, i) { const it = items[i]; return it && it.line_total != null ? { item: c, total: Number(it.line_total), discount: Number(it.discount_amount) || 0 } : null; }) }; }
 function w1LrKept() { const k = W1_LR.old; return W1_LR.flag && k && currentEditingOrderId === k.id && k.sig === w1LrSig() ? k : null; }
@@ -15799,6 +15800,7 @@ window.updateDebtPaymentPreview = function() {
 };
 
 window.recordDebtPayment = async function() {
+  const debtOrders = currentDebtDetailOrders;   // this customer's orders, also when another customer is opened while the payment is being saved
   const phone = currentDebtDetailPhone;
   const raw = document.getElementById('debt-payment-amount-input').value.trim().replace(/[^\d.-]/g, '');
   const amount = raw === '' ? NaN : Number(raw);
@@ -15814,7 +15816,8 @@ window.recordDebtPayment = async function() {
   try {
     // Log the payment itself as a permanent record — "on this date, this
     // much was paid" — independent of how it gets allocated below.
-    if ((await w1SwTry('logDebtPayment', { phone: phone, amount: amount })) === null) await fetch(SUPABASE_URL + '/rest/v1/debt_payments', {
+    const logged = await w1SwTry('logDebtPayment', { phone: phone, amount: amount });
+    if (logged === null) await fetch(SUPABASE_URL + '/rest/v1/debt_payments', {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID, phone, amount, payment_date: new Date().toISOString() })
@@ -15824,8 +15827,8 @@ window.recordDebtPayment = async function() {
     // updating each order's amount_received until the payment is used up —
     // this is what actually keeps the debt total accurate everywhere else
     // in the app, since debt is always order_total minus amount_received.
-    let remainingToAllocate = amount;
-    for (const o of currentDebtDetailOrders) {
+    let remainingToAllocate = logged && typeof logged.left === 'number' ? logged.left : amount;   // left: the rest of a payment that was logged before (W1_DP)
+    for (const o of (W1_DP.flag ? debtOrders : currentDebtDetailOrders)) {
       if (remainingToAllocate <= 0) break;
       const applyToThis = Math.min(remainingToAllocate, o.remaining);
       const newAmountReceived = (o.order_total || 0) - (o.remaining - applyToThis);
@@ -20299,7 +20302,7 @@ async function w1SwTry(action, extra) {
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') { W1_SW.pausedUntil = Date.now() + W1_SW_PAUSE_MS; return null; }
-    throw w1SwErr(code === 'not_logged_in' ? W1_SW_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_SW_TEXT.failed));
+    const no = w1SwErr(code === 'not_logged_in' ? W1_SW_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_SW_TEXT.failed)); no.code = code; throw no;
   }
   return j;
 }
@@ -28970,13 +28973,13 @@ window.fetch = function(url, init) {
 <!-- w1-debt-once:js:start - A debt payment is logged once: a one-time id, the payments are read before and after a lost answer, and a second tap never logs the same payment again -->
 <script>
 // Works only with the door answers switch (W1_DR.flag) ON too, because that one says for certain when nothing was sent. The door gets requestId, the same for every try of one payment, so it can ignore a repeat.
-const W1_DP = { flag: false, waitMs: 3000, tries: {}, now: null };
+const W1_DP = { flag: true, waitMs: 3000, tries: {}, now: null };
 const W1_DP_TEXT = {
-  en: { no: 'The payment is not saved. Tap the button again to save it.', unsure: 'We do not know yet if the payment was saved. Check your internet connection and tap the button again: the payments are checked first, so it is never saved twice.' },
-  ar: { no: '\u0644\u0645 \u062a\u064f\u062d\u0641\u0638 \u0627\u0644\u062f\u0641\u0639\u0629. \u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0644\u062d\u0641\u0638\u0647\u0627.', unsure: '\u0644\u0627 \u0646\u0639\u0631\u0641 \u0628\u0639\u062f \u0625\u0646 \u062d\u064f\u0641\u0638\u062a \u0627\u0644\u062f\u0641\u0639\u0629. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u062a\u0635\u0627\u0644 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0646\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u062f\u0641\u0639\u0627\u062a \u0623\u0648\u0644\u0627\u064b\u060c \u0644\u0630\u0644\u0643 \u0644\u0646 \u062a\u064f\u062d\u0641\u0638 \u0645\u0631\u062a\u064a\u0646.' },
-  es: { no: 'El pago no se guard\u00f3. Toca el bot\u00f3n otra vez para guardarlo.', unsure: 'A\u00fan no sabemos si el pago se guard\u00f3. Comprueba tu conexi\u00f3n y toca el bot\u00f3n otra vez: primero se revisan los pagos, as\u00ed que nunca se guarda dos veces.' },
-  fr: { no: 'Le paiement n\u2019est pas enregistr\u00e9. Appuyez \u00e0 nouveau sur le bouton pour l\u2019enregistrer.', unsure: 'Nous ne savons pas encore si le paiement est enregistr\u00e9. V\u00e9rifiez votre connexion et appuyez \u00e0 nouveau : les paiements sont v\u00e9rifi\u00e9s d\u2019abord, il n\u2019est donc jamais enregistr\u00e9 deux fois.' },
-  tr: { no: '\u00d6deme kaydedilmedi. Kaydetmek i\u00e7in d\u00fc\u011fmeye tekrar dokunun.', unsure: '\u00d6demenin kaydedilip kaydedilmedi\u011fini hen\u00fcz bilmiyoruz. \u0130nternet ba\u011flant\u0131n\u0131z\u0131 kontrol edip d\u00fc\u011fmeye tekrar dokunun: \u00f6nce \u00f6demeler kontrol edilir, bu y\u00fczden iki kez kaydedilmez.' }
+  en: { open: 'A payment of {n} for this customer was already saved, but the invoices were not all updated. {m} of it is not on the invoices yet.\n\nOK = finish that payment (nothing is saved twice).\nCancel = this is a new payment.', no: 'The payment is not saved. Tap the button again to save it.', unsure: 'We do not know yet if the payment was saved. Check your internet connection and tap the button again: the payments are checked first, so it is never saved twice.' },
+  ar: { open: '\u062a\u0645 \u062d\u0641\u0638 \u062f\u0641\u0639\u0629 \u0628\u0642\u064a\u0645\u0629 {n} \u0644\u0647\u0630\u0627 \u0627\u0644\u0639\u0645\u064a\u0644 \u0645\u0646 \u0642\u0628\u0644\u060c \u0644\u0643\u0646 \u0644\u0645 \u064a\u062a\u0645 \u062a\u062d\u062f\u064a\u062b \u0643\u0644 \u0627\u0644\u0641\u0648\u0627\u062a\u064a\u0631. \u0645\u0646\u0647\u0627 {m} \u0644\u0645 \u062a\u064f\u0633\u062c\u064e\u0651\u0644 \u0639\u0644\u0649 \u0627\u0644\u0641\u0648\u0627\u062a\u064a\u0631 \u0628\u0639\u062f.\n\n\u0645\u0648\u0627\u0641\u0642 = \u0625\u0643\u0645\u0627\u0644 \u062a\u0644\u0643 \u0627\u0644\u062f\u0641\u0639\u0629 (\u0644\u0627 \u064a\u064f\u062d\u0641\u0638 \u0634\u064a\u0621 \u0645\u0631\u062a\u064a\u0646).\n\u0625\u0644\u063a\u0627\u0621 = \u0647\u0630\u0647 \u062f\u0641\u0639\u0629 \u062c\u062f\u064a\u062f\u0629.', no: '\u0644\u0645 \u062a\u064f\u062d\u0641\u0638 \u0627\u0644\u062f\u0641\u0639\u0629. \u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0644\u062d\u0641\u0638\u0647\u0627.', unsure: '\u0644\u0627 \u0646\u0639\u0631\u0641 \u0628\u0639\u062f \u0625\u0646 \u062d\u064f\u0641\u0638\u062a \u0627\u0644\u062f\u0641\u0639\u0629. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u062a\u0635\u0627\u0644 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0646\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u062f\u0641\u0639\u0627\u062a \u0623\u0648\u0644\u0627\u064b\u060c \u0644\u0630\u0644\u0643 \u0644\u0646 \u062a\u064f\u062d\u0641\u0638 \u0645\u0631\u062a\u064a\u0646.' },
+  es: { open: 'Ya se guard\u00f3 un pago de {n} de este cliente, pero no se actualizaron todas las facturas. {m} de ese pago a\u00fan no est\u00e1 en las facturas.\n\nAceptar = terminar ese pago (nada se guarda dos veces).\nCancelar = es un pago nuevo.', no: 'El pago no se guard\u00f3. Toca el bot\u00f3n otra vez para guardarlo.', unsure: 'A\u00fan no sabemos si el pago se guard\u00f3. Comprueba tu conexi\u00f3n y toca el bot\u00f3n otra vez: primero se revisan los pagos, as\u00ed que nunca se guarda dos veces.' },
+  fr: { open: 'Un paiement de {n} de ce client est d\u00e9j\u00e0 enregistr\u00e9, mais toutes les factures n\u2019ont pas \u00e9t\u00e9 mises \u00e0 jour. {m} de ce paiement ne figure pas encore sur les factures.\n\nOK = terminer ce paiement (rien n\u2019est enregistr\u00e9 deux fois).\nAnnuler = c\u2019est un nouveau paiement.', no: 'Le paiement n\u2019est pas enregistr\u00e9. Appuyez \u00e0 nouveau sur le bouton pour l\u2019enregistrer.', unsure: 'Nous ne savons pas encore si le paiement est enregistr\u00e9. V\u00e9rifiez votre connexion et appuyez \u00e0 nouveau : les paiements sont v\u00e9rifi\u00e9s d\u2019abord, il n\u2019est donc jamais enregistr\u00e9 deux fois.' },
+  tr: { open: 'Bu m\u00fc\u015fterinin {n} tutar\u0131ndaki \u00f6demesi zaten kaydedildi, ancak faturalar\u0131n hepsi g\u00fcncellenmedi. Bunun {m} kadar\u0131 hen\u00fcz faturalara i\u015flenmedi.\n\nTamam = o \u00f6demeyi tamamla (hi\u00e7bir \u015fey iki kez kaydedilmez).\n\u0130ptal = bu yeni bir \u00f6deme.', no: '\u00d6deme kaydedilmedi. Kaydetmek i\u00e7in d\u00fc\u011fmeye tekrar dokunun.', unsure: '\u00d6demenin kaydedilip kaydedilmedi\u011fini hen\u00fcz bilmiyoruz. \u0130nternet ba\u011flant\u0131n\u0131z\u0131 kontrol edip d\u00fc\u011fmeye tekrar dokunun: \u00f6nce \u00f6demeler kontrol edilir, bu y\u00fczden iki kez kaydedilmez.' }
 };
 function w1DpError(key) { return w1SwErr((W1_DP_TEXT[currentLang] || W1_DP_TEXT.en)[key]); }
 function w1DpId() { return window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); }
@@ -28988,25 +28991,34 @@ async function w1DpCount(phone, amount) {
   } catch (e) { return null; }
 }
 async function w1DpSaved(t, phone, amount) { const n = await w1DpCount(phone, amount); return n === null ? null : n > t.before; }
-async function w1DpAfterLoss(t, phone, amount, text) {
+async function w1DpAfterLoss(t, phone, amount, text, code) {
   let s = await w1DpSaved(t, phone, amount); if (s === false) { await new Promise(function(ok) { setTimeout(ok, W1_DP.waitMs); }); s = await w1DpSaved(t, phone, amount); }
   if (s === true) { t.saved = true; return { ok: true }; }
-  if (s === false && text) throw w1SwErr(text); throw w1DpError(s === false ? 'no' : 'unsure');
+  if (s === false && text) { if (['bad_input', 'not_logged_in', 'undo_unavailable'].indexOf(code) >= 0 && !t.unclear) t.sent = false; else t.unclear = true; throw w1SwErr(text); }   // refused before anything was written: this try is over; any other refusal may still have saved it
+  t.unclear = true; throw w1DpError(s === false ? 'no' : 'unsure');
 }
+// What the orders already got of a payment that was logged but not finished: how much less is open on them now.
+function w1DpGot(t, orders) { return t.orders.reduce(function(sum, o) { const n = orders.find(function(x) { return x.id === o.id; }); return sum + Math.max(0, o.remaining - (n ? n.remaining : 0)); }, 0); }
 async function w1DpLog(before, extra) {
-  const phone = extra.phone; const amount = extra.amount; const key = phone + '|' + amount; let t = W1_DP.tries[key];
-  if (!t || t.screen !== currentDebtDetailOrders) {   // a new payment: the debt screen was loaded again since the last try
-    const n = await w1DpCount(phone, amount); if (n === null) throw w1DpError('no');
-    t = W1_DP.tries[key] = { id: w1DpId(), before: n, screen: currentDebtDetailOrders, saved: false, sent: false };
+  const phone = extra.phone; const amount = extra.amount; const key = phone + '|' + amount; const screen = currentDebtDetailOrders; let t = W1_DP.tries[key];
+  if (t && t.sent && t.screen !== screen) {   // the debt screen was loaded again and the last try was not finished: that payment goes on, or this is a new one; the seller says which
+    if (!t.saved) { const s = await w1DpSaved(t, phone, amount); if (s === null) throw w1DpError('unsure'); t.saved = s; if (!s) { t.screen = screen; t.orders = screen; } }   // not saved: the same payment is tried again with the same id
+    const left = Math.max(0, amount - w1DpGot(t, screen)); if (t.saved && confirm((W1_DP_TEXT[currentLang] || W1_DP_TEXT.en).open.replace('{n}', w1CurOwn(amount, cachedSellerCurrency)).replace('{m}', w1CurOwn(left, cachedSellerCurrency)))) { t.left = left; t.screen = screen; }
+  }
+  if (!t || t.screen !== screen) {   // a new payment
+    const n = await w1DpCount(phone, amount); if (n === null) { let k = null; try { k = await getValidAuthToken(); } catch (e) { k = null; } throw k ? w1DpError('no') : w1SwErr(W1_SW_TEXT.relogin); }
+    t = W1_DP.tries[key] = { id: w1DpId(), before: n, screen: screen, orders: screen, left: amount, saved: false, sent: false };
   } else if (!t.saved && t.sent) { const s = await w1DpSaved(t, phone, amount); if (s === null) throw w1DpError('unsure'); t.saved = s; }
-  W1_DP.now = key; if (t.saved) return { ok: true, undoId: t.undoId };
+  W1_DP.now = key; if (t.saved) return { ok: true, undoId: t.undoId, left: t.left };
   t.sent = true; let r;
   try { r = await before('logDebtPayment', { phone: phone, amount: amount, requestId: t.id }); } catch (e) {
-    const lost = Object.keys(W1_DR_LOST).some(function(k) { return W1_DR_LOST[k] === e.message; }); return w1DpAfterLoss(t, phone, amount, lost ? '' : e.message);
+    const lost = Object.keys(W1_DR_LOST).some(function(k) { return W1_DR_LOST[k] === e.message; }); return w1DpAfterLoss(t, phone, amount, lost ? '' : e.message, e.code);
   }
-  if (r === null) {   // the door is off and nothing was sent: the older way, once
+  if (r === null) {   // the door is off: the older way, once. A door that stopped while it was working looks the same, so the payments are read first.
+    let s = await w1DpSaved(t, phone, amount); if (s === false) { await new Promise(function(ok) { setTimeout(ok, W1_DP.waitMs); }); s = await w1DpSaved(t, phone, amount); }
+    if (s === null) throw w1DpError('unsure'); if (s) { t.saved = true; return { ok: true }; }
     let d; try { d = await fetch(SUPABASE_URL + '/rest/v1/debt_payments', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' }, body: JSON.stringify({ seller_id: SELLER_CHAT_ID, phone: phone, amount: amount, payment_date: new Date().toISOString() }) }); } catch (e) { return w1DpAfterLoss(t, phone, amount, ''); }
-    if (!d.ok) throw w1DpError('no');
+    if (!d.ok) { t.unclear = true; throw w1DpError('no'); }
   }
   t.saved = true; t.undoId = r && r.undoId; return { ok: true, undoId: t.undoId };
 }
@@ -29025,16 +29037,15 @@ window.recordDebtPayment = async function() {
 <!-- w1-meta-busy:js:start - Ads setup and Ads changes: show the "Meta is busy" words of the door and hold the buttons until the wait is over -->
 <script>
 // The doors seller-ads-setup and seller-ads-changes (F2, switch ADS_META_READ_REUSE) may answer { ok:false, code:'meta_busy', message, retryAfterSeconds }.
-// Then the message is shown as it is, the steps and ticks stay as they were, and the buttons that ask Meta again are held until the wait is over.
-// Nothing is ever sent again by itself. Confirm and Cancel of an open change are not held. With the switch off both screens work exactly as before.
+// Then the message is shown as it is, the steps and ticks stay as they were, and in the setup the buttons that ask Meta again are held until the wait is over.
+// Nothing is ever sent again by itself. In Ads changes nothing is held: a seller can always try to pause an ad or lower a budget. With the switch off both screens work exactly as before.
 const W1_MB = { flag: false, code: 'meta_busy', maxWait: 3600, as: { until: 0, answer: null, timer: 0 }, acg: { until: 0, answer: null, timer: 0 } };
 const W1_MB_TEXT = { again: 'Try again', busy: 'Facebook is busy with too many requests right now. Nothing was changed. Try again in a moment.' };
 function w1MbWaiting(k) { return W1_MB.flag && Date.now() < W1_MB[k].until; }
 function w1MbWords(r) { return r && typeof r.message === 'string' && r.message ? r.message.slice(0, 400) : W1_MB_TEXT.busy; }
 function w1MbButtons(k) {
   if (k === 'as') return Array.from(document.querySelectorAll('#w1-as-card button'));
-  const keep = [W1_ACG_TEXT.cancel, W1_ACG_TEXT.refresh]; const panel = document.getElementById('w1-acg-panel');
-  return Array.from(document.querySelectorAll('[data-w1-acg]')).filter(function (b) { return keep.indexOf(b.getAttribute('data-w1-acg')) < 0 && !(panel && panel.contains(b)); });
+  return [];   // changes are never held: the seller must always be able to pause an ad or lower a budget (the door says the same)
 }
 // Holds the buttons that are on the screen now; only a button held here is freed again.
 function w1MbHold(k) { if (w1MbWaiting(k)) w1MbButtons(k).forEach(function (b) { if (!b.disabled) { b.disabled = true; b.setAttribute('data-w1-mb', k); } }); }
@@ -29065,7 +29076,6 @@ function w1MbNote(k, r) {
   const cgCall = window.w1AcgCall; const cgText = window.w1AcgErrorText; const cgMsg = window.w1AcgMsg;
   if ([cgCall, cgText, cgMsg].every(function (f) { return typeof f === 'function'; })) {
     window.w1AcgCall = async function (action) {
-      if (action === 'prepare' && w1MbWaiting('acg')) return W1_MB.acg.answer;
       const r = await cgCall.apply(this, arguments); if (W1_MB.flag && r && r.code === W1_MB.code) w1MbNote('acg', r); return r;
     };
     window.w1AcgErrorText = function (r) { return W1_MB.flag && r && r.code === W1_MB.code ? w1MbWords(r) : cgText.apply(this, arguments); };
@@ -29101,7 +29111,7 @@ function w1MbNote(k, r) {
 // Doors (F3a, branch claude/shipping-finish, all off): shipping-order-flow { action:'list', filter, limit } -> { counts, orders }; shipping-carrier-api { action:'printPack', connectionId, orderIds } and
 // { action:'parcelHelp', connectionId, trackingNumber } -> { status, problem, fixes, notes, contact }. A fix is started with the body the door gave; it answers with a preview and a one-use token, and only the
 // seller's Confirm on that preview does it, once. No seller id is sent. Nothing is saved on this device.
-const W1_OS = { flag: false, seq: 0, tab: 'all', busy: false, picked: {}, urls: [] };
+const W1_OS = { flag: false, seq: 0, tab: 'all', busy: false, picked: {}, who: {}, urls: [] };
 const W1_OS_DOOR = {
   base: 'https://sparklly.site/webhook/', flow: 'shipping-order-flow', carrier: 'shipping-carrier-api', actions: 'shipping-actions', limit: 50, maxPrint: 20,
   tabs: ['all', 'waiting', 'sent', 'on_the_way', 'problem', 'delivered'], asks: { addressText: { area: true, max: 400 }, date: { type: 'date', max: 10 } }
@@ -29124,8 +29134,11 @@ function w1OsStr(v, n) { return typeof v === 'string' || typeof v === 'number' ?
 function w1OsNote(t, bad) { const n = document.getElementById('w1os-note'); if (n) { n.textContent = t || ''; n.className = bad ? 'err' : ''; } }
 function w1OsDate(v) { const d = new Date(v); return !v || isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
 function w1OsLink(href, text, name) { const ok = /^(https:\/\/|tel:|mailto:)/i.test(w1OsStr(href, 2000)); if (!ok) return null; const a = w1OsEl('a', text, 'w1os-btn'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('data-w1os', name); return a; }
+// The shipping door names its own pages with a slash (shipping/carrier-api); the address has a dash.
+function w1OsDoor(name) { return w1OsStr(name, 60).replace('/', '-'); }
 // The door's answer, or an Error with plain words. sent:true on the error means that the request may have arrived.
-async function w1OsCall(door, body) {
+async function w1OsCall(name, body) {
+  const door = w1OsDoor(name);
   const fail = function (m, sent) { const e = new Error(m); e.sent = sent === true; return e; };
   const token = await getValidAuthToken(); if (!token) throw fail(W1_OS_TEXT.relogin);
   let r; try { r = await fetch(W1_OS_DOOR.base + door, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: token })) }); } catch (e) { throw fail(W1_OS_TEXT.noConnection, true); }
@@ -29153,9 +29166,16 @@ function w1OsList(tab) {
     w1OsDrawTabs(j.counts); const rows = Array.isArray(j.orders) ? j.orders.filter(function (o) { return o && w1OsStr(o.orderId); }) : [];
     if (!rows.length) { body.appendChild(w1OsEl('p', W1_OS_TEXT.none, 'w1os-sub')); return; }
     if (rows.some(function (o) { return o.connectionId && o.trackingNumber; })) { const p = w1OsBtn(W1_OS_TEXT.printMany, function () { w1OsPrint(Object.keys(W1_OS.picked).map(function (k) { return W1_OS.picked[k]; })); }, 'print-many'); p.disabled = true; body.appendChild(p); }
-    rows.forEach(function (o) { body.appendChild(w1OsRow(o)); });
+    rows.forEach(function (o) { body.appendChild(w1OsRow(o)); }); w1OsWho(rows, body);
     if (j.truncated === true) body.appendChild(w1OsEl('p', W1_OS_TEXT.more, 'w1os-sub'));
   }, false);
+}
+// Who and what each order is (customer number, product), from the seller's own orders. Not readable: the rows stay as they are.
+async function w1OsWho(rows, body) {
+  const ids = rows.map(function (o) { return w1OsStr(o.orderId, 80); }).filter(function (x) { return /^[\w-]+$/.test(x); }); if (!ids.length) return; let list;
+  try { const r = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&id=in.(' + ids.join(',') + ')&select=id,phone,product_name', { headers: { apikey: SUPABASE_ANON_KEY } }); list = r.ok ? await r.json() : null; } catch (e) { list = null; }
+  if (!Array.isArray(list)) return;
+  list.forEach(function (x) { const c = Array.from(body.children).find(function (e) { return e.getAttribute('data-order') === String(x.id); }); const t = [w1OsStr(x.phone, 40), w1OsStr(x.product_name, 160)].filter(Boolean).join(' | '); if (t) W1_OS.who[String(x.id)] = t; if (c && t && !c.querySelector('.w1os-who')) c.insertBefore(w1OsEl('div', t, 'w1os-who'), c.firstChild.nextSibling); });
 }
 function w1OsRow(o) {
   const T = W1_OS_TEXT; const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); const id = w1OsStr(o.orderId, 80); const line = function (t, cls) { if (t) c.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
@@ -29183,7 +29203,7 @@ function w1OsPrint(list) {
     all.forEach(function (j) {
       if (j.message) body.appendChild(w1OsEl('p', w1OsStr(j.message), j.bad ? 'w1os-bad' : 'w1os-sub'));
       (Array.isArray(j.orders) ? j.orders : []).forEach(function (o) {
-        const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); c.appendChild(w1OsEl('div', T.order + w1OsStr(o.orderId, 80))); const bar = w1OsEl('div', '', 'w1os-bar'); const pages = Array.isArray(o.pages) ? o.pages : [];
+        const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); c.appendChild(w1OsEl('div', T.order + w1OsStr(o.orderId, 80))); if (W1_OS.who[o.orderId]) c.appendChild(w1OsEl('div', W1_OS.who[o.orderId], 'w1os-who')); const bar = w1OsEl('div', '', 'w1os-bar'); const pages = Array.isArray(o.pages) ? o.pages : [];
         const url = w1OsPdf(o.pdfBase64); if (url) { const a = w1OsEl('a', pages.indexOf('invoice') >= 0 ? T.openBoth : T.openLabel, 'w1os-btn main'); a.href = url; a.target = '_blank'; a.setAttribute('data-w1os', 'pdf'); bar.appendChild(a); }
         if (pages.indexOf('invoice') < 0 || !url) { const i = w1OsLink(o.invoiceUrl, T.openInvoice, 'invoice'); if (i) bar.appendChild(i); }
         const own = w1OsLink(o.link, T.ownLabel, 'own-label'); if (own) bar.insertBefore(own, bar.firstChild);
@@ -29210,7 +29230,7 @@ function w1OsHelp(o, after) {
   }, true);
 }
 // Only a fix whose door and boxes this screen knows gets a button (an edit needs the list of its fields).
-function w1OsCanFix(f) { return !!f && !!f.body && typeof f.body === 'object' && !!w1OsStr(f.text) && [W1_OS_DOOR.carrier, W1_OS_DOOR.actions].indexOf(f.door) >= 0 && (Array.isArray(f.asks) ? f.asks : []).every(function (a) { return a === 'changes' ? Array.isArray(f.fields) && f.fields.length > 0 : Object.prototype.hasOwnProperty.call(W1_OS_DOOR.asks, a); }); }
+function w1OsCanFix(f) { return !!f && !!f.body && typeof f.body === 'object' && !!w1OsStr(f.text) && [W1_OS_DOOR.carrier, W1_OS_DOOR.actions].indexOf(w1OsDoor(f.door)) >= 0 && (Array.isArray(f.asks) ? f.asks : []).every(function (a) { return a === 'changes' ? Array.isArray(f.fields) && f.fields.length > 0 : Object.prototype.hasOwnProperty.call(W1_OS_DOOR.asks, a); }); }
 function w1OsFix(o, f) {
   const asks = Array.isArray(f.asks) ? f.asks : []; if (!asks.length) return w1OsPrepare(o, f, {}, {}); if (asks.indexOf('changes') >= 0) return w1OsEdit(o, f, {}, [], '');
   w1OsForm(o, f.text, asks.map(function (a) { return { id: a, text: W1_OS_TEXT.asks[a], kind: W1_OS_DOOR.asks[a] }; }), function (v) { w1OsPrepare(o, f, v, v); });
@@ -29306,11 +29326,19 @@ document.addEventListener('DOMContentLoaded', function () {
 const W1_CP = { flag: false, turn: 0 };
 const W1_CP_TEXT = {
   title: 'Special price for this customer', one: ' for one ', of: ' of ', piece: 'piece', next: 'For the next order only.', remove: 'Remove', sure: 'Remove this special price? Your list price counts again.',
-  yes: 'Yes, use this price', skip: 'No special price', save: 'Save this price', wrote: 'You wrote: ', product: 'Product', price: 'Price for one', currency: 'Currency', choose: 'Choose...', fill: 'Choose the product, the price and the currency first.', noProducts: 'Your products could not be loaded. Close the customer and open it again.'
+  yes: 'Yes, use this price', skip: 'No special price', save: 'Save this price', wrote: 'You wrote: ', product: 'Product', price: 'Price for one', currency: 'Currency', choose: 'Choose...', fill: 'Choose the product, the price and the currency first.', which: 'Which price do you mean?', noCurrency: 'Choose the currency you sell in first (Settings, Currency).', noProducts: 'Your products could not be loaded. Close the customer and open it again.'
 };
+// Digits of any alphabet, and a comma as the decimal sign where it can mean nothing else ("1,5", "1,25"). "1,500" can be two prices: it stays, and w1CpTwo asks the seller.
+function w1CpNum(v) {
+  let s = String(v || '').trim().replace(/\p{Nd}/gu, function(c) { let n = c.codePointAt(0); let d = 0; while (d < 9 && /\p{Nd}/u.test(String.fromCodePoint(n - 1))) { n--; d++; } return String(d); }).replace('\u066b', '.').replace('\u060c', ',');
+  if (/^\d{1,3}(\.\d{3}){2,}$/.test(s) || /^\d{1,3}(,\d{3}){2,}$/.test(s)) return s.replace(/[.,]/g, '');   // 1.250.000: only thousands look like this
+  return /^\d+,\d{1,2}$/.test(s) ? s.replace(',', '.') : s;
+}
+// "25.000" or "1,500": twenty-five or twenty-five thousand, by country. Both readings, for the seller to choose; null when there is only one.
+function w1CpTwo(v, currency) { return w1PqRead(v, currency).two || null; }   // the shared reader (block w1-price-question)
 function w1CpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1CpBtn(text, name, fn, main) { const b = w1CpEl('button', text, main ? 'main' : ''); b.type = 'button'; b.setAttribute('data-w1cp', name); b.addEventListener('click', fn); return b; }
-async function w1CpLoad(phone, turn, say, bad) {
+async function w1CpLoad(phone, turn, say, bad, typed) {   // typed: what the seller filled in, kept after a refusal
   let j; try { j = await w1CuCall('priceGet', { phone: phone }); } catch (e) { if (e && e.code === 'read_failed') { j = { prices: [] }; say = say || e.message; bad = true; } else if (say) { j = { prices: [] }; } else return; }
   const s = j.suggestion && typeof j.suggestion === 'object' ? j.suggestion : null; let all = null;
   if (s && s.ready !== true) { try { all = await sb('seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&select=id,product_name&order=product_name.asc&limit=1000'); } catch (e) { all = null; } }
@@ -29318,7 +29346,7 @@ async function w1CpLoad(phone, turn, say, bad) {
   const prices = Array.isArray(j.prices) ? j.prices : []; if (!prices.length && !s && !say) return;
   const T = W1_CP_TEXT; const box = w1CpEl('div', '', 'profile-section'); box.id = 'w1cp'; box.appendChild(w1CpEl('h3', T.title)); const note = w1CpEl('p', say || '', 'w1cp-note' + (bad ? ' err' : '')); note.setAttribute('role', 'status');
   // One change at a time; afterwards the card is read again, so it always shows what is really saved.
-  const act = async function(action, extra) { box.querySelectorAll('button').forEach(function(b) { b.disabled = true; }); let m; let err = false; try { m = (await w1CuCall(action, Object.assign({ phone: phone }, extra))).message; } catch (e) { m = e.message; err = true; } if (turn === W1_CP.turn) await w1CpLoad(phone, turn, m, err); };
+  const act = async function(action, extra, form) { box.querySelectorAll('button').forEach(function(b) { b.disabled = true; }); let m; let err = false; try { m = (await w1CuCall(action, Object.assign({ phone: phone }, extra))).message; } catch (e) { m = e.message; err = true; } if (turn === W1_CP.turn) await w1CpLoad(phone, turn, m, err, err ? form : null); };
   prices.forEach(function(p) { const r = w1CpEl('div', '', 'w1cp-row'); r.appendChild(w1CpEl('span', String(p.text || '') + T.one + (p.unit || T.piece) + T.of + String(p.product || '') + '. ' + T.next)); r.appendChild(w1CpBtn(T.remove, 'remove', function() { if (confirm(T.sure)) act('priceRemove', { priceId: p.id }); })); box.appendChild(r); });
   if (s) {
     const amounts = Array.isArray(s.amounts) ? s.amounts : []; const products = Array.isArray(s.products) ? s.products : []; box.appendChild(w1CpEl('p', String(s.text || ''))); const bar = w1CpEl('div', '', 'w1cp-row');
@@ -29330,7 +29358,10 @@ async function w1CpLoad(phone, turn, say, bad) {
       const pr = field('product', document.createElement('select')); pr.appendChild(new Option(T.choose, '')); known.concat(rest).forEach(function(p) { pr.appendChild(new Option(p.name, p.id)); }); if (known.length === 1) pr.value = known[0].id; if (!known.length && !all) box.appendChild(w1CpEl('p', T.noProducts, 'w1cp-note err'));
       const am = field('price', document.createElement('input')); am.inputMode = 'decimal'; am.maxLength = 20; const only = amounts.length === 1 ? amounts[0] : null; if (only && only.price) am.value = String(only.price);
       const cu = field('currency', document.createElement('select')); cu.appendChild(new Option(T.choose, '')); const list = Array.isArray(j.currencies) ? j.currencies : []; list.forEach(function(c) { cu.appendChild(new Option(c, c)); }); if (only && only.currency) cu.value = only.currency; else if (list.length === 1) cu.value = list[0];
-      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } act('priceSave', { productId: pr.value, price: am.value.trim(), currency: cu.value }); }, true));
+      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } const save = function(price) { act('priceSave', { productId: pr.value, price: price, currency: cu.value }, { product: pr.value, price: am.value, currency: cu.value }); }; const two = w1CpTwo(am.value, cu.value); if (!two) { save(w1CpNum(am.value)); return; }
+        note.className = 'w1cp-note'; note.textContent = T.which + ' ';   /* no thousands sign: it is read differently by country */ two.forEach(function(v, i) { note.appendChild(w1CpBtn(v + ' ' + cu.value, 'two-' + i, function() { save(v); })); }); }, true));
+      const old = function() { if (note.querySelector('button')) note.textContent = ''; }; am.addEventListener('input', old); [pr, cu].forEach(function(e) { e.addEventListener('change', old); });   // a changed box: the question was about the old values
+      if (typed) { pr.value = typed.product; am.value = typed.price; cu.value = typed.currency; } if (!list.length) box.appendChild(w1CpEl('p', T.noCurrency, 'w1cp-note err'));
     }
     bar.appendChild(w1CpBtn(T.skip, 'skip', function() { act('priceSkip', {}); })); box.appendChild(bar);
   }
@@ -29366,7 +29397,7 @@ async function w1CpLoad(phone, turn, say, bad) {
 // Asked only after the seller turned the AI on (for everybody: the whole list; for one chat: that customer only). The AI answers nobody before the seller's own tap here. Off at the door = nothing is shown.
 const W1_WL = { flag: false, turn: 0, only: null, atOnce: 10 };
 const W1_WL_TEXT = {
-  title: 'Customers waiting for an answer', intro: 'These customers wrote while the AI was off. Choose who the AI answers now.', close: 'Close', done: 'Done', again: 'Refresh', go: 'Let the AI answer', one: ' message, since ', many: ' messages, since ', started: 'The AI is answering.', most: 'One tap can start at most this many answers: ', sending: 'Starting...', none: 'Nobody is waiting for an answer.', noTap: 'The AI cannot answer these customers now. The reason is next to each name.'
+  title: 'Customers waiting for an answer', intro: 'These customers have no answer yet. Choose who the AI answers now.', close: 'Close', done: 'Done', again: 'Refresh', go: 'Let the AI answer', one: ' message, since ', many: ' messages, since ', started: 'The AI is answering.', most: 'One tap can start at most this many answers: ', sending: 'Starting...', none: 'Nobody is waiting for an answer.', noTap: 'The AI cannot answer these customers now. The reason is next to each name.'
 };
 function w1WlEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
 function w1WlBtn(text, id, fn, main) { const b = w1WlEl('button', text, 'w1wl-btn' + (main ? ' main' : ''), id); b.type = 'button'; b.addEventListener('click', fn); return b; }
@@ -29412,7 +29443,7 @@ async function w1WlGo() {
 <script>
 // OFF: every screen is exactly as before. ON: `more: true` of the chat list and of a business chat shows one short line, and the note of an
 // answer that was not confirmed gets the same Undo button as a saved change, when the server gives an undoId.
-const W1_SV = { flag: false, errors: { chats: null, business: null }, moreMessages: false };
+const W1_SV = { flag: true, errors: { chats: null, business: null }, moreMessages: false };
 const W1_SV_TEXT = { chats: 'Older chats are not shown.', messages: 'Older messages are not shown.' };
 function w1SvLine(id, text) { const d = document.createElement('div'); d.id = id; d.textContent = text; d.style.cssText = 'text-align:center;color:var(--text-muted);font-size:12.5px;padding:10px;'; return d; }
 function w1SvKeep(kind, e, door) { W1_SV.errors[kind] = W1_SV.flag && e && e.code === 'unconfirmed' && typeof e.undoId === 'string' && e.undoId ? { text: e.message, id: e.undoId, door: door || '' } : null; }
@@ -29574,10 +29605,12 @@ const W1_AF_KINDS = {   // what the Seller Files door takes for an Inbox answer
   picture: { accept: 'image/*', types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] }, video: { accept: 'video/*', types: ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp'] },
   voice: { accept: 'audio/*', types: ['audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/webm'] }, file: { accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt', types: Object.keys(W1_AF_DOCS).map(function (k) { return W1_AF_DOCS[k]; }) }
 };
+W1_AF_KINDS.file.accept += ',' + ['picture', 'video', 'voice'].map(function (k) { return W1_AF_KINDS[k].accept; }).join(',');   // "a file" is any of them: the Agent asks for one card for every kind
+W1_AF_KINDS.file.types = W1_AF_KINDS.file.types.concat(W1_AF_KINDS.picture.types, W1_AF_KINDS.video.types, W1_AF_KINDS.voice.types);
 const W1_AF_PURPOSES = { inbox_answer: { folder: 'inboxAnswer', max: 30 }, invoice_logo: { folder: 'invoiceLogo', max: 5, side: 800, as: 'image/png' }, whatsapp_profile_photo: { folder: 'inboxAnswer', max: 5, side: 1000, as: 'image/jpeg' } };
 const W1_AF_TEXT = {
   picture: 'Attach a picture', video: 'Attach a video', voice: 'Attach a voice note', file: 'Attach a file', invoice_logo: 'Choose the logo', whatsapp_profile_photo: 'Choose the photo', business_data: 'Download my business data', customers: 'Download my customers',
-  bad: 'That file type does not fit here. Please choose another one.', unread: 'This picture cannot be read on this device. Please choose another one.', big: 'That file is too big ({n} MB at most).', uploading: 'Uploading...', ready: 'File ready: ', loading: 'Getting your data...', saved: 'The file is saved on this device.', part: 'The list is longer than one file, so only the first part is in it.',
+  bad: 'That file type does not fit here. Please choose another one.', unread: 'This picture cannot be read on this device. Please choose another one.', big: 'That file is too big ({n} MB at most).', uploading: 'Uploading...', ready: 'File ready: ', waiting: 'The file is ready. It goes to the assistant after the answer that is being written now.', moved: 'Your file was not used, because the chat was changed or opened again. Ask for it once more and attach the file again.', loading: 'Getting your data...', saved: 'The file is saved on this device.', part: 'The list is longer than one file, so only the first part is in it.',
   failed: 'The file could not be uploaded. Nothing was sent or changed.', noData: 'The data could not be read. Please try again.', off: 'This is not available yet.', relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.', phoneNote: 'Your data stays on this device. It is not sent into this chat.'
 };
 function w1AfOn() { return !!(W1_AF.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
@@ -29595,7 +29628,7 @@ async function w1AfRedraw(file, P) {
 }
 async function w1AfUpload(file, purpose, kind) {
   const T = W1_AF_TEXT; const P = W1_AF_PURPOSES[purpose]; const name = String(file.name || 'file').replace(/[\r\n]+/g, ' ').slice(0, 120); const ext = (/\.([a-z0-9]+)$/i.exec(name) || [])[1]; let body = file; let type = String(file.type || '').split(';')[0].trim().toLowerCase();
-  if (P.as) { body = await w1AfRedraw(file, P); type = P.as; } else { if (kind === 'file' && !type && ext) type = W1_AF_DOCS[ext.toLowerCase()] || ''; if (W1_AF_KINDS[kind].types.indexOf(type) < 0) throw new Error(T.bad); }
+  if (P.as) { body = await w1AfRedraw(file, P); type = P.as; } else { if (type === 'audio/x-m4a') type = 'audio/mp4'; if (kind === 'file' && !type && ext) type = W1_AF_DOCS[ext.toLowerCase()] || ''; if (W1_AF_KINDS[kind].types.indexOf(type) < 0) throw new Error(T.bad); }
   if (body.size > P.max * W1_AF_MB) throw new Error(T.big.replace('{n}', P.max));
   let j; try { j = await w1AfPost(W1_AF_DOOR.files, { action: 'signUpload', kind: P.folder, fileName: P.as ? name.replace(/\.[^.]+$/, '') + (P.as === 'image/png' ? '.png' : '.jpg') : name, contentType: type, size: body.size }); } catch (e) { throw new Error(e.message || T.failed); }
   if (typeof j.uploadUrl !== 'string' || !/^https:\/\//.test(j.uploadUrl) || typeof j.path !== 'string' || !j.path) throw new Error(T.failed);
@@ -29612,9 +29645,12 @@ function w1AfAttach(c) {
   const T = W1_AF_TEXT; const purpose = c.purpose; const kind = purpose === 'inbox_answer' ? (Object.prototype.hasOwnProperty.call(W1_AF_KINDS, c.kind) ? c.kind : 'picture') : 'picture'; const s = w1AfShell(c, 'attach_' + purpose, purpose === 'inbox_answer' ? T[kind] : T[purpose]);
   const f = document.createElement('input'); f.type = 'file'; f.style.display = 'none'; f.accept = W1_AF_KINDS[kind].accept; f.setAttribute('data-w1af', 'file'); s.card.appendChild(f); s.b.onclick = function () { if (!W1_AF.busy) f.click(); };
   f.addEventListener('change', async function () {
-    const file = f.files && f.files[0]; if (!file || W1_AF.busy) return; W1_AF.busy = true; s.b.disabled = true; s.say(T.uploading); let up = null;
+    const file = f.files && f.files[0]; if (!file || W1_AF.busy) return; const chat = activeConversationId; const here = function () { return activeConversationId === chat && s.card.isConnected; }; W1_AF.busy = true; s.b.disabled = true; s.say(T.uploading); let up = null;
     try { up = await w1AfUpload(file, purpose, kind); s.b.style.display = 'none'; s.say(T.ready + up.name.slice(0, 80)); } catch (e) { s.say(e.message || T.failed, true); } finally { W1_AF.busy = false; s.b.disabled = false; f.value = ''; }
-    if (up) await w1AfSay('media ref ' + up.path + ' (' + kind + ')' + (purpose === 'inbox_answer' ? '\nfile name: ' + up.name : ''));
+    if (!up) return;
+    if (W1_AT.busy && here()) { s.say(T.waiting); while (W1_AT.busy && here()) await new Promise(function (ok) { setTimeout(ok, 200); }); if (here()) s.say(T.ready + up.name.slice(0, 80)); }
+    if (!here()) { const m = document.getElementById('bc-messages'); if (m) { m.appendChild(w1AtEl('div', T.moved, 'w1at-note')); w1AtScroll(); } return; }   // never into another chat
+    await w1AfSay('media ref ' + up.path + ' (' + kind + ')' + (purpose === 'inbox_answer' ? '\nfile name: ' + up.name : ''));
   });
   return s.card;
 }
@@ -29798,24 +29834,34 @@ async function w1OtLoadCfg() {
     try {
       const url = SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=currency_label,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation'; const r = await w1SrFetch(url, { headers: { apikey: SUPABASE_ANON_KEY } });
       const rows = r && r.ok ? await r.json() : []; const c = Array.isArray(rows) && rows[0] ? rows[0] : {};
-      cfg.show = c.show_alt_currency_in_pos === true; cfg.main = String(c.currency_label || '').trim(); cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = String(c.alt_currency_operation || '');
+      cfg.show = c.show_alt_currency_in_pos === true; cfg.main = String(c.currency_label || '').trim(); cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = String(c.alt_currency_operation || 'multiply');   // the same default as the invoice
     } catch (e) { /* second currency stays off */ }
     if (cfg.show) {
       try {
         const token = await getValidAuthToken();
-        if (token) { const r = await fetch(W1_OT_DOOR.rounding, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: W1_OT_DOOR.roundingGet }) }); if (r.ok) { const j = await r.json(); if (j && j.ok === true && (j.mode === 'up' || j.mode === 'down')) { cfg.mode = j.mode; cfg.step = Number(j.step) || 0; } } }
-      } catch (e) { /* no rounding: exactly as converted */ }
+        if (token) { const r = await fetch(W1_OT_DOOR.rounding, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: W1_OT_DOOR.roundingGet }) }); let j = null; if (r.status !== 503 && r.status !== 404) { try { j = await r.json(); } catch (e) { j = null; } if (j && j.ok === true) { if (j.mode === 'up' || j.mode === 'down') { cfg.mode = j.mode; cfg.step = Number(j.step) || 0; } } else if (!j || (j.error !== 'not_available' && j.error !== 'bad_action')) cfg.unread = true; } }
+      } catch (e) { cfg.unread = true; }
+      if (cfg.unread) cfg.show = false;   // the rounding could not be read (a page that is off means no rounding): no amount instead of one that may be different
     }
-    W1_OT.cfg = cfg; W1_OT.at = Date.now(); W1_OT.busy = null; return cfg;
+    W1_OT.cfg = cfg; W1_OT.at = cfg.show ? Date.now() : Date.now() - 50000; W1_OT.busy = null; return cfg;
   })();
   return W1_OT.busy;
+}
+// One total in the second currency with the seller's rounding. A step that would turn a real amount into 0 is not used for it.
+function w1OtSecond(total, main, label, rate, op, cfg) {
+  const q = { main: main, second: label, rate: rate, operation: op, rounding: { mode: cfg.mode, step: cfg.step } }; const v = w1CurSecond(total, q); if (v === null || Number(v) > 0) return v;
+  q.rounding = null; return w1CurSecond(total, q);
+}
+// The invoice shows the same second-currency total as the list and the order details. Anything missing: the amount the invoice had before.
+function w1OtInvoice(total, snap, was) {
+  const cfg = W1_OT.cfg; if (!W1_OT.flag || !cfg || was === null) return was; if (cfg.unread) return null; const v = w1OtSecond(total, String(snap.from || cfg.main), String(snap.to || ''), Number(snap.rate), snap.op || 'multiply', cfg); return v === null ? was : Number(v);
 }
 function w1OtText(o, cfg) {
   if (!cfg || !cfg.show) return '';
   const snap = o && o.rate_snapshot && typeof o.rate_snapshot === 'object' ? o.rate_snapshot : null;
-  const label = snap && snap.to ? String(snap.to).toUpperCase() : cfg.label; const rate = snap && Number(snap.rate) > 0 ? Number(snap.rate) : cfg.rate; const op = snap && snap.op ? snap.op : cfg.op;
+  const label = snap && snap.to ? String(snap.to).toUpperCase() : cfg.label; const rate = snap && Number(snap.rate) > 0 ? Number(snap.rate) : cfg.rate; const op = snap ? snap.op || 'multiply' : cfg.op;
   const total = Number(o && o.order_total); if (!label || !(rate > 0) || !isFinite(total) || !(total > 0)) return '';
-  const second = w1CurSecond(total, { main: cfg.main, second: label, rate: rate, operation: op, rounding: { mode: cfg.mode, step: cfg.step } }); if (second === null) return '';   // something is missing: no amount, never a guess
+  const second = w1OtSecond(total, snap && snap.from ? String(snap.from) : cfg.main, label, rate, op, cfg); if (second === null) return '';   // something is missing: no amount, never a guess
   return W1_OT_TEXT.total + label + ': ' + w1OtFmt(second, label);
 }
 async function w1OtDecorateList() {
@@ -29830,7 +29876,7 @@ async function w1OtDecorateList() {
   });
 }
 async function w1OtDecorateDetail(orderId) {
-  if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show) return;
+  if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show || currentOrderId !== orderId) return;   // another order was opened meanwhile
   const o = allLoadedOrders.find(function (x) { return x.id === orderId; }); if (!o) return; const t = w1OtText(o, cfg); if (!t) return;
   const box = document.getElementById('order-detail-fields'); if (!box || box.querySelector('.w1ot-alt')) return;
   const rows = box.querySelectorAll('.order-detail-row'); let tr = null; rows.forEach(function (r) { const l = r.querySelector('.label'); if (!tr && l && l.textContent === 'Total') tr = r; }); if (!tr) return;
@@ -29861,10 +29907,19 @@ async function w1OtDecorateDetail(orderId) {
 const W1_SPC = { flag: false, busy: false, p: 'w1spc', act: 'shipping_price_mode', title: 'Shipping price for customer orders' };
 const W1_OCM = { flag: false, busy: false, p: 'w1ocm', act: 'order_change_mode', title: 'When a customer changes or cancels an order' };
 const W1_SPC_URL = 'https://sparklly.site/webhook/seller-order-asks';
-const W1_SPC_TEXT = {
+// In English the choices and questions are the door's own words. In the other languages the two known choices (auto, ask) have their words here; a new choice shows the door's words.
+const W1_SPC_WORDS = {
+en: {
   byDefault: 'This is the default: ', notChosen: '. You have not chosen yet.', loading: 'Loading...', saving: 'Saving...', saved: 'Saved.', undone: 'Undone. It is as it was before.', yes: 'Yes, change it', no: 'Keep it as it is', undo: 'Undo', again: 'Try again',
   unsure: 'No answer came back, so this was read again: what you see now is what is saved.', unread: 'We do not know if the change was saved. Try again to see what is saved now.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'That did not work. Try again in a moment.'
+},
+ar: { byDefault: '\u0647\u0630\u0627 \u0647\u0648 \u0627\u0644\u0625\u0639\u062f\u0627\u062f \u0627\u0644\u0627\u0641\u062a\u0631\u0627\u0636\u064a: ', notChosen: '. \u0644\u0645 \u062a\u062e\u062a\u0631 \u0628\u0639\u062f.', loading: '\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644...', saving: '\u062c\u0627\u0631\u064d \u0627\u0644\u062d\u0641\u0638...', saved: '\u062a\u0645 \u0627\u0644\u062d\u0641\u0638.', undone: '\u062a\u0645 \u0627\u0644\u062a\u0631\u0627\u062c\u0639. \u0639\u0627\u062f \u0643\u0644 \u0634\u064a\u0621 \u0643\u0645\u0627 \u0643\u0627\u0646.', yes: '\u0646\u0639\u0645\u060c \u063a\u064a\u0651\u0631\u0647', no: '\u0627\u062a\u0631\u0643\u0647 \u0643\u0645\u0627 \u0647\u0648', undo: '\u062a\u0631\u0627\u062c\u0639', again: '\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649', unsure: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0642\u0631\u0623\u0646\u0627 \u0627\u0644\u0625\u0639\u062f\u0627\u062f \u0645\u0646 \u062c\u062f\u064a\u062f: \u0645\u0627 \u062a\u0631\u0627\u0647 \u0627\u0644\u0622\u0646 \u0647\u0648 \u0627\u0644\u0645\u062d\u0641\u0648\u0638.', unread: '\u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u062a\u0645 \u062d\u0641\u0638 \u0627\u0644\u062a\u063a\u064a\u064a\u0631. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0644\u062a\u0631\u0649 \u0627\u0644\u0645\u062d\u0641\u0648\u0638 \u0627\u0644\u0622\u0646.', noConnection: '\u062a\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0627\u0644\u062e\u0627\u062f\u0645. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', relogin: '\u064a\u0631\u062c\u0649 \u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c \u062b\u0645 \u0627\u0644\u062f\u062e\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0648\u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0646 \u062c\u062f\u064a\u062f.', failed: '\u0644\u0645 \u064a\u0646\u062c\u062d \u0630\u0644\u0643. \u062d\u0627\u0648\u0644 \u0628\u0639\u062f \u0642\u0644\u064a\u0644.', shipping_price_mode: { title: '\u0633\u0639\u0631 \u0627\u0644\u0634\u062d\u0646 \u0644\u0637\u0644\u0628\u0627\u062a \u0627\u0644\u0632\u0628\u0627\u0626\u0646', sure: '\u0647\u0630\u0627 \u064a\u063a\u064a\u0631 \u0637\u0631\u064a\u0642\u0629 \u062a\u062d\u062f\u064a\u062f \u0633\u0639\u0631 \u0627\u0644\u0634\u062d\u0646 \u0644\u0643\u0644 \u0637\u0644\u0628\u0627\u062a\u0643 \u0627\u0644\u062c\u062f\u064a\u062f\u0629. \u0647\u0644 \u062a\u0631\u064a\u062f \u062a\u063a\u064a\u064a\u0631\u0647\u061f', auto: '\u062a\u0644\u0642\u0627\u0626\u064a', autoHint: '\u064a\u064f\u0633\u062a\u062e\u062f\u0645 \u0633\u0639\u0631 \u0627\u0644\u0634\u062d\u0646 \u0627\u0644\u0645\u062d\u0641\u0648\u0638 \u0644\u062f\u064a\u0643 \u062a\u0644\u0642\u0627\u0626\u064a\u064b\u0627: \u064a\u0633\u0645\u0639 \u0627\u0644\u0632\u0628\u0648\u0646 \u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a \u0627\u0644\u0643\u0627\u0645\u0644 \u0648\u0644\u0627 \u064a\u0646\u062a\u0638\u0631\u0643 \u0627\u0644\u0637\u0644\u0628. \u0625\u0630\u0627 \u0644\u0645 \u064a\u0646\u0627\u0633\u0628 \u0623\u064a \u0633\u0639\u0631 \u0645\u062d\u0641\u0648\u0638 \u0637\u0644\u0628\u064b\u0627 \u0645\u0627\u060c \u0646\u0633\u0623\u0644\u0643 \u0639\u0646 \u0630\u0644\u0643 \u0627\u0644\u0637\u0644\u0628.', ask: '\u0627\u0633\u0623\u0644\u0646\u064a \u0643\u0644 \u0645\u0631\u0629', askHint: '\u0646\u0633\u0623\u0644\u0643 \u0639\u0646 \u0633\u0639\u0631 \u0627\u0644\u0634\u062d\u0646 \u0644\u0643\u0644 \u0637\u0644\u0628\u060c \u062d\u062a\u0649 \u0639\u0646\u062f\u0645\u0627 \u064a\u0648\u062c\u062f \u0633\u0639\u0631 \u0645\u062d\u0641\u0648\u0638. \u064a\u0646\u062a\u0638\u0631 \u0627\u0644\u0637\u0644\u0628 \u062c\u0648\u0627\u0628\u0643.' }, order_change_mode: { title: '\u0639\u0646\u062f\u0645\u0627 \u064a\u063a\u064a\u0631 \u0627\u0644\u0632\u0628\u0648\u0646 \u0637\u0644\u0628\u064b\u0627 \u0623\u0648 \u064a\u0644\u063a\u064a\u0647', sure: '\u0647\u0630\u0627 \u064a\u0633\u0631\u064a \u0645\u0646 \u0627\u0644\u0622\u0646 \u0639\u0644\u0649 \u0643\u0644 \u0632\u0628\u0648\u0646 \u064a\u0631\u064a\u062f \u062a\u063a\u064a\u064a\u0631 \u0637\u0644\u0628 \u0623\u0648 \u0625\u0644\u063a\u0627\u0621\u0647. \u0647\u0644 \u062a\u0631\u064a\u062f \u062a\u063a\u064a\u064a\u0631\u0647\u061f', auto: '\u0627\u0644\u062a\u063a\u064a\u064a\u0631 \u062a\u0644\u0642\u0627\u0626\u064a\u064b\u0627', autoHint: '\u0639\u0646\u062f\u0645\u0627 \u064a\u063a\u064a\u0631 \u0627\u0644\u0632\u0628\u0648\u0646 \u0623\u0648 \u064a\u0644\u063a\u064a \u0637\u0644\u0628\u064b\u0627 \u0644\u0645 \u064a\u0635\u0644 \u0628\u0639\u062f \u0625\u0644\u0649 \u0634\u0631\u0643\u0629 \u0627\u0644\u0634\u062d\u0646\u060c \u064a\u0646\u0641\u0630 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0630\u0644\u0643 \u0648\u064a\u0635\u0644\u0643 \u0625\u0634\u0639\u0627\u0631 \u0628\u0645\u0627 \u062a\u063a\u064a\u0631 \u0648\u0628\u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a \u0627\u0644\u0642\u062f\u064a\u0645 \u0648\u0627\u0644\u062c\u062f\u064a\u062f.', ask: '\u0627\u0633\u0623\u0644\u0646\u064a \u0623\u0648\u0644\u064b\u0627', askHint: '\u0639\u0646\u062f\u0645\u0627 \u064a\u0631\u064a\u062f \u0627\u0644\u0632\u0628\u0648\u0646 \u062a\u063a\u064a\u064a\u0631 \u0637\u0644\u0628 \u0623\u0648 \u0625\u0644\u063a\u0627\u0621\u0647\u060c \u0646\u0633\u0623\u0644\u0643 \u0623\u0648\u0644\u064b\u0627. \u064a\u064f\u0642\u0627\u0644 \u0644\u0644\u0632\u0628\u0648\u0646 \u0625\u0646\u0646\u0627 \u0633\u0646\u062a\u062d\u0642\u0642 \u0648\u0646\u0639\u0648\u062f \u0625\u0644\u064a\u0647\u060c \u062b\u0645 \u064a\u0635\u0644\u0647 \u062c\u0648\u0627\u0628\u0643.' } },
+es: { byDefault: 'Este es el valor por defecto: ', notChosen: '. Todav\u00eda no has elegido.', loading: 'Cargando...', saving: 'Guardando...', saved: 'Guardado.', undone: 'Deshecho. Todo est\u00e1 como antes.', yes: 'S\u00ed, cambiarlo', no: 'Dejarlo como est\u00e1', undo: 'Deshacer', again: 'Intentar otra vez', unsure: 'No lleg\u00f3 respuesta, as\u00ed que se ley\u00f3 de nuevo: lo que ves ahora es lo que est\u00e1 guardado.', unread: 'No sabemos si el cambio se guard\u00f3. Int\u00e9ntalo otra vez para ver lo que est\u00e1 guardado.', noConnection: 'No se pudo conectar con el servidor. Revisa tu conexi\u00f3n e int\u00e9ntalo otra vez.', relogin: 'Cierra sesi\u00f3n, vuelve a entrar e int\u00e9ntalo otra vez.', failed: 'No funcion\u00f3. Int\u00e9ntalo otra vez en un momento.', shipping_price_mode: { title: 'Precio de env\u00edo de los pedidos', sure: 'Esto cambia c\u00f3mo se decide el precio de env\u00edo de todos tus pedidos nuevos. \u00bfCambiarlo?', auto: 'Autom\u00e1tico', autoHint: 'Se usa solo tu precio de env\u00edo guardado: el cliente oye el total completo y el pedido no te espera. Si ning\u00fan precio guardado sirve para un pedido, se te pregunta por ese.', ask: 'Preguntarme cada vez', askHint: 'Se te pregunta el precio de env\u00edo de cada pedido, tambi\u00e9n cuando hay uno guardado. El pedido espera tu respuesta.' }, order_change_mode: { title: 'Cuando un cliente cambia o cancela un pedido', sure: 'Esto vale desde ahora para cada cliente que quiera cambiar o cancelar un pedido. \u00bfCambiarlo?', auto: 'Cambiar solo', autoHint: 'Cuando un cliente cambia o cancela un pedido que todav\u00eda no est\u00e1 en la empresa de env\u00edos, la IA lo hace y recibes un aviso con lo que cambi\u00f3 y el total anterior y nuevo.', ask: 'Preguntarme primero', askHint: 'Cuando un cliente quiere cambiar o cancelar un pedido, primero se te pregunta. Al cliente se le dice que se va a comprobar, y despu\u00e9s recibe tu respuesta.' } },
+fr: { byDefault: 'R\u00e9glage par d\u00e9faut : ', notChosen: '. Vous n\u2019avez pas encore choisi.', loading: 'Chargement...', saving: 'Enregistrement...', saved: 'Enregistr\u00e9.', undone: 'Annul\u00e9. Tout est comme avant.', yes: 'Oui, modifier', no: 'Laisser comme c\u2019est', undo: 'Annuler', again: 'R\u00e9essayer', unsure: 'Aucune r\u00e9ponse re\u00e7ue, le r\u00e9glage a donc \u00e9t\u00e9 relu : ce que vous voyez est ce qui est enregistr\u00e9.', unread: 'Nous ne savons pas si le changement est enregistr\u00e9. R\u00e9essayez pour voir ce qui est enregistr\u00e9.', noConnection: 'Impossible de joindre le serveur. V\u00e9rifiez votre connexion et r\u00e9essayez.', relogin: 'D\u00e9connectez-vous, reconnectez-vous, puis r\u00e9essayez.', failed: 'Cela n\u2019a pas march\u00e9. R\u00e9essayez dans un instant.', shipping_price_mode: { title: 'Prix de livraison des commandes', sure: 'Cela change la fa\u00e7on de fixer le prix de livraison de toutes vos nouvelles commandes. Modifier ?', auto: 'Automatique', autoHint: 'Votre prix de livraison enregistr\u00e9 est utilis\u00e9 tout seul : le client entend le total complet et la commande ne vous attend pas. Si aucun prix enregistr\u00e9 ne convient \u00e0 une commande, on vous le demande pour celle-ci.', ask: 'Me demander \u00e0 chaque fois', askHint: 'On vous demande le prix de livraison de chaque commande, m\u00eame si un prix est enregistr\u00e9. La commande attend votre r\u00e9ponse.' }, order_change_mode: { title: 'Quand un client modifie ou annule une commande', sure: 'Cela compte d\u00e8s maintenant pour chaque client qui veut modifier ou annuler une commande. Modifier ?', auto: 'Modifier tout seul', autoHint: 'Quand un client modifie ou annule une commande qui n\u2019est pas encore chez la soci\u00e9t\u00e9 de livraison, l\u2019IA le fait et vous recevez une notification avec le changement, l\u2019ancien et le nouveau total.', ask: 'Me demander d\u2019abord', askHint: 'Quand un client veut modifier ou annuler une commande, on vous demande d\u2019abord. Le client apprend que l\u2019on v\u00e9rifie, puis il re\u00e7oit votre r\u00e9ponse.' } },
+tr: { byDefault: 'Varsay\u0131lan ayar: ', notChosen: '. Hen\u00fcz se\u00e7im yapmad\u0131n\u0131z.', loading: 'Y\u00fckleniyor...', saving: 'Kaydediliyor...', saved: 'Kaydedildi.', undone: 'Geri al\u0131nd\u0131. Her \u015fey \u00f6nceki gibi.', yes: 'Evet, de\u011fi\u015ftir', no: 'Oldu\u011fu gibi b\u0131rak', undo: 'Geri al', again: 'Yeniden dene', unsure: 'Yan\u0131t gelmedi, bu y\u00fczden yeniden okundu: \u015fimdi g\u00f6rd\u00fc\u011f\u00fcn\u00fcz, kay\u0131tl\u0131 oland\u0131r.', unread: 'De\u011fi\u015fikli\u011fin kaydedilip kaydedilmedi\u011fini bilmiyoruz. Kay\u0131tl\u0131 olan\u0131 g\u00f6rmek i\u00e7in yeniden deneyin.', noConnection: 'Sunucuya ula\u015f\u0131lamad\u0131. \u0130nternetinizi kontrol edip yeniden deneyin.', relogin: '\u00c7\u0131k\u0131\u015f yap\u0131p yeniden giri\u015f yap\u0131n, sonra tekrar deneyin.', failed: 'Olmad\u0131. Birazdan yeniden deneyin.', shipping_price_mode: { title: 'M\u00fc\u015fteri sipari\u015flerinin kargo fiyat\u0131', sure: 'Bu, t\u00fcm yeni sipari\u015flerinizin kargo fiyat\u0131n\u0131n nas\u0131l belirlendi\u011fini de\u011fi\u015ftirir. De\u011fi\u015ftirilsin mi?', auto: 'Otomatik', autoHint: 'Kay\u0131tl\u0131 kargo fiyat\u0131n\u0131z kendili\u011finden kullan\u0131l\u0131r: m\u00fc\u015fteri tam toplam\u0131 duyar ve sipari\u015f sizi beklemez. Kay\u0131tl\u0131 hi\u00e7bir fiyat bir sipari\u015fe uymazsa, o sipari\u015f i\u00e7in size sorulur.', ask: 'Her seferinde bana sor', askHint: 'Kay\u0131tl\u0131 bir fiyat olsa bile her sipari\u015fin kargo fiyat\u0131 size sorulur. Sipari\u015f yan\u0131t\u0131n\u0131z\u0131 bekler.' }, order_change_mode: { title: 'Bir m\u00fc\u015fteri sipari\u015fi de\u011fi\u015ftirdi\u011finde veya iptal etti\u011finde', sure: 'Bu, bundan sonra sipari\u015fini de\u011fi\u015ftirmek veya iptal etmek isteyen her m\u00fc\u015fteri i\u00e7in ge\u00e7erlidir. De\u011fi\u015ftirilsin mi?', auto: 'Kendili\u011finden de\u011fi\u015ftir', autoHint: 'M\u00fc\u015fteri hen\u00fcz kargo \u015firketine verilmemi\u015f bir sipari\u015fi de\u011fi\u015ftirir veya iptal ederse, yapay zek\u00e2 bunu yapar ve neyin de\u011fi\u015fti\u011fini, eski ve yeni toplam\u0131 g\u00f6steren bir bildirim al\u0131rs\u0131n\u0131z.', ask: '\u00d6nce bana sor', askHint: 'M\u00fc\u015fteri sipari\u015fini de\u011fi\u015ftirmek veya iptal etmek istedi\u011finde \u00f6nce size sorulur. M\u00fc\u015fteriye kontrol edilece\u011fi s\u00f6ylenir, sonra yan\u0131t\u0131n\u0131z iletilir.' } }
 };
+const W1_SPC_TEXT = new Proxy({}, { get: function (_, k) { return (W1_SPC_WORDS[currentLang] || W1_SPC_WORDS.en)[k]; } });
+function w1SpcSay(C, k, door) { const own = W1_SPC_TEXT[C.act]; return (own && Object.prototype.hasOwnProperty.call(own, k) && own[k]) || door; }
 function w1SpcStr(v, n) { return typeof v === 'string' ? v.slice(0, n || 400) : ''; }
 function w1SpcEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
 async function w1SpcCall(body) {
@@ -29883,9 +29938,9 @@ function w1SpcDraw(C, j) {
   const T = W1_SPC_TEXT; const list = (Array.isArray(j.choices) ? j.choices : []).filter(function (c) { return c && w1SpcStr(c.id, 40); }).slice(0, 10); const own = j.source === 'seller'; const box = document.getElementById(C.p + '-opts'); box.textContent = '';
   list.forEach(function (c) {
     const lab = w1SpcEl('label', '', 'w1spc-opt'); const i = document.createElement('input'); i.type = 'radio'; i.name = C.p + '-mode'; i.value = c.id; i.checked = own && j.value === c.id; i.setAttribute('data-' + C.p, 'choice');   // a default is named below, not ticked: so a tap can also choose it for good
-    const t = w1SpcEl('span'); t.appendChild(w1SpcEl('span', w1SpcStr(c.label, 100) || c.id)); t.appendChild(w1SpcEl('span', w1SpcStr(c.hint), 'w1spc-hint')); lab.appendChild(i); lab.appendChild(t); box.appendChild(lab); i.addEventListener('change', function () { w1SpcSend(C, { action: C.act + '_set', value: c.id }); });
+    const t = w1SpcEl('span'); t.appendChild(w1SpcEl('span', w1SpcSay(C, c.id, w1SpcStr(c.label, 100)) || c.id)); t.appendChild(w1SpcEl('span', w1SpcSay(C, c.id + 'Hint', w1SpcStr(c.hint)), 'w1spc-hint')); lab.appendChild(i); lab.appendChild(t); box.appendChild(lab); i.addEventListener('change', function () { w1SpcSend(C, { action: C.act + '_set', value: c.id }); });
   });
-  const now = list.filter(function (c) { return c.id === j.value; })[0]; document.getElementById(C.p + '-src').textContent = own || !now ? '' : T.byDefault + (w1SpcStr(now.label, 100) || now.id) + T.notChosen; document.getElementById(C.p + '-more').textContent = w1SpcStr(j.note);
+  const now = list.filter(function (c) { return c.id === j.value; })[0]; document.getElementById(C.p + '-src').textContent = own || !now ? '' : T.byDefault + (w1SpcSay(C, now.id, w1SpcStr(now.label, 100)) || now.id) + T.notChosen; document.getElementById(C.p + '-more').textContent = w1SpcStr(j.note);
 }
 // Reads the choice and shows it. True when it could be read.
 async function w1SpcLoad(C) {
@@ -29900,12 +29955,13 @@ async function w1SpcSend(C, body) {
     const j = await w1SpcCall(body); if (Array.isArray(j.choices) && j.source) w1SpcDraw(C, j); else await load(); const undo = body.action !== 'undo' && w1SpcStr(j.undoId, 100);
     w1SpcMsg(C, body.action === 'undo' ? T.undone : T.saved, false, undo ? [[T.undo, 'undo', function () { w1SpcSend(C, { action: 'undo', undoId: undo }); }]] : null);
   } catch (e) {
-    if (e.ask !== null && e.ask !== undefined && !body.confirm) { w1SpcMsg(C, (e.ask ? e.ask + ' ' : '') + e.message, false, [[T.yes, 'yes', function () { w1SpcSend(C, Object.assign({}, body, { confirm: true })); }], [T.no, 'no', load]]); return; }
+    if (e.ask !== null && e.ask !== undefined && !body.confirm) { w1SpcMsg(C, [w1SpcSay(C, body.value + 'Hint', e.ask), w1SpcSay(C, 'sure', e.message)].filter(Boolean).join(' '), false, [[T.yes, 'yes', function () { w1SpcSend(C, Object.assign({}, body, { confirm: true })); }], [T.no, 'no', load]]); return; }
     const read = await load(); if (!e.off || read) w1SpcMsg(C, e.lost ? (read ? T.unsure : T.unread) : e.message, true, read ? null : [[T.again, 'again', load]]);
   } finally { C.busy = false; lock(false); }
 }
 function w1SpcBuild(C) {
-  const old = document.getElementById(C.p + '-row'); if (old) return old; const anchor = document.getElementById('biz-reply-delay-hint'); if (!anchor) return null; const row = w1SpcEl('div', '', 'w1spc-row', C.p + '-row'); row.style.display = 'none'; const h = w1SpcEl('div', C.title, '', C.p + '-title'); row.appendChild(h);
+  const old = document.getElementById(C.p + '-row'); if (old) { document.getElementById(C.p + '-title').textContent = w1SpcSay(C, 'title', C.title); if (C.chat !== SELLER_CHAT_ID) { C.chat = SELLER_CHAT_ID; ['-opts', '-src', '-more', '-msg'].forEach(function (k) { document.getElementById(C.p + k).textContent = ''; }); } return old; } C.chat = SELLER_CHAT_ID;   // another shop: nothing of the last one stays
+  const anchor = document.getElementById('biz-reply-delay-hint'); if (!anchor) return null; const row = w1SpcEl('div', '', 'w1spc-row', C.p + '-row'); row.style.display = 'none'; const h = w1SpcEl('div', w1SpcSay(C, 'title', C.title), '', C.p + '-title'); row.appendChild(h);
   const box = w1SpcEl('div', '', '', C.p + '-opts'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-labelledby', C.p + '-title'); row.appendChild(box); row.appendChild(w1SpcEl('span', '', 'w1spc-hint', C.p + '-src')); row.appendChild(w1SpcEl('span', '', 'w1spc-hint', C.p + '-more')); const m = w1SpcEl('span', '', 'w1spc-hint', C.p + '-msg'); m.setAttribute('role', 'status'); row.appendChild(m);
   ((C === W1_OCM && document.getElementById('w1spc-row')) || document.getElementById('w1inv-row') || anchor).insertAdjacentElement('afterend', row); return row;   // beside the invoice choice when that one is there
 }
@@ -29915,5 +29971,71 @@ function w1SpcBuild(C) {
 })();
 </script>
 <!-- w1-shipping-choice:js:end -->
+<!-- w1-price-question:js:start - a typed amount that can mean two things ("25.000", "1,500", or 12.5 in a currency without small coins) is asked, never guessed and never rounded -->
+<style>
+/* w1-price-question:css:start */
+#w1pq { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,0.45); }
+#w1pq .w1pq-box { width: 100%; max-width: 360px; padding: 16px; border-radius: 14px; background: var(--panel); color: var(--text); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; font-size: 15px; overflow-wrap: anywhere; }
+#w1pq .w1pq-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+#w1pq button { min-height: 44px; min-width: 44px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+#w1pq button.main { border: 2px solid var(--accent, var(--text)); font-weight: 600; }
+/* w1-price-question:css:end */
+</style>
+<script>
+// Switch OFF: every price field works exactly as before. ON: only what the seller typed just now is looked at, never a price that was already saved. w1PqRead and w1PqAsk are also used by other windows, behind their own switches.
+const W1_PQ = { flag: false, open: false };
+const W1_PQ_WORDS = {
+  en: { which: 'Which amount do you mean?', wrote: 'You wrote: ', bad: 'This amount could not be read. Write only the number. You wrote: ', close: 'Close' },
+  ar: { which: '\u0623\u064a \u0645\u0628\u0644\u063a \u062a\u0642\u0635\u062f\u061f', wrote: '\u0643\u062a\u0628\u062a: ', bad: '\u062a\u0639\u0630\u0631\u062a \u0642\u0631\u0627\u0621\u0629 \u0647\u0630\u0627 \u0627\u0644\u0645\u0628\u0644\u063a. \u0627\u0643\u062a\u0628 \u0627\u0644\u0631\u0642\u0645 \u0641\u0642\u0637. \u0643\u062a\u0628\u062a: ', close: '\u0625\u063a\u0644\u0627\u0642' },
+  es: { which: '\u00bfQu\u00e9 importe quieres decir?', wrote: 'Has escrito: ', bad: 'No se pudo leer este importe. Escribe solo el n\u00famero. Has escrito: ', close: 'Cerrar' },
+  fr: { which: 'Quel montant voulez-vous dire ?', wrote: 'Vous avez \u00e9crit : ', bad: 'Ce montant n\u2019a pas pu \u00eatre lu. \u00c9crivez seulement le nombre. Vous avez \u00e9crit : ', close: 'Fermer' },
+  tr: { which: 'Hangi tutar\u0131 kastediyorsunuz?', wrote: 'Yazd\u0131\u011f\u0131n\u0131z: ', bad: 'Bu tutar okunamad\u0131. Yaln\u0131zca say\u0131y\u0131 yaz\u0131n. Yazd\u0131\u011f\u0131n\u0131z: ', close: 'Kapat' }
+};
+function w1PqT(k) { return (W1_PQ_WORDS[currentLang] || W1_PQ_WORDS.en)[k]; }
+// { value: '12.5' } one meaning; { two: [thousands, small] } both meanings; { bad: true } not an amount. Digits of any alphabet; words and signs around the number are allowed ("$50", "50 USD").
+function w1PqRead(text, currency) {
+  const point = /\u066b/.test(String(text));   // the Arabic decimal mark is never a thousands sign
+  let s = String(text === null || text === undefined ? '' : text).trim().replace(/\p{Nd}/gu, function (c) { let n = c.codePointAt(0); let d = 0; while (d < 9 && /\p{Nd}/u.test(String.fromCodePoint(n - 1))) { n--; d++; } return String(d); }).replace(/\u066b/g, '.').replace(/\u060c/g, ',').replace(/(\d)[\s'\u2019\u066c](?=\d{3}(?!\d))/g, '$1');
+  const one = function (v) { return { value: v.indexOf('.') < 0 ? v.replace(/^0+(?=\d)/, '') : v.replace(/^0+(?=\d)/, '').replace(/\.?0+$/, '') }; };
+  if (/^[.,]\d/.test(s)) s = '0' + s; const m = s.match(/\d+(?:[.,]\d+)*/g); if (!m || m.length !== 1 || /-\s*\d/.test(s)) return { bad: true }; s = m[0];
+  const marks = s.replace(/\d/g, ''); if (!marks) return one(s); const last = marks[marks.length - 1];
+  if (marks.length > 1) { if (/^\d{1,3}(\.\d{3})+$/.test(s) || /^\d{1,3}(,\d{3})+$/.test(s)) return one(s.replace(/[.,]/g, '')); return (last === '.' ? /^\d{1,3}(,\d{3})+\.\d+$/ : /^\d{1,3}(\.\d{3})+,\d+$/).test(s) ? one(s.slice(0, s.lastIndexOf(last)).replace(/[.,]/g, '') + '.' + s.slice(s.lastIndexOf(last) + 1)) : { bad: true }; }
+  const p = s.split(last); const small = one(p[0] + '.' + p[1]).value; if (!point && p[1].length === 3 && /^[1-9]\d{0,2}$/.test(p[0])) return { two: [p[0] + p[1], small] };
+  const i = w1CurInfo(currency); if (i && i.digits === 0 && p[1].length < 3 && Number(p[1]) > 0) return { two: [one(p[0] + p[1].padEnd(3, '0')).value, small] };   // no small coins: 12.5 is often said for 12500
+  return { value: small };
+}
+// Answers the amount as text, or null when the seller closed the question or the amount cannot be read. No thousands sign in the choices: it is read differently by country.
+function w1PqAsk(text, currency) {
+  const r = w1PqRead(text, currency); if (r.value !== undefined) return Promise.resolve(r.value); if (W1_PQ.open) return Promise.resolve(null); W1_PQ.open = true;
+  return new Promise(function (done) {
+    const el = function (tag, t, cls) { const e = document.createElement(tag); if (t) e.textContent = t; if (cls) e.className = cls; return e; }; const back = el('div'); back.id = 'w1pq'; const box = el('div', '', 'w1pq-box'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); const top = el('div', '', 'w1pq-top'); const was = document.activeElement;
+    const end = function (v) { W1_PQ.open = false; document.removeEventListener('keydown', key, true); back.remove(); if (was && was.focus) was.focus(); done(v); }; const key = function (e) { if (e.key === 'Escape') { e.stopPropagation(); end(null); } }; document.addEventListener('keydown', key, true);
+    const head = el('span', r.two ? w1PqT('which') : ''); top.appendChild(head); const x = el('button', '\u2715'); x.type = 'button'; x.setAttribute('aria-label', w1PqT('close')); x.setAttribute('data-w1pq', 'close'); x.addEventListener('click', function () { end(null); }); top.appendChild(x); box.appendChild(top); box.setAttribute('aria-label', w1PqT(r.two ? 'which' : 'bad'));
+    if (r.two) box.appendChild(el('div', w1PqT('wrote') + String(text).trim())); else head.textContent = w1PqT('bad') + String(text).trim().slice(0, 40); (r.two || []).forEach(function (v, i) { const b = el('button', (v + ' ' + String(currency || '')).trim(), 'main'); b.type = 'button'; b.setAttribute('data-w1pq', 'two-' + i); b.addEventListener('click', function () { end(v); }); box.appendChild(b); });
+    back.appendChild(box); document.body.appendChild(back); (box.querySelector('.main') || x).focus();
+  });
+}
+(function () {
+  document.addEventListener('input', function (e) { const t = e.target; if (W1_PQ.flag && t && t.tagName === 'INPUT') t.w1pqTyped = t.value; }, true);
+  const typed = function (id) { const e = document.getElementById(id); return e && e.value.trim() !== '' && e.w1pqTyped === e.value ? e : null; };
+  const order = function () { const o = allLoadedOrders.find(function (x) { return x.id === currentOrderId; }); return (o && o.currency) || null; };
+  // name of the save function -> the fields it reads; own: the currency of the opened order comes first, then the currency the seller sells in
+  const wrap = function (name, ids, own) {
+    const before = window[name]; if (typeof before !== 'function') return;
+    window[name] = function () {
+      const self = this; const args = arguments; if (!W1_PQ.flag) return before.apply(self, args); if (W1_PQ.open) return undefined; const list = ids.apply(null, args).map(typed).filter(Boolean); if (!list.length) return before.apply(self, args);
+      return (async function () {
+        const at = currentOrderId; let cur = own ? order() : null; if (!cur) { try { cur = await ensureSellerCurrency(); } catch (e) { cur = null; } } if (W1_PQ.open) return undefined;
+        for (const e of list) { const was = e.value; const v = await w1PqAsk(was, cur); if (v === null || e.value !== was || !e.isConnected || currentOrderId !== at) return undefined; e.w1pqTyped = null; if (v !== was) { e.value = v; if (e.oninput) e.oninput(); } }
+        return before.apply(self, args);
+      })();
+    };
+  };
+  const fixed = function () { return document.getElementById('pd-discount-type').value === 'percent' ? [] : ['pd-discount-value']; };
+  wrap('saveProductForm', function () { return ['pf-wholesale_price', 'pf-retail_price', 'pf-cost_price']; }); wrap('selectPaymentMethod', function () { return ['oc-shipping-cost']; }); wrap('saveManualOrder', function () { return ['oc-shipping-cost']; }); wrap('confirmPayment', function () { return ['pm-amount-paid']; }); wrap('confirmDiscount', fixed);
+  wrap('confirmReturn', function () { return ['return-amount-input']; }, true); wrap('saveAmountReceived', function () { return ['order-amount-received-input']; }, true); wrap('updateOrderStatus', function () { return ['order-amount-received-input']; }, true); wrap('submitShippingPrice', function (id, orderId, free) { return free ? [] : ['ship-input-' + id]; });
+})();
+</script>
+<!-- w1-price-question:js:end -->
 </body>
 </html>

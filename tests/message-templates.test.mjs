@@ -114,7 +114,7 @@ test('opening the section loads the list once and shows every status in plain wo
   assert.equal(await page.$$eval('.tpl-body b', (e) => e.length), 0);
   assert.match(await page.$eval('.tpl-body', (e) => e.textContent), /Hello <b>x<\/b>/);
   await page.click('#tpl-refresh');
-  await page.waitForFunction(() => document.querySelectorAll('.tpl-card').length === 5);
+  await page.waitForFunction(() => !document.getElementById('tpl-refresh').disabled && document.querySelectorAll('.tpl-card').length === 5);   // the button is off from the tap until the new answer is shown; the old cards stay meanwhile
   assert.deepEqual(calls.map((c) => c.action), ['list', 'list'], 'the refresh button asks again');
   assert.deepEqual(errors, []);
   await page.close();
