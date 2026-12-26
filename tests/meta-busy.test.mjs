@@ -75,13 +75,13 @@ test('ON, setup: a later busy check keeps the ticks, is not red, and the Page li
   const before = await steps(); busy = true; await page.evaluate(() => w1AsRun({})); assert.equal(await steps(), before); assert.equal(await txt(page, '#w1-as-msg'), 'Test: Facebook is busy.'); assert.ok(!/danger/.test(await page.evaluate(() => document.getElementById('w1-as-msg').style.color))); assert.equal(await off(page, '[data-w1-as="Check again"]'), true);
   await page.evaluate(() => w1AsPages()); assert.match(await txt(page, '#w1-as-picker'), /Test: Facebook is busy\./); await page.close();
 });
-test('ON, changes: the words of the door, the buttons held and freed; another refusal keeps its own words', { skip }, async () => {
-  let a = BUSY(2); const { page, calls } = await open(true, () => ({ json: CHECK() }), (b) => (b.action === 'history' ? HIST : a)); await page.evaluate(async () => { await w1AcgLoad(false); await w1AcgPrepare({ type: 'set_cap', newCap: 5 }); });
-  const set = await page.evaluate(() => '[data-w1-acg="' + W1_ACG_TEXT.capGo + '"]'); assert.equal(await txt(page, '#w1-acg-msg'), 'Test: Facebook is busy.'); assert.equal(await off(page, set), true); assert.equal(await page.evaluate(() => document.querySelector('[data-w1-acg="' + W1_ACG_TEXT.refresh + '"]').disabled), false);
-  const n = calls.length; await page.evaluate(() => w1AcgPrepare({ type: 'set_cap', newCap: 5 })); assert.equal(calls.length, n); await page.waitForTimeout(2300); assert.equal(calls.length, n); assert.equal(await off(page, set), false);
-  a = { json: { ok: false, code: 'failed', message: 'door words' } }; await page.evaluate(() => w1AcgPrepare({ type: 'set_cap', newCap: 5 })); assert.equal(calls.length, n + 1); assert.equal(await txt(page, '#w1-acg-msg'), 'Something went wrong. Nothing was changed.'); await page.close();
+test('ON, changes: the words of the door are shown and nothing is held: a seller can always try to pause or lower a budget', { skip }, async () => {
+  let a = BUSY(60); const { page, calls } = await open(true, () => ({ json: CHECK() }), (b) => (b.action === 'history' ? HIST : a)); await page.evaluate(async () => { await w1AcgLoad(false); await w1AcgPrepare({ type: 'set_cap', newCap: 5 }); });
+  assert.equal(await txt(page, '#w1-acg-msg'), 'Test: Facebook is busy.'); assert.equal(await page.evaluate(() => document.querySelectorAll('[data-w1-mb]').length), 0);
+  const n = calls.length; await page.evaluate(() => w1AcgPrepare({ type: 'set_cap', newCap: 5 })); assert.equal(calls.length, n + 1);
+  a = { json: { ok: false, code: 'failed', message: 'door words' } }; await page.evaluate(() => w1AcgPrepare({ type: 'set_cap', newCap: 5 })); assert.equal(await txt(page, '#w1-acg-msg'), 'Something went wrong. Nothing was changed.'); await page.close();
 });
-test('ON, changes: a busy Confirm is sent once, says why, and holds the buttons drawn after it', { skip }, async () => {
+test('ON, changes: a busy Confirm is sent once and says why', { skip }, async () => {
   const { page, calls } = await open(true, () => ({ json: CHECK() }), (b) => (b.action === 'history' ? HIST : BUSY(60))); await page.evaluate(async () => { await w1AcgLoad(false); W1_ACG.plan = { confirmToken: 'tok', summary: {} }; await w1AcgConfirm(null, null); });
-  assert.equal(calls.filter((c) => c.action === 'confirm').length, 1); assert.equal(await txt(page, '#w1-acg-msg'), 'Test: Facebook is busy.'); assert.equal(await page.evaluate(() => document.querySelector('[data-w1-acg="' + W1_ACG_TEXT.capGo + '"]').disabled), true); await page.close();
+  assert.equal(calls.filter((c) => c.action === 'confirm').length, 1); assert.equal(await txt(page, '#w1-acg-msg'), 'Test: Facebook is busy.'); await page.close();
 });

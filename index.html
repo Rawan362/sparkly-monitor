@@ -11514,7 +11514,7 @@ function buildOneInvoiceHtml(o, items, layout, symbol, businessName, extra) {
   extra = extra || {};
   window._invoiceCurrentOrder = o;
   const snap = ensureRateSnapshot(o, extra);
-  const altTotal = snap ? invoiceAltConvert(grandTotal0(o), snap.rate, snap.op) : null;
+  const altTotal = snap ? w1OtInvoice(grandTotal0(o), snap, invoiceAltConvert(grandTotal0(o), snap.rate, snap.op)) : null;
   const shipping = o.shipping_cost || 0;
   const productsSubtotal = (o.order_total || 0) - shipping + (o.discount_amount || 0);
   const grandTotal = o.order_total || 0;
@@ -11591,7 +11591,7 @@ function buildOneInvoiceHtml(o, items, layout, symbol, businessName, extra) {
         ${(Array.isArray(o.payments) ? o.payments : []).map(p => `<div class="invoice-total-row" style="font-size:11.5px;color:#555;"><span>Paid ${escapeHtml(p.date ? new Date(p.date).toLocaleString([], { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')}</span><span>${(Number(p.amount) || 0) < 0 ? '−' : ''}${symbol}${Math.abs(Number(p.amount) || 0).toLocaleString()}</span></div>`).join('')}
         <div class="invoice-total-row paid"><span>Amount Paid</span><span>${symbol}${received.toLocaleString()}</span></div>
         ${remaining > 0.01 ? `<div class="invoice-total-row remaining"><span>Remaining</span><span>${symbol}${remaining.toLocaleString()}</span></div>` : ''}
-        ${(remaining > 0.01 && snap) ? `<div class="invoice-total-row remaining"><span>Remaining in ${escapeHtml(snap.to)}</span><span>${invoiceFmtAlt(invoiceAltConvert(remaining, snap.rate, snap.op), snap.to)} ${escapeHtml(snap.to)}</span></div>` : ''}
+        ${(remaining > 0.01 && snap) ? `<div class="invoice-total-row remaining"><span>Remaining in ${escapeHtml(snap.to)}</span><span>${invoiceFmtAlt(remaining === grandTotal ? altTotal : invoiceAltConvert(remaining, snap.rate, snap.op), snap.to)} ${escapeHtml(snap.to)}</span></div>` : ''}
       </div>
 
       ${statusHtml}
@@ -11647,6 +11647,7 @@ async function fetchInvoiceConfig() {
     headers: { apikey: SUPABASE_ANON_KEY }
   }).then(r => r.json());
   const config = (configRes && configRes[0]) || {};
+  if (W1_OT.flag) await w1OtLoadCfg();   // the seller's rounding, before the invoice is drawn
   return {
     businessName: config.invoice_business_name || 'Invoice',
     layout: String(config.invoice_layout || 'a4').trim().toLowerCase() === 'slip' ? 'slip' : 'a4',
@@ -12306,8 +12307,8 @@ window.removeCartItem = function(index) {
 // Switch OFF: every amount is exactly as before. ON: only rounded amounts are added, so the total is always the sum of what is shown. The price of one is never changed.
 // An order that is opened and saved with the same products, prices, quantities and discounts keeps the money it was saved with.
 const W1_LR = { flag: false, digits: 2, old: null };
-function w1LrDigits(label) { const i = w1CurInfo(label); return i ? i.digits : 2; }   // from the shared currency table; a label that is no code: 2
-function w1LrRound(v) { if (!W1_LR.flag) return v; const f = Math.pow(10, W1_LR.digits); return (v < 0 ? -1 : 1) * Math.round(Math.abs(v) * f + 1e-9) / f; }   // halves go away from zero
+function w1LrDigits(label) { const i = w1CurInfo(label); return i ? i.digits : null; }   // from the shared currency table; a label that is no known code, or a currency that could not be read: not rounded
+function w1LrRound(v) { if (!W1_LR.flag || W1_LR.digits === null) return v; const f = Math.pow(10, W1_LR.digits); return (v < 0 ? -1 : 1) * Math.round(Math.abs(v) * f + 1e-9) / f; }   // halves go away from zero
 function w1LrSig() { return JSON.stringify([currentInvoiceDiscount.type || null, Number(currentInvoiceDiscount.value) || 0, currentOrderCart.map(function (i) { return [i.product_id, i.product_name, Number(i.unit_price), Number(i.quantity), i.discount_type || null, Number(i.discount_value) || 0]; })]); }
 function w1LrOpened(order, items) { W1_LR.old = { id: order.id, total: Number(order.order_total) || 0, shipping: Number(order.shipping_cost) || 0, discount: Number(order.discount_amount) || 0, sig: w1LrSig(), lines: currentOrderCart.map(function (c, i) { const it = items[i]; return it && it.line_total != null ? { item: c, total: Number(it.line_total), discount: Number(it.discount_amount) || 0 } : null; }) }; }
 function w1LrKept() { const k = W1_LR.old; return W1_LR.flag && k && currentEditingOrderId === k.id && k.sig === w1LrSig() ? k : null; }
@@ -15799,6 +15800,7 @@ window.updateDebtPaymentPreview = function() {
 };
 
 window.recordDebtPayment = async function() {
+  const debtOrders = currentDebtDetailOrders;   // this customer's orders, also when another customer is opened while the payment is being saved
   const phone = currentDebtDetailPhone;
   const raw = document.getElementById('debt-payment-amount-input').value.trim().replace(/[^\d.-]/g, '');
   const amount = raw === '' ? NaN : Number(raw);
@@ -15814,7 +15816,8 @@ window.recordDebtPayment = async function() {
   try {
     // Log the payment itself as a permanent record — "on this date, this
     // much was paid" — independent of how it gets allocated below.
-    if ((await w1SwTry('logDebtPayment', { phone: phone, amount: amount })) === null) await fetch(SUPABASE_URL + '/rest/v1/debt_payments', {
+    const logged = await w1SwTry('logDebtPayment', { phone: phone, amount: amount });
+    if (logged === null) await fetch(SUPABASE_URL + '/rest/v1/debt_payments', {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
       body: JSON.stringify({ seller_id: SELLER_CHAT_ID, phone, amount, payment_date: new Date().toISOString() })
@@ -15824,8 +15827,8 @@ window.recordDebtPayment = async function() {
     // updating each order's amount_received until the payment is used up —
     // this is what actually keeps the debt total accurate everywhere else
     // in the app, since debt is always order_total minus amount_received.
-    let remainingToAllocate = amount;
-    for (const o of currentDebtDetailOrders) {
+    let remainingToAllocate = logged && typeof logged.left === 'number' ? logged.left : amount;   // left: the rest of a payment that was logged before (W1_DP)
+    for (const o of (W1_DP.flag ? debtOrders : currentDebtDetailOrders)) {
       if (remainingToAllocate <= 0) break;
       const applyToThis = Math.min(remainingToAllocate, o.remaining);
       const newAmountReceived = (o.order_total || 0) - (o.remaining - applyToThis);
@@ -28972,11 +28975,11 @@ window.fetch = function(url, init) {
 // Works only with the door answers switch (W1_DR.flag) ON too, because that one says for certain when nothing was sent. The door gets requestId, the same for every try of one payment, so it can ignore a repeat.
 const W1_DP = { flag: false, waitMs: 3000, tries: {}, now: null };
 const W1_DP_TEXT = {
-  en: { no: 'The payment is not saved. Tap the button again to save it.', unsure: 'We do not know yet if the payment was saved. Check your internet connection and tap the button again: the payments are checked first, so it is never saved twice.' },
-  ar: { no: '\u0644\u0645 \u062a\u064f\u062d\u0641\u0638 \u0627\u0644\u062f\u0641\u0639\u0629. \u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0644\u062d\u0641\u0638\u0647\u0627.', unsure: '\u0644\u0627 \u0646\u0639\u0631\u0641 \u0628\u0639\u062f \u0625\u0646 \u062d\u064f\u0641\u0638\u062a \u0627\u0644\u062f\u0641\u0639\u0629. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u062a\u0635\u0627\u0644 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0646\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u062f\u0641\u0639\u0627\u062a \u0623\u0648\u0644\u0627\u064b\u060c \u0644\u0630\u0644\u0643 \u0644\u0646 \u062a\u064f\u062d\u0641\u0638 \u0645\u0631\u062a\u064a\u0646.' },
-  es: { no: 'El pago no se guard\u00f3. Toca el bot\u00f3n otra vez para guardarlo.', unsure: 'A\u00fan no sabemos si el pago se guard\u00f3. Comprueba tu conexi\u00f3n y toca el bot\u00f3n otra vez: primero se revisan los pagos, as\u00ed que nunca se guarda dos veces.' },
-  fr: { no: 'Le paiement n\u2019est pas enregistr\u00e9. Appuyez \u00e0 nouveau sur le bouton pour l\u2019enregistrer.', unsure: 'Nous ne savons pas encore si le paiement est enregistr\u00e9. V\u00e9rifiez votre connexion et appuyez \u00e0 nouveau : les paiements sont v\u00e9rifi\u00e9s d\u2019abord, il n\u2019est donc jamais enregistr\u00e9 deux fois.' },
-  tr: { no: '\u00d6deme kaydedilmedi. Kaydetmek i\u00e7in d\u00fc\u011fmeye tekrar dokunun.', unsure: '\u00d6demenin kaydedilip kaydedilmedi\u011fini hen\u00fcz bilmiyoruz. \u0130nternet ba\u011flant\u0131n\u0131z\u0131 kontrol edip d\u00fc\u011fmeye tekrar dokunun: \u00f6nce \u00f6demeler kontrol edilir, bu y\u00fczden iki kez kaydedilmez.' }
+  en: { open: 'A payment of {n} for this customer was already saved, but the invoices were not all updated.\n\nOK = finish that payment (nothing is saved twice).\nCancel = this is a new payment.', no: 'The payment is not saved. Tap the button again to save it.', unsure: 'We do not know yet if the payment was saved. Check your internet connection and tap the button again: the payments are checked first, so it is never saved twice.' },
+  ar: { open: '\u062a\u0645 \u062d\u0641\u0638 \u062f\u0641\u0639\u0629 \u0628\u0642\u064a\u0645\u0629 {n} \u0644\u0647\u0630\u0627 \u0627\u0644\u0639\u0645\u064a\u0644 \u0645\u0646 \u0642\u0628\u0644\u060c \u0644\u0643\u0646 \u0644\u0645 \u064a\u062a\u0645 \u062a\u062d\u062f\u064a\u062b \u0643\u0644 \u0627\u0644\u0641\u0648\u0627\u062a\u064a\u0631.\n\n\u0645\u0648\u0627\u0641\u0642 = \u0625\u0643\u0645\u0627\u0644 \u062a\u0644\u0643 \u0627\u0644\u062f\u0641\u0639\u0629 (\u0644\u0627 \u064a\u064f\u062d\u0641\u0638 \u0634\u064a\u0621 \u0645\u0631\u062a\u064a\u0646).\n\u0625\u0644\u063a\u0627\u0621 = \u0647\u0630\u0647 \u062f\u0641\u0639\u0629 \u062c\u062f\u064a\u062f\u0629.', no: '\u0644\u0645 \u062a\u064f\u062d\u0641\u0638 \u0627\u0644\u062f\u0641\u0639\u0629. \u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0644\u062d\u0641\u0638\u0647\u0627.', unsure: '\u0644\u0627 \u0646\u0639\u0631\u0641 \u0628\u0639\u062f \u0625\u0646 \u062d\u064f\u0641\u0638\u062a \u0627\u0644\u062f\u0641\u0639\u0629. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u062a\u0635\u0627\u0644 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0646\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u062f\u0641\u0639\u0627\u062a \u0623\u0648\u0644\u0627\u064b\u060c \u0644\u0630\u0644\u0643 \u0644\u0646 \u062a\u064f\u062d\u0641\u0638 \u0645\u0631\u062a\u064a\u0646.' },
+  es: { open: 'Ya se guard\u00f3 un pago de {n} de este cliente, pero no se actualizaron todas las facturas.\n\nAceptar = terminar ese pago (nada se guarda dos veces).\nCancelar = es un pago nuevo.', no: 'El pago no se guard\u00f3. Toca el bot\u00f3n otra vez para guardarlo.', unsure: 'A\u00fan no sabemos si el pago se guard\u00f3. Comprueba tu conexi\u00f3n y toca el bot\u00f3n otra vez: primero se revisan los pagos, as\u00ed que nunca se guarda dos veces.' },
+  fr: { open: 'Un paiement de {n} de ce client est d\u00e9j\u00e0 enregistr\u00e9, mais toutes les factures n\u2019ont pas \u00e9t\u00e9 mises \u00e0 jour.\n\nOK = terminer ce paiement (rien n\u2019est enregistr\u00e9 deux fois).\nAnnuler = c\u2019est un nouveau paiement.', no: 'Le paiement n\u2019est pas enregistr\u00e9. Appuyez \u00e0 nouveau sur le bouton pour l\u2019enregistrer.', unsure: 'Nous ne savons pas encore si le paiement est enregistr\u00e9. V\u00e9rifiez votre connexion et appuyez \u00e0 nouveau : les paiements sont v\u00e9rifi\u00e9s d\u2019abord, il n\u2019est donc jamais enregistr\u00e9 deux fois.' },
+  tr: { open: 'Bu m\u00fc\u015fterinin {n} tutar\u0131ndaki \u00f6demesi zaten kaydedildi, ancak faturalar\u0131n hepsi g\u00fcncellenmedi.\n\nTamam = o \u00f6demeyi tamamla (hi\u00e7bir \u015fey iki kez kaydedilmez).\n\u0130ptal = bu yeni bir \u00f6deme.', no: '\u00d6deme kaydedilmedi. Kaydetmek i\u00e7in d\u00fc\u011fmeye tekrar dokunun.', unsure: '\u00d6demenin kaydedilip kaydedilmedi\u011fini hen\u00fcz bilmiyoruz. \u0130nternet ba\u011flant\u0131n\u0131z\u0131 kontrol edip d\u00fc\u011fmeye tekrar dokunun: \u00f6nce \u00f6demeler kontrol edilir, bu y\u00fczden iki kez kaydedilmez.' }
 };
 function w1DpError(key) { return w1SwErr((W1_DP_TEXT[currentLang] || W1_DP_TEXT.en)[key]); }
 function w1DpId() { return window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); }
@@ -28993,18 +28996,26 @@ async function w1DpAfterLoss(t, phone, amount, text) {
   if (s === true) { t.saved = true; return { ok: true }; }
   if (s === false && text) throw w1SwErr(text); throw w1DpError(s === false ? 'no' : 'unsure');
 }
+// What the orders already got of a payment that was logged but not finished: how much less is open on them now.
+function w1DpGot(t, orders) { return t.orders.reduce(function(sum, o) { const n = orders.find(function(x) { return x.id === o.id; }); return sum + Math.max(0, o.remaining - (n ? n.remaining : 0)); }, 0); }
 async function w1DpLog(before, extra) {
-  const phone = extra.phone; const amount = extra.amount; const key = phone + '|' + amount; let t = W1_DP.tries[key];
-  if (!t || t.screen !== currentDebtDetailOrders) {   // a new payment: the debt screen was loaded again since the last try
-    const n = await w1DpCount(phone, amount); if (n === null) throw w1DpError('no');
-    t = W1_DP.tries[key] = { id: w1DpId(), before: n, screen: currentDebtDetailOrders, saved: false, sent: false };
+  const phone = extra.phone; const amount = extra.amount; const key = phone + '|' + amount; const screen = currentDebtDetailOrders; let t = W1_DP.tries[key];
+  if (t && t.sent && t.screen !== screen) {   // the debt screen was loaded again and the last try was not finished: that payment goes on, or this is a new one; the seller says which
+    if (!t.saved) { const s = await w1DpSaved(t, phone, amount); if (s === null) throw w1DpError('unsure'); t.saved = s; if (!s) { t.screen = screen; t.orders = screen; } }   // not saved: the same payment is tried again with the same id
+    if (t.saved && confirm((W1_DP_TEXT[currentLang] || W1_DP_TEXT.en).open.replace('{n}', w1CurOwn(amount, cachedSellerCurrency)))) { t.left = Math.max(0, amount - w1DpGot(t, screen)); t.screen = screen; }
+  }
+  if (!t || t.screen !== screen) {   // a new payment
+    const n = await w1DpCount(phone, amount); if (n === null) { let k = null; try { k = await getValidAuthToken(); } catch (e) { k = null; } throw k ? w1DpError('no') : w1SwErr(W1_SW_TEXT.relogin); }
+    t = W1_DP.tries[key] = { id: w1DpId(), before: n, screen: screen, orders: screen, left: amount, saved: false, sent: false };
   } else if (!t.saved && t.sent) { const s = await w1DpSaved(t, phone, amount); if (s === null) throw w1DpError('unsure'); t.saved = s; }
-  W1_DP.now = key; if (t.saved) return { ok: true, undoId: t.undoId };
+  W1_DP.now = key; if (t.saved) return { ok: true, undoId: t.undoId, left: t.left };
   t.sent = true; let r;
   try { r = await before('logDebtPayment', { phone: phone, amount: amount, requestId: t.id }); } catch (e) {
     const lost = Object.keys(W1_DR_LOST).some(function(k) { return W1_DR_LOST[k] === e.message; }); return w1DpAfterLoss(t, phone, amount, lost ? '' : e.message);
   }
-  if (r === null) {   // the door is off and nothing was sent: the older way, once
+  if (r === null) {   // the door is off: the older way, once. A door that stopped while it was working looks the same, so the payments are read first.
+    let s = await w1DpSaved(t, phone, amount); if (s === false) { await new Promise(function(ok) { setTimeout(ok, W1_DP.waitMs); }); s = await w1DpSaved(t, phone, amount); }
+    if (s === null) throw w1DpError('unsure'); if (s) { t.saved = true; return { ok: true }; }
     let d; try { d = await fetch(SUPABASE_URL + '/rest/v1/debt_payments', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' }, body: JSON.stringify({ seller_id: SELLER_CHAT_ID, phone: phone, amount: amount, payment_date: new Date().toISOString() }) }); } catch (e) { return w1DpAfterLoss(t, phone, amount, ''); }
     if (!d.ok) throw w1DpError('no');
   }
@@ -29025,16 +29036,15 @@ window.recordDebtPayment = async function() {
 <!-- w1-meta-busy:js:start - Ads setup and Ads changes: show the "Meta is busy" words of the door and hold the buttons until the wait is over -->
 <script>
 // The doors seller-ads-setup and seller-ads-changes (F2, switch ADS_META_READ_REUSE) may answer { ok:false, code:'meta_busy', message, retryAfterSeconds }.
-// Then the message is shown as it is, the steps and ticks stay as they were, and the buttons that ask Meta again are held until the wait is over.
-// Nothing is ever sent again by itself. Confirm and Cancel of an open change are not held. With the switch off both screens work exactly as before.
+// Then the message is shown as it is, the steps and ticks stay as they were, and in the setup the buttons that ask Meta again are held until the wait is over.
+// Nothing is ever sent again by itself. In Ads changes nothing is held: a seller can always try to pause an ad or lower a budget. With the switch off both screens work exactly as before.
 const W1_MB = { flag: false, code: 'meta_busy', maxWait: 3600, as: { until: 0, answer: null, timer: 0 }, acg: { until: 0, answer: null, timer: 0 } };
 const W1_MB_TEXT = { again: 'Try again', busy: 'Facebook is busy with too many requests right now. Nothing was changed. Try again in a moment.' };
 function w1MbWaiting(k) { return W1_MB.flag && Date.now() < W1_MB[k].until; }
 function w1MbWords(r) { return r && typeof r.message === 'string' && r.message ? r.message.slice(0, 400) : W1_MB_TEXT.busy; }
 function w1MbButtons(k) {
   if (k === 'as') return Array.from(document.querySelectorAll('#w1-as-card button'));
-  const keep = [W1_ACG_TEXT.cancel, W1_ACG_TEXT.refresh]; const panel = document.getElementById('w1-acg-panel');
-  return Array.from(document.querySelectorAll('[data-w1-acg]')).filter(function (b) { return keep.indexOf(b.getAttribute('data-w1-acg')) < 0 && !(panel && panel.contains(b)); });
+  return [];   // changes are never held: the seller must always be able to pause an ad or lower a budget (the door says the same)
 }
 // Holds the buttons that are on the screen now; only a button held here is freed again.
 function w1MbHold(k) { if (w1MbWaiting(k)) w1MbButtons(k).forEach(function (b) { if (!b.disabled) { b.disabled = true; b.setAttribute('data-w1-mb', k); } }); }
@@ -29065,7 +29075,6 @@ function w1MbNote(k, r) {
   const cgCall = window.w1AcgCall; const cgText = window.w1AcgErrorText; const cgMsg = window.w1AcgMsg;
   if ([cgCall, cgText, cgMsg].every(function (f) { return typeof f === 'function'; })) {
     window.w1AcgCall = async function (action) {
-      if (action === 'prepare' && w1MbWaiting('acg')) return W1_MB.acg.answer;
       const r = await cgCall.apply(this, arguments); if (W1_MB.flag && r && r.code === W1_MB.code) w1MbNote('acg', r); return r;
     };
     window.w1AcgErrorText = function (r) { return W1_MB.flag && r && r.code === W1_MB.code ? w1MbWords(r) : cgText.apply(this, arguments); };
@@ -29124,8 +29133,11 @@ function w1OsStr(v, n) { return typeof v === 'string' || typeof v === 'number' ?
 function w1OsNote(t, bad) { const n = document.getElementById('w1os-note'); if (n) { n.textContent = t || ''; n.className = bad ? 'err' : ''; } }
 function w1OsDate(v) { const d = new Date(v); return !v || isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
 function w1OsLink(href, text, name) { const ok = /^(https:\/\/|tel:|mailto:)/i.test(w1OsStr(href, 2000)); if (!ok) return null; const a = w1OsEl('a', text, 'w1os-btn'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('data-w1os', name); return a; }
+// The shipping door names its own pages with a slash (shipping/carrier-api); the address has a dash.
+function w1OsDoor(name) { return w1OsStr(name, 60).replace('/', '-'); }
 // The door's answer, or an Error with plain words. sent:true on the error means that the request may have arrived.
-async function w1OsCall(door, body) {
+async function w1OsCall(name, body) {
+  const door = w1OsDoor(name);
   const fail = function (m, sent) { const e = new Error(m); e.sent = sent === true; return e; };
   const token = await getValidAuthToken(); if (!token) throw fail(W1_OS_TEXT.relogin);
   let r; try { r = await fetch(W1_OS_DOOR.base + door, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: token })) }); } catch (e) { throw fail(W1_OS_TEXT.noConnection, true); }
@@ -29153,9 +29165,16 @@ function w1OsList(tab) {
     w1OsDrawTabs(j.counts); const rows = Array.isArray(j.orders) ? j.orders.filter(function (o) { return o && w1OsStr(o.orderId); }) : [];
     if (!rows.length) { body.appendChild(w1OsEl('p', W1_OS_TEXT.none, 'w1os-sub')); return; }
     if (rows.some(function (o) { return o.connectionId && o.trackingNumber; })) { const p = w1OsBtn(W1_OS_TEXT.printMany, function () { w1OsPrint(Object.keys(W1_OS.picked).map(function (k) { return W1_OS.picked[k]; })); }, 'print-many'); p.disabled = true; body.appendChild(p); }
-    rows.forEach(function (o) { body.appendChild(w1OsRow(o)); });
+    rows.forEach(function (o) { body.appendChild(w1OsRow(o)); }); w1OsWho(rows, body);
     if (j.truncated === true) body.appendChild(w1OsEl('p', W1_OS_TEXT.more, 'w1os-sub'));
   }, false);
+}
+// Who and what each order is (customer number, product), from the seller's own orders. Not readable: the rows stay as they are.
+async function w1OsWho(rows, body) {
+  const ids = rows.map(function (o) { return w1OsStr(o.orderId, 80); }).filter(function (x) { return /^[\w-]+$/.test(x); }); if (!ids.length) return; let list;
+  try { const r = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&id=in.(' + ids.join(',') + ')&select=id,phone,product_name', { headers: { apikey: SUPABASE_ANON_KEY } }); list = r.ok ? await r.json() : null; } catch (e) { list = null; }
+  if (!Array.isArray(list)) return;
+  list.forEach(function (x) { const c = Array.from(body.children).find(function (e) { return e.getAttribute('data-order') === String(x.id); }); const t = [w1OsStr(x.phone, 40), w1OsStr(x.product_name, 160)].filter(Boolean).join(' | '); if (c && t && !c.querySelector('.w1os-who')) c.insertBefore(w1OsEl('div', t, 'w1os-who'), c.firstChild.nextSibling); });
 }
 function w1OsRow(o) {
   const T = W1_OS_TEXT; const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); const id = w1OsStr(o.orderId, 80); const line = function (t, cls) { if (t) c.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
@@ -29210,7 +29229,7 @@ function w1OsHelp(o, after) {
   }, true);
 }
 // Only a fix whose door and boxes this screen knows gets a button (an edit needs the list of its fields).
-function w1OsCanFix(f) { return !!f && !!f.body && typeof f.body === 'object' && !!w1OsStr(f.text) && [W1_OS_DOOR.carrier, W1_OS_DOOR.actions].indexOf(f.door) >= 0 && (Array.isArray(f.asks) ? f.asks : []).every(function (a) { return a === 'changes' ? Array.isArray(f.fields) && f.fields.length > 0 : Object.prototype.hasOwnProperty.call(W1_OS_DOOR.asks, a); }); }
+function w1OsCanFix(f) { return !!f && !!f.body && typeof f.body === 'object' && !!w1OsStr(f.text) && [W1_OS_DOOR.carrier, W1_OS_DOOR.actions].indexOf(w1OsDoor(f.door)) >= 0 && (Array.isArray(f.asks) ? f.asks : []).every(function (a) { return a === 'changes' ? Array.isArray(f.fields) && f.fields.length > 0 : Object.prototype.hasOwnProperty.call(W1_OS_DOOR.asks, a); }); }
 function w1OsFix(o, f) {
   const asks = Array.isArray(f.asks) ? f.asks : []; if (!asks.length) return w1OsPrepare(o, f, {}, {}); if (asks.indexOf('changes') >= 0) return w1OsEdit(o, f, {}, [], '');
   w1OsForm(o, f.text, asks.map(function (a) { return { id: a, text: W1_OS_TEXT.asks[a], kind: W1_OS_DOOR.asks[a] }; }), function (v) { w1OsPrepare(o, f, v, v); });
@@ -29306,11 +29325,16 @@ document.addEventListener('DOMContentLoaded', function () {
 const W1_CP = { flag: false, turn: 0 };
 const W1_CP_TEXT = {
   title: 'Special price for this customer', one: ' for one ', of: ' of ', piece: 'piece', next: 'For the next order only.', remove: 'Remove', sure: 'Remove this special price? Your list price counts again.',
-  yes: 'Yes, use this price', skip: 'No special price', save: 'Save this price', wrote: 'You wrote: ', product: 'Product', price: 'Price for one', currency: 'Currency', choose: 'Choose...', fill: 'Choose the product, the price and the currency first.', noProducts: 'Your products could not be loaded. Close the customer and open it again.'
+  yes: 'Yes, use this price', skip: 'No special price', save: 'Save this price', wrote: 'You wrote: ', product: 'Product', price: 'Price for one', currency: 'Currency', choose: 'Choose...', fill: 'Choose the product, the price and the currency first.', noCurrency: 'Choose the currency you sell in first (Settings, Currency).', noProducts: 'Your products could not be loaded. Close the customer and open it again.'
 };
+// Digits of any alphabet, and a comma as the decimal sign where it can mean nothing else ("1,5", "1,25"). "1,500" can be two prices: it stays and the door asks again.
+function w1CpNum(v) {
+  let s = String(v || '').trim().replace(/\p{Nd}/gu, function(c) { let n = c.codePointAt(0); let d = 0; while (d < 9 && /\p{Nd}/u.test(String.fromCodePoint(n - 1))) { n--; d++; } return String(d); }).replace('\u066b', '.').replace('\u060c', ',');
+  return /^\d+,\d{1,2}$/.test(s) ? s.replace(',', '.') : s;
+}
 function w1CpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1CpBtn(text, name, fn, main) { const b = w1CpEl('button', text, main ? 'main' : ''); b.type = 'button'; b.setAttribute('data-w1cp', name); b.addEventListener('click', fn); return b; }
-async function w1CpLoad(phone, turn, say, bad) {
+async function w1CpLoad(phone, turn, say, bad, typed) {   // typed: what the seller filled in, kept after a refusal
   let j; try { j = await w1CuCall('priceGet', { phone: phone }); } catch (e) { if (e && e.code === 'read_failed') { j = { prices: [] }; say = say || e.message; bad = true; } else if (say) { j = { prices: [] }; } else return; }
   const s = j.suggestion && typeof j.suggestion === 'object' ? j.suggestion : null; let all = null;
   if (s && s.ready !== true) { try { all = await sb('seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&select=id,product_name&order=product_name.asc&limit=1000'); } catch (e) { all = null; } }
@@ -29318,7 +29342,7 @@ async function w1CpLoad(phone, turn, say, bad) {
   const prices = Array.isArray(j.prices) ? j.prices : []; if (!prices.length && !s && !say) return;
   const T = W1_CP_TEXT; const box = w1CpEl('div', '', 'profile-section'); box.id = 'w1cp'; box.appendChild(w1CpEl('h3', T.title)); const note = w1CpEl('p', say || '', 'w1cp-note' + (bad ? ' err' : '')); note.setAttribute('role', 'status');
   // One change at a time; afterwards the card is read again, so it always shows what is really saved.
-  const act = async function(action, extra) { box.querySelectorAll('button').forEach(function(b) { b.disabled = true; }); let m; let err = false; try { m = (await w1CuCall(action, Object.assign({ phone: phone }, extra))).message; } catch (e) { m = e.message; err = true; } if (turn === W1_CP.turn) await w1CpLoad(phone, turn, m, err); };
+  const act = async function(action, extra, form) { box.querySelectorAll('button').forEach(function(b) { b.disabled = true; }); let m; let err = false; try { m = (await w1CuCall(action, Object.assign({ phone: phone }, extra))).message; } catch (e) { m = e.message; err = true; } if (turn === W1_CP.turn) await w1CpLoad(phone, turn, m, err, err ? form : null); };
   prices.forEach(function(p) { const r = w1CpEl('div', '', 'w1cp-row'); r.appendChild(w1CpEl('span', String(p.text || '') + T.one + (p.unit || T.piece) + T.of + String(p.product || '') + '. ' + T.next)); r.appendChild(w1CpBtn(T.remove, 'remove', function() { if (confirm(T.sure)) act('priceRemove', { priceId: p.id }); })); box.appendChild(r); });
   if (s) {
     const amounts = Array.isArray(s.amounts) ? s.amounts : []; const products = Array.isArray(s.products) ? s.products : []; box.appendChild(w1CpEl('p', String(s.text || ''))); const bar = w1CpEl('div', '', 'w1cp-row');
@@ -29330,7 +29354,8 @@ async function w1CpLoad(phone, turn, say, bad) {
       const pr = field('product', document.createElement('select')); pr.appendChild(new Option(T.choose, '')); known.concat(rest).forEach(function(p) { pr.appendChild(new Option(p.name, p.id)); }); if (known.length === 1) pr.value = known[0].id; if (!known.length && !all) box.appendChild(w1CpEl('p', T.noProducts, 'w1cp-note err'));
       const am = field('price', document.createElement('input')); am.inputMode = 'decimal'; am.maxLength = 20; const only = amounts.length === 1 ? amounts[0] : null; if (only && only.price) am.value = String(only.price);
       const cu = field('currency', document.createElement('select')); cu.appendChild(new Option(T.choose, '')); const list = Array.isArray(j.currencies) ? j.currencies : []; list.forEach(function(c) { cu.appendChild(new Option(c, c)); }); if (only && only.currency) cu.value = only.currency; else if (list.length === 1) cu.value = list[0];
-      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } act('priceSave', { productId: pr.value, price: am.value.trim(), currency: cu.value }); }, true));
+      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } act('priceSave', { productId: pr.value, price: w1CpNum(am.value), currency: cu.value }, { product: pr.value, price: am.value, currency: cu.value }); }, true));
+      if (typed) { pr.value = typed.product; am.value = typed.price; cu.value = typed.currency; } if (!list.length) box.appendChild(w1CpEl('p', T.noCurrency, 'w1cp-note err'));
     }
     bar.appendChild(w1CpBtn(T.skip, 'skip', function() { act('priceSkip', {}); })); box.appendChild(bar);
   }
@@ -29366,7 +29391,7 @@ async function w1CpLoad(phone, turn, say, bad) {
 // Asked only after the seller turned the AI on (for everybody: the whole list; for one chat: that customer only). The AI answers nobody before the seller's own tap here. Off at the door = nothing is shown.
 const W1_WL = { flag: false, turn: 0, only: null, atOnce: 10 };
 const W1_WL_TEXT = {
-  title: 'Customers waiting for an answer', intro: 'These customers wrote while the AI was off. Choose who the AI answers now.', close: 'Close', done: 'Done', again: 'Refresh', go: 'Let the AI answer', one: ' message, since ', many: ' messages, since ', started: 'The AI is answering.', most: 'One tap can start at most this many answers: ', sending: 'Starting...', none: 'Nobody is waiting for an answer.', noTap: 'The AI cannot answer these customers now. The reason is next to each name.'
+  title: 'Customers waiting for an answer', intro: 'These customers have no answer yet. Choose who the AI answers now.', close: 'Close', done: 'Done', again: 'Refresh', go: 'Let the AI answer', one: ' message, since ', many: ' messages, since ', started: 'The AI is answering.', most: 'One tap can start at most this many answers: ', sending: 'Starting...', none: 'Nobody is waiting for an answer.', noTap: 'The AI cannot answer these customers now. The reason is next to each name.'
 };
 function w1WlEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
 function w1WlBtn(text, id, fn, main) { const b = w1WlEl('button', text, 'w1wl-btn' + (main ? ' main' : ''), id); b.type = 'button'; b.addEventListener('click', fn); return b; }
@@ -29574,10 +29599,12 @@ const W1_AF_KINDS = {   // what the Seller Files door takes for an Inbox answer
   picture: { accept: 'image/*', types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] }, video: { accept: 'video/*', types: ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp'] },
   voice: { accept: 'audio/*', types: ['audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/webm'] }, file: { accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt', types: Object.keys(W1_AF_DOCS).map(function (k) { return W1_AF_DOCS[k]; }) }
 };
+W1_AF_KINDS.file.accept += ',' + ['picture', 'video', 'voice'].map(function (k) { return W1_AF_KINDS[k].accept; }).join(',');   // "a file" is any of them: the Agent asks for one card for every kind
+W1_AF_KINDS.file.types = W1_AF_KINDS.file.types.concat(W1_AF_KINDS.picture.types, W1_AF_KINDS.video.types, W1_AF_KINDS.voice.types);
 const W1_AF_PURPOSES = { inbox_answer: { folder: 'inboxAnswer', max: 30 }, invoice_logo: { folder: 'invoiceLogo', max: 5, side: 800, as: 'image/png' }, whatsapp_profile_photo: { folder: 'inboxAnswer', max: 5, side: 1000, as: 'image/jpeg' } };
 const W1_AF_TEXT = {
   picture: 'Attach a picture', video: 'Attach a video', voice: 'Attach a voice note', file: 'Attach a file', invoice_logo: 'Choose the logo', whatsapp_profile_photo: 'Choose the photo', business_data: 'Download my business data', customers: 'Download my customers',
-  bad: 'That file type does not fit here. Please choose another one.', unread: 'This picture cannot be read on this device. Please choose another one.', big: 'That file is too big ({n} MB at most).', uploading: 'Uploading...', ready: 'File ready: ', loading: 'Getting your data...', saved: 'The file is saved on this device.', part: 'The list is longer than one file, so only the first part is in it.',
+  bad: 'That file type does not fit here. Please choose another one.', unread: 'This picture cannot be read on this device. Please choose another one.', big: 'That file is too big ({n} MB at most).', uploading: 'Uploading...', ready: 'File ready: ', waiting: 'The file is ready. It goes to the assistant after the answer that is being written now.', moved: 'Your file was not used, because you opened another chat. Go back to that chat and ask again.', loading: 'Getting your data...', saved: 'The file is saved on this device.', part: 'The list is longer than one file, so only the first part is in it.',
   failed: 'The file could not be uploaded. Nothing was sent or changed.', noData: 'The data could not be read. Please try again.', off: 'This is not available yet.', relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.', phoneNote: 'Your data stays on this device. It is not sent into this chat.'
 };
 function w1AfOn() { return !!(W1_AF.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
@@ -29612,9 +29639,12 @@ function w1AfAttach(c) {
   const T = W1_AF_TEXT; const purpose = c.purpose; const kind = purpose === 'inbox_answer' ? (Object.prototype.hasOwnProperty.call(W1_AF_KINDS, c.kind) ? c.kind : 'picture') : 'picture'; const s = w1AfShell(c, 'attach_' + purpose, purpose === 'inbox_answer' ? T[kind] : T[purpose]);
   const f = document.createElement('input'); f.type = 'file'; f.style.display = 'none'; f.accept = W1_AF_KINDS[kind].accept; f.setAttribute('data-w1af', 'file'); s.card.appendChild(f); s.b.onclick = function () { if (!W1_AF.busy) f.click(); };
   f.addEventListener('change', async function () {
-    const file = f.files && f.files[0]; if (!file || W1_AF.busy) return; W1_AF.busy = true; s.b.disabled = true; s.say(T.uploading); let up = null;
+    const file = f.files && f.files[0]; if (!file || W1_AF.busy) return; const chat = activeConversationId; const here = function () { return activeConversationId === chat && s.card.isConnected; }; W1_AF.busy = true; s.b.disabled = true; s.say(T.uploading); let up = null;
     try { up = await w1AfUpload(file, purpose, kind); s.b.style.display = 'none'; s.say(T.ready + up.name.slice(0, 80)); } catch (e) { s.say(e.message || T.failed, true); } finally { W1_AF.busy = false; s.b.disabled = false; f.value = ''; }
-    if (up) await w1AfSay('media ref ' + up.path + ' (' + kind + ')' + (purpose === 'inbox_answer' ? '\nfile name: ' + up.name : ''));
+    if (!up) return;
+    if (W1_AT.busy && here()) { s.say(T.waiting); while (W1_AT.busy && here()) await new Promise(function (ok) { setTimeout(ok, 200); }); if (here()) s.say(T.ready + up.name.slice(0, 80)); }
+    if (!here()) { const m = document.getElementById('bc-messages'); if (m) { m.appendChild(w1AtEl('div', T.moved, 'w1at-note')); w1AtScroll(); } return; }   // never into another chat
+    await w1AfSay('media ref ' + up.path + ' (' + kind + ')' + (purpose === 'inbox_answer' ? '\nfile name: ' + up.name : ''));
   });
   return s.card;
 }
@@ -29798,24 +29828,33 @@ async function w1OtLoadCfg() {
     try {
       const url = SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=currency_label,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation'; const r = await w1SrFetch(url, { headers: { apikey: SUPABASE_ANON_KEY } });
       const rows = r && r.ok ? await r.json() : []; const c = Array.isArray(rows) && rows[0] ? rows[0] : {};
-      cfg.show = c.show_alt_currency_in_pos === true; cfg.main = String(c.currency_label || '').trim(); cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = String(c.alt_currency_operation || '');
+      cfg.show = c.show_alt_currency_in_pos === true; cfg.main = String(c.currency_label || '').trim(); cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = String(c.alt_currency_operation || 'multiply');   // the same default as the invoice
     } catch (e) { /* second currency stays off */ }
     if (cfg.show) {
       try {
         const token = await getValidAuthToken();
         if (token) { const r = await fetch(W1_OT_DOOR.rounding, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: W1_OT_DOOR.roundingGet }) }); if (r.ok) { const j = await r.json(); if (j && j.ok === true && (j.mode === 'up' || j.mode === 'down')) { cfg.mode = j.mode; cfg.step = Number(j.step) || 0; } } }
-      } catch (e) { /* no rounding: exactly as converted */ }
+      } catch (e) { cfg.show = false; }   // the rounding could not be read: no amount instead of one that may be different on the invoice
     }
-    W1_OT.cfg = cfg; W1_OT.at = Date.now(); W1_OT.busy = null; return cfg;
+    W1_OT.cfg = cfg; W1_OT.at = cfg.show ? Date.now() : Date.now() - 50000; W1_OT.busy = null; return cfg;
   })();
   return W1_OT.busy;
+}
+// One total in the second currency with the seller's rounding. A step that would turn a real amount into 0 is not used for it.
+function w1OtSecond(total, main, label, rate, op, cfg) {
+  const q = { main: main, second: label, rate: rate, operation: op, rounding: { mode: cfg.mode, step: cfg.step } }; const v = w1CurSecond(total, q); if (v === null || Number(v) > 0) return v;
+  q.rounding = null; return w1CurSecond(total, q);
+}
+// The invoice shows the same second-currency total as the list and the order details. Anything missing: the amount the invoice had before.
+function w1OtInvoice(total, snap, was) {
+  const cfg = W1_OT.cfg; if (!W1_OT.flag || !cfg || was === null) return was; const v = w1OtSecond(total, String(snap.from || cfg.main), String(snap.to || ''), Number(snap.rate), snap.op || 'multiply', cfg); return v === null ? was : Number(v);
 }
 function w1OtText(o, cfg) {
   if (!cfg || !cfg.show) return '';
   const snap = o && o.rate_snapshot && typeof o.rate_snapshot === 'object' ? o.rate_snapshot : null;
-  const label = snap && snap.to ? String(snap.to).toUpperCase() : cfg.label; const rate = snap && Number(snap.rate) > 0 ? Number(snap.rate) : cfg.rate; const op = snap && snap.op ? snap.op : cfg.op;
+  const label = snap && snap.to ? String(snap.to).toUpperCase() : cfg.label; const rate = snap && Number(snap.rate) > 0 ? Number(snap.rate) : cfg.rate; const op = snap ? snap.op || 'multiply' : cfg.op;
   const total = Number(o && o.order_total); if (!label || !(rate > 0) || !isFinite(total) || !(total > 0)) return '';
-  const second = w1CurSecond(total, { main: cfg.main, second: label, rate: rate, operation: op, rounding: { mode: cfg.mode, step: cfg.step } }); if (second === null) return '';   // something is missing: no amount, never a guess
+  const second = w1OtSecond(total, snap && snap.from ? String(snap.from) : cfg.main, label, rate, op, cfg); if (second === null) return '';   // something is missing: no amount, never a guess
   return W1_OT_TEXT.total + label + ': ' + w1OtFmt(second, label);
 }
 async function w1OtDecorateList() {
@@ -29830,7 +29869,7 @@ async function w1OtDecorateList() {
   });
 }
 async function w1OtDecorateDetail(orderId) {
-  if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show) return;
+  if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show || currentOrderId !== orderId) return;   // another order was opened meanwhile
   const o = allLoadedOrders.find(function (x) { return x.id === orderId; }); if (!o) return; const t = w1OtText(o, cfg); if (!t) return;
   const box = document.getElementById('order-detail-fields'); if (!box || box.querySelector('.w1ot-alt')) return;
   const rows = box.querySelectorAll('.order-detail-row'); let tr = null; rows.forEach(function (r) { const l = r.querySelector('.label'); if (!tr && l && l.textContent === 'Total') tr = r; }); if (!tr) return;
