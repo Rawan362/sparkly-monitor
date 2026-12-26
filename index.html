@@ -29864,14 +29864,16 @@ function w1CxpBox(calm) {
   b.textContent = ''; b.className = calm ? 'calm' : ''; return b;
 }
 function w1CxpBtn(box, text, name, fn) { const b = w1OsEl('button', text); b.type = 'button'; b.setAttribute('data-w1cxp', name); b.addEventListener('click', function () { if (!W1_CXP.busy) fn(b); }); box.appendChild(b); }
+// Switched off, or not on for this seller yet (the door is first switched on for some sellers only): nothing is shown.
+function w1CxpOff(e) { return e.message === W1_OS_TEXT.off || !!(e.body && e.body.error === 'not_available'); }
 // extra: what the last tap answered, shown above what is still open now.
 async function w1CxpShow(orderId, extra) {
-  const seq = ++W1_CXP.seq; const T = W1_CXP_TEXT; const live = function () { return seq === W1_CXP.seq && String(currentOrderId) === String(orderId); }; let found = null; let at = ''; let failed = false; let off = false;
+  const seq = ++W1_CXP.seq; const T = W1_CXP_TEXT; const live = function () { return seq === W1_CXP.seq && String(currentOrderId) === String(orderId); }; let found = null; let at = ''; let failed = false;
   try {
     const j = await w1OsCall('shipping-reads', { action: 'connections' }); const ids = (Array.isArray(j.connections) ? j.connections : []).map(function (c) { return w1OsStr(c && c.id, 80); }).filter(Boolean);   // every connection: a parcel can be at a company that is disconnected now
-    const all = await Promise.all(ids.map(function (id) { return w1OsCall('shipping-carrier-api', { action: 'cancelledParcels', connectionId: id }).then(function (r) { return { id: id, rows: Array.isArray(r.parcels) ? r.parcels : [] }; }, function (e) { if (e.message === W1_OS_TEXT.off) off = true; else failed = true; return { id: id, rows: [] }; }); }));
+    const all = await Promise.all(ids.map(function (id) { return w1OsCall('shipping-carrier-api', { action: 'cancelledParcels', connectionId: id }).then(function (r) { return { id: id, rows: Array.isArray(r.parcels) ? r.parcels : [] }; }, function (e) { if (!w1CxpOff(e)) failed = true; return { id: id, rows: [] }; }); }));
     all.forEach(function (c) { const p = c.rows.filter(function (x) { return x && String(x.orderId) === String(orderId); })[0]; if (p && !found) { found = p; at = c.id; } });
-  } catch (e) { if (e.message === W1_OS_TEXT.off) off = true; else failed = true; }
+  } catch (e) { if (!w1CxpOff(e)) failed = true; }
   if (!live()) return; const old = document.getElementById('w1cxp-box');
   if (!found && !failed && !extra) { if (old) old.remove(); return; }
   const box = w1CxpBox(!found); if (!box) return; if (extra) box.appendChild(w1OsEl('div', extra));

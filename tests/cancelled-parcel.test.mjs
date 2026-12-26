@@ -50,8 +50,8 @@ test('taken by the driver between the look and the tap: the refusal is said and 
 test('a lost answer is said as such, sent once, and what is saved is read again', { skip }, async () => {
   const { page, tap, txt, of } = await open(true, { answer: (b, st) => { if (b.action !== 'parcelDeleted') return null; st.said = 'deleted'; return 'lost'; } }); await tap('deleted'); assert.match(await txt(), /do not know if this was saved/); assert.equal(of('parcelDeleted').length, 1); assert.equal(of('cancelledParcels').length, 4); await page.close();
 });
-test('door off: nothing; one company cannot be read: said, with Try again', { skip }, async () => {
-  for (const a of [503, { ok: false, error: 'bad_action', message: 'x' }]) { const { page, txt } = await open(true, { answer: (b) => (b.action === 'cancelledParcels' ? a : null) }); assert.equal(await txt(), null); await page.close(); }
+test('door off, its switch off, or not on for this seller: nothing; one company cannot be read: said, with Try again', { skip }, async () => {
+  for (const a of [503, { ok: false, error: 'bad_action', message: 'x' }, { ok: false, error: 'not_enabled', message: 'x' }, { ok: false, error: 'not_available', message: 'x' }]) { const { page, txt } = await open(true, { answer: (b) => (b.action === 'cancelledParcels' ? a : null) }); assert.equal(await txt(), null); await page.close(); }
   let n = 0; const { page, txt, tap, has } = await open(true, { answer: (b) => (b.action === 'cancelledParcels' && n++ < 2 ? { ok: false, error: 'failed', message: 'x' } : null) }); assert.match(await txt(), /could not check/); await tap('again'); assert.equal(await has('deleted'), 1); await page.close();
 });
 test('another order opened meanwhile: the late answer is not drawn there', { skip }, async () => {
