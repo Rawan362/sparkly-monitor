@@ -60,7 +60,7 @@ const FAKE_MEDIA = () => {
 };
 async function open(ctl, size, theme) {
   ctl = Object.assign({ flag: true, voice: true, door: () => ({ json: { ok: true, text: 'raise the price of shoes', language: 'en', durationSeconds: 2 } }), media: true }, ctl || {});
-  const door = []; const old = []; const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
+  const door = []; const old = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   if (ctl.media) await page.addInitScript(FAKE_MEDIA);
   await page.route('**/*', async (route) => {
     const u = route.request().url(); const m = route.request().method();

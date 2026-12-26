@@ -67,7 +67,7 @@ const T = 'made-up-token';
 const REPLY = (over) => Object.assign({ ok: true, conversationId: 'conv-1', reply: 'Done, I raised the price.', cards: [] }, over || {});
 async function open(ctl, size, theme) {
   ctl = Object.assign({ flag: true, door: () => ({ json: REPLY() }), delay: 0 }, ctl || {});
-  const door = []; const old = []; const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
+  const door = []; const old = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', async (route) => {
     const u = route.request().url(); const m = route.request().method();
     if (u.startsWith(base)) return route.continue();

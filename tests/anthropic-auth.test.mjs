@@ -50,7 +50,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 async function open(ctl) {
   ctl = Object.assign({ status: 200, json: { ok: true, connected: true, admin_connected: false, state: 'ready', models: [] } }, ctl || {});
   const calls = []; const alerts = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
   await page.route('**/*', (route) => {
     const u = route.request().url();

@@ -46,7 +46,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 // `answer(body)` answers the door (default: ok). `token` is the login token (null: a device linked with a code).
 async function openApp(answer, token, preset) {
   const calls = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

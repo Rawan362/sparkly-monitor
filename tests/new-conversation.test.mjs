@@ -77,7 +77,7 @@ class World {
 }
 
 async function boot(browser, world, base) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 800 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 800 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

@@ -46,7 +46,7 @@ const PREP = (summary, warning) => ({ ok: true, needsConfirm: true, confirmToken
 
 async function openApp(extras, ads, size, theme) {
   const ex = []; const ad = [];
-  const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

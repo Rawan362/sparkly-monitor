@@ -55,7 +55,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 // `ctl.me` is the own-row answer ({status, json} or 'abort'); `ctl.signup` the sign-up answer; the door check answers ok with a confirm code.
 async function open(ctl) {
   ctl = Object.assign({ me: { json: { ok: true, hasSeller: true, onboardingDone: false, chatId: 'web_s1' } }, signup: { user: { id: 'u1' } }, calls: [], tokens: [] }, ctl || {});
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

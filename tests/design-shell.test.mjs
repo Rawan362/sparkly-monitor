@@ -36,7 +36,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 async function openPage(opts) {
-  const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 800 } }, opts || {}));
+  const ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } }, opts || {}));
   const page = await ctx.newPage();
   await page.route('**/*', (route) => {
     const u = route.request().url();

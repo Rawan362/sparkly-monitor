@@ -56,7 +56,7 @@ const GET_NONE = { json: { ok: true, hasLocation: false, needsLocation: true, lo
 async function openApp(opts) {
   const o = Object.assign({ loc: () => GET_LOC(LOC), own: () => ({ json: { ok: true, hasSeller: true, chatId: 'web_x' } }), auth: {}, on: true, token: 'login-jwt' }, opts || {});
   const calls = { loc: [], own: [] };
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

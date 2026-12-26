@@ -48,7 +48,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 // One page per flow; `door.next` is the answer for the next door call: { status, json } | { raw, status, type } | 'abort'.
 async function openApp() {
   const door = { next: null, calls: [] };
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

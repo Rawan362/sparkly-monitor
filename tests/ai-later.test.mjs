@@ -52,7 +52,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 // `state` is what the existing check answers: ready, no_key, invalid, no_credit, or 'error' (the check itself fails).
 async function open(state) {
   const conn = []; const hooks = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   const ctl = { state };
   await page.route('**/*', (route) => {
     const u = route.request().url();

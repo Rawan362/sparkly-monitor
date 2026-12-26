@@ -37,7 +37,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 // c.log(n, body): what happens to the n-th payment call: 'ok', 'lost' (saved, answer lost), 'break' (not saved, answer lost), 'late' (saved a moment later, answer lost), 'off'. c.older(n): the older insert. c.order(n): the order call.
 async function open(on, c) {
   const rows = [{ amount: 5, payment_date: '2026-01-01T00:00:00Z' }]; const calls = []; const older = []; const orders = []; const alerts = []; const st = { readable: true };
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
   await page.route('**/*', (route) => { const q = route.request(); const u = q.url(); const m = q.method(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; const json = (s, o) => route.fulfill({ status: s, contentType: 'application/json', headers: h, body: JSON.stringify(o) });
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); if (m === 'HEAD') return route.fulfill({ status: 200, body: '' }); const row = (a) => rows.push({ amount: a, payment_date: new Date().toISOString() });
     if (/webhook\/seller-(small-writes|orders)$/.test(u)) { const b = JSON.parse(q.postData()); const small = u.endsWith('writes'); if (small && c.off) return route.abort('failed'); if (!b.action) return json(200, { ok: false, error: 'not_logged_in' });

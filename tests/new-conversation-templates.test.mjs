@@ -61,7 +61,7 @@ const listOf = (templates) => ({ json: { ok: true, connected: true, templates, l
 const waitForCalls = async (calls, n, ms = 15000) => { const t0 = Date.now(); while (calls.length < n) { if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + n + ' calls'); await new Promise((r) => setTimeout(r, 50)); } };
 
 async function openScreen(door, calls, starts, o = {}) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', async (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

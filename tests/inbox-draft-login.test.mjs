@@ -36,7 +36,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 async function open(answer, login) {
-  const calls = []; const alerts = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
+  const calls = []; const alerts = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
   await page.route('**/*', (route) => {
     const u = route.request().url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     const json = (o) => route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify(o) });

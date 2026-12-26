@@ -76,7 +76,7 @@ const APPLY_OK = { ok: true };
 async function openApp(opts) {
   opts = opts || {};
   const reqs = []; const logs = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   page.on('console', (m) => logs.push(m.text()));
   page.on('pageerror', (e) => logs.push(String(e.message)));
   await page.route('**/*', (route) => {

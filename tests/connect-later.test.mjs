@@ -52,7 +52,7 @@ const CONNECTED = { ok: true, hasSeller: true, chatId: 'web_s1', whatsappConnect
 // `me` is the own-row door's answer: an object, { status, json }, or 'abort'.
 async function open(me) {
   const sends = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

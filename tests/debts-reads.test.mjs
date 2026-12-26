@@ -52,7 +52,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 async function open(ctl, token) {
   ctl = Object.assign({ door: (b) => ({ status: 200, json: { ok: true, count: 1, truncated: false, rows: b.table === 'orders' ? [{ id: 'o1', phone: '15550001', order_total: 100, amount_received: 40, order_status: 'PENDING', product_name: 'Item', created_at: '2026-11-01T00:00:00Z' }] : (b.table === 'customers' ? [{ phone: '15550001', name: 'Sam', total_orders: 1 }] : []) } }) }, ctl || {});
   const door = []; const direct = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   page.on('dialog', (d) => d.accept());
   await page.route('**/*', (route) => {
     const u = route.request().url(); const m = route.request().method();

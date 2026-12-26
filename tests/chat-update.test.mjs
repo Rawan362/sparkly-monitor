@@ -71,7 +71,7 @@ class Backend {
 }
 
 async function boot(browser, backend, base, opts = {}) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 800 }, reducedMotion: opts.reducedMotion || 'no-preference' });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 800 }, reducedMotion: opts.reducedMotion || 'no-preference' });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

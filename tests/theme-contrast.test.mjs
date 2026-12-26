@@ -51,7 +51,7 @@ const CID = '11111111-1111-4111-8111-111111111111';
 const LIST = { ok: true, connections: [{ id: CID, label: 'Carrier A', route: 'api', state: 'connected', configVersion: 1, activeConfigVersion: 1, hostsConfirmed: true, allowedHosts: ['api.carrier.test'] }] };
 
 async function openApp(theme) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

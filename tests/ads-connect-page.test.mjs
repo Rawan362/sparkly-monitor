@@ -48,7 +48,7 @@ const ACCOUNTS = { ok: true, accounts: [{ id: '111', name: 'Shop One', currency:
 
 async function open(door, query, opts) {
   const o = opts || {}; const calls = []; const fb = []; const renewals = [];
-  const page = await browser.newPage({ viewport: o.size || { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: o.size || { width: 420, height: 900 } });
   page.on('dialog', (d) => d.accept());
   await page.route('**/*', (route) => {
     const u = route.request().url();

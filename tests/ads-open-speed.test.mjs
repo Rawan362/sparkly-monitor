@@ -17,7 +17,7 @@ test.before(async () => { if (!chromium) return; server = await new Promise((res
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 test('the Ads manager reads start together: same calls, about one answer time instead of the sum, cards in their fixed order', { skip }, async () => {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const calls = []; let t0 = 0; const LAT = 300;
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const calls = []; let t0 = 0; const LAT = 300;
   await page.route('**/*', async (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); if (/webhook/.test(u)) calls.push([Math.round(performance.now() - t0), u.replace(/^https?:\/\/[^/]+/, '')]); await new Promise((r) => setTimeout(r, LAT)); return route.fulfill({ status: /webhook/.test(u) ? 503 : 200, contentType: 'application/json', headers: h, body: /webhook/.test(u) ? JSON.stringify({ ok: false, code: 'not_available' }) : '[]' }); });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(600);
   await page.evaluate(() => { getValidAuthToken = async function () { return 'test-token'; }; });

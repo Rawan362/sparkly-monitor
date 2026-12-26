@@ -47,7 +47,7 @@ const STATUS_C = { ok: true, state: 'connected', mode: 'manage', requestedMode: 
 const STATUS_W = { ok: true, state: 'waiting_for_approval', canConnect: false, message: 'Waiting for approval. Connecting Facebook Ads is not open for your account yet.' };
 
 async function openApp(answer, calls, token) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   const other = [];
   await page.route('**/*', (route) => {
     const u = route.request().url();

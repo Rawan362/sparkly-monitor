@@ -54,7 +54,7 @@ async function open(ctl) {
     messages: (b) => b.action === 'deleteFromCheck' ? { status: 200, json: { ok: true, count: 2, digest: 'e'.repeat(32) } } : { status: 200, json: { ok: true, count: 2, deleted: 2, undoId: 'u2' } }
   }, ctl || {});
   const calls = []; const direct = []; const alerts = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   page.on('dialog', (d) => { alerts.push(d.message()); d.type() === 'prompt' ? d.accept('Renamed chat') : d.accept(); });
   await page.route('**/*', (route) => {
     const u = route.request().url(); const m = route.request().method();

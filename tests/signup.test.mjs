@@ -54,7 +54,7 @@ const SIGNUPS = {
 };
 
 async function run(browser, base, kind, doorAnswer) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 800 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 800 } });
   const calls = { signups: 0, sellerPosts: [], doorCalls: [], errorsLogged: 0 };
   await page.route('**/*', async (route) => {
     const req = route.request(); const u = req.url();

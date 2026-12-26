@@ -39,7 +39,7 @@ test.before(async () => { if (!chromium) return; server = await new Promise((res
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 test('in the browser: requests to the database carry the publishable key as apikey and no bearer made of it', { skip }, async () => {
-  const page = await browser.newPage(); const seen = [];
+  const page = await browser.newPage({ serviceWorkers: 'block' }); const seen = [];
   await page.route('**/*', (route) => { const r = route.request(); const u = r.url(); if (u.startsWith(base)) return route.continue(); if (/supabase\.co/.test(u)) seen.push(r.headers()); return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: '[]' }); });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(500);
   await page.evaluate(async () => { try { await fetch(SUPABASE_URL + '/rest/v1/orders?select=id&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } }); } catch (e) { /* the fake answers */ } });

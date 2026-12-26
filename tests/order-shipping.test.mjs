@@ -7,13 +7,14 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
 try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) { try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; } }
 const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const s = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); s.listen(0, '127.0.0.1', () => resolve(s)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const s = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); s.listen(0, '127.0.0.1', () => resolve(s)); }); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 const PDF = Buffer.from('%PDF-1.4 test').toString('base64'); const C1 = 'c-1'; const C2 = 'c-2';
@@ -24,7 +25,7 @@ const HELP = (fixes, over) => Object.assign({ ok: true, trackingNumber: 'TN2', s
 const FIX = { date: { id: 'reschedule', text: 'New date.', door: 'shipping-actions', body: { op: 'prepare', action: 'reschedule', connectionId: C1, trackingNumber: 'TN2' }, asks: ['date'] }, back: { id: 'mark_returned', text: 'Mark returned.', door: 'shipping/carrier-api', body: { action: 'markReturnedPrepare', connectionId: C1, trackingNumber: 'TN2' }, asks: [] },
   edit: { id: 'edit', text: 'Edit order.', door: 'shipping/carrier-api', body: { action: 'editPrepare', connectionId: C1, carrierId: 'TN2' }, asks: ['changes'] }, evil: { id: 'evil', text: 'Evil.', door: 'seller-orders', body: { action: 'x' }, asks: [] } };
 async function open(flag, more) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const calls = [];
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const calls = [];
   await page.route('**/*', (route) => { const u = route.request().url(); if (u.startsWith(base) || u.startsWith('blob:')) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     const m = u.match(/webhook\/(shipping-(?:order-flow|carrier-api|actions))$/); if (m) { const b = JSON.parse(route.request().postData()); calls.push([m[1], b]); let a = more ? more(b, m[1]) : null; if (a === 'lost') return route.abort('connectionreset'); if (!a && m[1] === 'shipping-order-flow') a = { ok: true, count: 3, counts: { waiting: 1, sent: 1, on_the_way: 0, delivered: 0, problem: 1 }, truncated: false, orders: b.filter === 'all' ? ORDERS : ORDERS.filter((o) => o.status === b.filter) }; return route.fulfill({ status: a ? 200 : 404, contentType: 'application/json', headers: h, body: JSON.stringify(a || {}) }); }
     return route.fulfill({ status: u.includes('/webhook/') ? 404 : 200, contentType: 'application/json', headers: h, body: '[]' }); });
