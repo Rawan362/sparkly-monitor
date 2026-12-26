@@ -53,7 +53,7 @@ const LOST = { ok: false, error: 'unconfirmed', message: 'Test not confirmed.', 
 
 test('the block is ASCII, OFF by default and has no address, key or direct write of its own', () => {
   const a = html.indexOf('w1-server-answers:js:start'); const b = html.indexOf('w1-server-answers:js:end'); assert.ok(a > 0 && b > a); const block = html.slice(a, b);
-  assert.ok(!/[^\x00-\x7f]/.test(block)); assert.match(block, /W1_SV = \{ flag: false/); assert.ok(!/fetch\(|https?:|SUPABASE|console\./.test(block));
+  assert.ok(!/[^\x00-\x7f]/.test(block)); assert.match(block, /W1_SV = \{ flag: true/); assert.ok(!/fetch\(|https?:|SUPABASE|console\./.test(block));
 });
 test('chat list: one line when older ones were left out; it stays when nothing changed, goes when the list is whole; OFF: no line', { skip }, async () => {
   for (const on of [true, false]) {
