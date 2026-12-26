@@ -22,10 +22,10 @@ test('the invoice phone placeholder is a neutral example, still wired to the sam
 
 test('the currency placeholder names no single market, still wired to the same field', () => {
   const el = field('biz-currency-label');
-  assert.match(el, /placeholder="e\.g\. USD, EUR, GBP"/);
+  assert.match(el, /placeholder="3-letter currency code"/);
   assert.match(el, /data-key="currency_label"/);
   assert.match(el, /data-table="seller_sales_config"/);
-  assert.doesNotMatch(el, /IQD/);
+  assert.doesNotMatch(el, /\b(IQD|USD|EUR|GBP)\b/);
 });
 
 test('the currency lists are unchanged: IQD is still a supported currency (symbols and no-decimals)', () => {

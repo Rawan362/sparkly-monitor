@@ -34,7 +34,7 @@ const APPROVED = { id: '1', name: 'sparkly_welcome_en', language: 'en', language
 
 // ---------- syntax and wording (no browser needed) ----------
 test('the web app JavaScript parses: every inline script is valid', () => {
-  const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim());
+  const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim());   // a data block is checked in auth-guard
   assert.ok(scripts.length > 0);
   for (const [i, code] of scripts.entries()) {
     assert.doesNotThrow(() => new vm.Script(code, { filename: 'inline-script-' + i }), 'script ' + i);
