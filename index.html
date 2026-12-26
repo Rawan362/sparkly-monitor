@@ -21220,11 +21220,11 @@ async function dxLoadPhrase() {
   let word = DX_TEXT.defaultWord;
   try {
     if (SELLER_CHAT_ID) {
-      const rows = await sb('sellers?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=business_name_location&limit=1');
-      const name = (rows && rows[0]) ? bnSplit(rows[0].business_name_location).name : '';
+      const me = await w1MeGet(true);   // the page of the shop's own row, never the table; read fresh, because the server compares with the name of now
+      const name = me && me.chatId === SELLER_CHAT_ID ? bnSplit(me.businessNameLocation).name : '';
       if (name) word = name;
     }
-  } catch (e) { /* keep the default word */ }
+  } catch (e) { /* keep the default word; when it is not the right one, the server refuses and says the words to type */ }
   DX.phrase = word;
 }
 
@@ -30377,13 +30377,14 @@ function w1IcText(k) { return (W1_IC_WORDS[currentLang] || W1_IC_WORDS.en)[k]; }
 // Checks a text before anything is sent. build(text) gives the request; letters of some languages take two or more bytes, and a rule text goes along once per rule.
 async function w1IcFit(build, text, max) {
   let token = ''; try { token = await getValidAuthToken() || ''; } catch (e) {} const size = function (n) { return new TextEncoder().encode(JSON.stringify(Object.assign({ token: token }, build(text.slice(0, n))))).length; }; const fits = function (n) { return n <= max && size(n) <= W1_IC_MAX.bytes; };
-  if (fits(text.length)) return build(text); let low = 0; let high = Math.min(text.length, max); while (low < high) { const mid = Math.ceil((low + high) / 2); if (fits(mid)) low = mid; else high = mid - 1; } throw new Error(w1IcText('long').replace('{n}', low >= 20 ? Math.floor(low / 10) * 10 : low));
+  if (fits(text.length)) return build(text); let low = 0; let high = Math.min(text.length, max); while (low < high) { const mid = Math.ceil((low + high) / 2); if (fits(mid)) low = mid; else high = mid - 1; } throw Object.assign(new Error(w1IcText('long').replace('{n}', low >= 20 ? Math.floor(low / 10) * 10 : low)), { fits: low });
 }
 async function w1IcSave(body, offer) { const j = await w1CtCall('seller-inbox-cards', body, true); if (offer && j.undoId && !j.unchanged) w1IcNote(w1IcText('saved'), j.undoId); return { ok: true, status: 200 }; }
 async function w1IcClose(q, decision, instruction, answer, offer) {
-  const scope = agentScope === 'all' ? 'all_customers' : agentScope === 'group' ? 'group' : 'this_customer'; const breaks = (q.meta && q.meta.breaks) || [];
-  const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i; const build = function (words) { const body = { action: 'closeCard', id: q.id, answer: String(answer).slice(0, 900), scope: scope }; if (scope === 'group') body.groupId = 1; const rules = breaks.slice(0, W1_IC_MAX.rules).map(function (b) { return { guidelineId: uuid.test(String(b.id || '')) ? b.id : null, topic: String(b.topic || '').trim().slice(0, W1_IC_MAX.topic) || null, decision: decision, instruction: words || null }; }); if (rules.length) body.rules = rules; return body; };
-  const body = await w1IcFit(build, instruction || '', W1_IC_MAX.instruction); if (scope === 'group') body.groupId = await agentPrepareGroup(q);
+  const scope = agentScope === 'all' ? 'all_customers' : agentScope === 'group' ? 'group' : 'this_customer'; const breaks = (q.meta && q.meta.breaks) || []; let topicMax = W1_IC_MAX.topic;
+  const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i; const build = function (words) { const body = { action: 'closeCard', id: q.id, answer: String(answer).slice(0, 900), scope: scope }; if (scope === 'group') body.groupId = 1; const rules = breaks.slice(0, W1_IC_MAX.rules).map(function (b) { return { guidelineId: uuid.test(String(b.id || '')) ? b.id : null, topic: String(b.topic || '').trim().slice(0, topicMax) || null, decision: decision, instruction: words || null }; }); if (rules.length) body.rules = rules; return body; };
+  let body = null; for (const t of [W1_IC_MAX.topic, 100, 30]) { topicMax = t; try { body = await w1IcFit(build, instruction || '', W1_IC_MAX.instruction); break; } catch (e) { if (t === 30 || e.fits >= 200) throw e; } }   // a card with many rules: their long names are cut before the seller's own words are
+  if (scope === 'group') body.groupId = await agentPrepareGroup(q);
   const r = await w1IcSave(body, offer); if (breaks.length > W1_IC_MAX.rules) alert(w1IcText('many').split('{n}').join(W1_IC_MAX.rules)); return r;
 }
 async function w1IcLesson(q, scope, text) {
@@ -30396,7 +30397,8 @@ async function w1IcSaveThenSend(q, instruction, msg) {
   let j = null; let status = 0;
   try { const body = { questionId: q.id, answerText: msg, scope: 'this_customer' }; const token = await w1InboxToken(); if (token) body.token = token; const r = await fetch(ANSWER_INBOX_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); status = r.status; j = await r.json(); } catch (e) { j = null; }
   if (j && j.success && !j.warning) return true;
-  alert(j && (j.warning || (j.success === false && status < 500)) ? w1IcText('notSent') : w1IcText('unsure')); closeInboxDetail(); try { await loadInboxList(); await checkInboxDot(); } catch (e) {} return false;
+  // A warning can also mean "not confirmed in time", so it is never said as "not sent".
+  alert(j && j.success === false && status < 500 ? w1IcText('notSent') : w1IcText('unsure') + (j && typeof j.warning === 'string' ? '\n\n' + j.warning.slice(0, 500) : '')); closeInboxDetail(); try { await loadInboxList(); await checkInboxDot(); } catch (e) {} return false;
 }
 function w1IcNote(text, undoId) {
   let bar = document.getElementById('w1-ic-note'); if (bar) bar.remove(); clearTimeout(W1_IC.timer); W1_IC.undoId = undoId || ''; bar = document.createElement('div'); bar.id = 'w1-ic-note'; bar.setAttribute('role', 'status');
@@ -30713,14 +30715,14 @@ async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!
 <!-- w1-login-token:js:end -->
 <!-- w1-calm-reload:js:start -->
 <style>
-  #w1rl { position: fixed; left: 12px; right: 12px; top: calc(84px + env(safe-area-inset-top)); z-index: 100000; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
+  #w1rl { position: fixed; left: 12px; right: 12px; bottom: calc(140px + env(safe-area-inset-bottom)); z-index: 100000; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
   #w1rl span { flex: 1; min-width: 140px; } #w1rl button { min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
 </style>
 <script>
 // The page takes a new version by loading itself again. With this switch ON it does so by itself only while nobody has touched this page yet, so
 // nothing can be lost. Once it was touched, a small bar says that a new version is ready, and the person taps Update when it suits. Later
 // hides the bar for an hour. The first visit needs no second load: the page is new already.
-const W1_RL = { flag: false, due: false, writes: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 200, quietMs: 1500, busyAt: 0 };
+const W1_RL = { flag: false, due: false, writes: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 200, quietMs: 1500, longestMs: 30000, busyAt: 0 };
 const W1_RL_WORDS = {
   en: { ready: 'A new version is ready. Text you have not sent will be lost.', now: 'Update', later: 'Later', wait: 'Something is still being sent. The update comes right after it.' },
   ar: { ready: '\u064a\u062a\u0648\u0641\u0631 \u0625\u0635\u062f\u0627\u0631 \u062c\u062f\u064a\u062f. \u0627\u0644\u0646\u0635 \u0627\u0644\u0630\u064a \u0644\u0645 \u062a\u0631\u0633\u0644\u0647 \u0633\u064a\u0636\u064a\u0639.', now: '\u062a\u062d\u062f\u064a\u062b', later: '\u0644\u0627\u062d\u0642\u064b\u0627', wait: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0634\u064a\u0621 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u0633\u064a\u0623\u062a\u064a \u0627\u0644\u062a\u062d\u062f\u064a\u062b \u0628\u0639\u062f\u0647 \u0645\u0628\u0627\u0634\u0631\u0629.' },
@@ -30738,7 +30740,7 @@ function w1RlClose() { const e = document.getElementById('w1rl'); if (e) e.remov
 function w1RlBar() {
   if (!W1_RL.due || document.getElementById('w1rl')) return; const bar = document.createElement('div'); bar.id = 'w1rl'; bar.setAttribute('role', 'status'); const text = document.createElement('span'); text.textContent = w1RlText('ready'); bar.appendChild(text);
   const now = document.createElement('button'); now.type = 'button'; now.textContent = w1RlText('now'); now.setAttribute('data-w1rl', 'now'); const later = document.createElement('button'); later.type = 'button'; later.textContent = w1RlText('later'); later.setAttribute('data-w1rl', 'later');
-  now.addEventListener('click', function () { let quiet = Date.now(); now.disabled = true; clearInterval(W1_RL.timer); W1_RL.timer = setInterval(function () { if (w1RlSending() || W1_RL.busyAt > quiet) { quiet = Date.now(); text.textContent = w1RlText('wait'); return; } if (Date.now() - quiet < W1_RL.quietMs) return; clearInterval(W1_RL.timer); w1RlReload(); }, W1_RL.lookMs); });
+  now.addEventListener('click', function () { const tapped = Date.now(); let quiet = tapped; now.disabled = true; clearInterval(W1_RL.timer); W1_RL.timer = setInterval(function () { const over = Date.now() - tapped > W1_RL.longestMs; if (w1RlSending() || (!over && W1_RL.busyAt > quiet)) { quiet = Date.now(); text.textContent = w1RlText('wait'); return; } if (!over && Date.now() - quiet < W1_RL.quietMs) return; clearInterval(W1_RL.timer); w1RlReload(); }, W1_RL.lookMs); });
   later.addEventListener('click', function () { clearInterval(W1_RL.timer); w1RlClose(); setTimeout(w1RlBar, W1_RL.laterMs); });
   bar.appendChild(now); bar.appendChild(later); document.body.appendChild(bar);
 }
@@ -30746,7 +30748,8 @@ function w1RlBar() {
   const mark = function (e) { if (!e.target || !e.target.closest || !e.target.closest('#w1rl')) W1_RL.touched = true; }; ['input', 'change', 'click', 'drop', 'paste', 'pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
   if (document.activeElement && document.activeElement !== document.body) W1_RL.touched = true;   // somebody was faster than this script
   const before = window.fetch; window.fetch = function (url, init) {
-    const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); if (m === 'GET' || m === 'HEAD') return before.apply(this, arguments);
+    const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); const reads = m === 'GET' || m === 'HEAD' || /\/[a-z]+(-[a-z]+)*-(reads?|counts|marks)(\?|$)/.test(String((url && url.url) || url || ''));   // these pages only read, and the app asks some of them all the time
+    if (reads && !(W1_RL.busyAt && Date.now() - W1_RL.busyAt < W1_RL.quietMs)) return before.apply(this, arguments);   // a read right after a save can be the middle step of that save: it counts
     W1_RL.writes++; const end = function () { W1_RL.writes--; W1_RL.busyAt = Date.now(); }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
   };
 })();

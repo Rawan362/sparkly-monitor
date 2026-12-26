@@ -100,7 +100,8 @@ async function openScreen(answer, calls, token, name) {
         document.getElementById('app').style.display = 'flex';
         document.querySelectorAll('[id*="land"], [class*="land-"]').forEach((el) => { el.style.display = 'none'; });
         window.getValidAuthToken = async () => tok;
-        window.sb = async () => (nm ? [{ business_name_location: nm }] : []);
+        window.sb = async () => { window.__tableReads = (window.__tableReads || 0) + 1; return []; };
+        window.w1MeGet = async () => ({ ok: true, hasSeller: true, chatId: 'seller-test', businessNameLocation: nm || null });   // the page of the shop's own row
         window.__reloads = 0;
         window.dxReloadApp = () => { window.__reloads++; };
         document.getElementById('settings-tab-content').style.display = 'block';
@@ -389,4 +390,11 @@ test('the waiting time and the undo period come from the door answer, not from f
   const { page } = await openScreen(door(none).answer, [], 'test-token');
   await open(page);
   assert.ok(!/\b24\b|\b7 days\b/.test(await text(page)), 'no fixed numbers when the door sends none');
+});
+
+test('the word to type comes from the page of the own row, never from the table; another shop, or no answer = the default word', { skip }, async () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'); const js = html.slice(html.indexOf('async function dxLoadPhrase'), html.indexOf('function dxShowTop')); assert.ok(!/\bsb\(|rest\/v1/.test(js));
+  const { page } = await openScreen(door({ ok: true, status: 'none' }).answer, [], 'test-token', 'Test Shop, Test City');
+  const got = await page.evaluate(async () => { const out = []; await dxLoadPhrase(); out.push(DX.phrase); w1MeGet = async () => ({ ok: true, chatId: 'another', businessNameLocation: 'Other' }); await dxLoadPhrase(); out.push(DX.phrase === DX_TEXT.defaultWord); w1MeGet = async () => { throw new Error('x'); }; await dxLoadPhrase(); out.push(DX.phrase === DX_TEXT.defaultWord); out.push(window.__tableReads || 0); return out; });
+  assert.deepEqual(got, ['Test Shop', true, true, 0]); await page.close();
 });

@@ -143,9 +143,14 @@ test('ON: Update waits for a text behind a video, then loads', { skip }, async (
 });
 test('ON: the words exist in five languages; only calls that change something count as sending', { skip }, async () => {
   const x = await start(false, true); await wait(400); assert.deepEqual(await x.page.evaluate(() => Object.keys(W1_RL_WORDS).map((l) => { currentLang = l; return ['ready', 'now', 'later', 'wait'].every((k) => w1RlText(k)); })), [true, true, true, true, true]);
-  assert.deepEqual(await x.page.evaluate(async () => { const n = W1_RL.writes; const p = fetch('/manifest.json', { method: 'POST', body: '{}' }); const during = W1_RL.writes - n; await p; await null; const q = fetch('/manifest.json'); const read = W1_RL.writes - n; await q; return [during, read, W1_RL.writes - n]; }), [1, 0, 0]); await x.end();
+  assert.deepEqual(await x.page.evaluate(async () => { const n = W1_RL.writes; const p = fetch('/manifest.json', { method: 'POST', body: '{}' }); const during = W1_RL.writes - n; await p; await null; W1_RL.busyAt = 0; const q = fetch('/manifest.json'); const read = W1_RL.writes - n; await q; return [during, read, W1_RL.writes - n]; }), [1, 0, 0]); await x.end();
 });
 test('ON: a save of several steps with a pause between them is not cut; a click without a pointer counts as a touch', { skip }, async () => {
   const x = await start(false, true); await wait(400); assert.equal(await x.page.evaluate(() => { document.body.click(); return W1_RL.touched; }), true); await x.release(); await x.page.waitForSelector('#w1rl');
   await x.page.evaluate(() => { const post = (n) => fetch('/manifest.json?' + n, { method: 'POST', body: '{}' }); (async () => { await post(1); await new Promise((r) => setTimeout(r, 900)); sessionStorage.setItem('steps', '1'); await post(2); sessionStorage.setItem('steps', '2'); })(); document.querySelector('[data-w1rl=now]').click(); }); await wait(5000); assert.equal(await x.kept(), false); assert.equal(await x.page.evaluate(() => sessionStorage.getItem('steps')), '2'); await x.end();
+});
+test('ON: the pages the app asks all the time do not hold Update back; a slow read between two steps of a save does', { skip }, async () => {
+  const x = await start(false, true); await wait(400); await x.page.keyboard.press('Shift'); await x.release(); await x.page.waitForSelector('#w1rl');
+  const n = await x.page.evaluate(() => { const at = W1_RL.writes; const out = []; W1_RL.busyAt = 0; for (const u of ['seller-chats-read', 'seller-delivery-marks', 'seller-counts', 'seller-orders-reads']) { fetch('https://sparklly.site/webhook/' + u, { method: 'POST', body: '{}' }).catch(() => {}); out.push(W1_RL.writes - at); } W1_RL.busyAt = Date.now(); fetch('/manifest.json').catch(() => {}); out.push(W1_RL.writes - at); return out; }); assert.deepEqual(n, [0, 0, 0, 0, 1]);
+  await x.page.evaluate(() => { W1_RL.longestMs = 1000; W1_RL.quietMs = 60000; W1_RL.busyAt = 0; }); await x.page.click('[data-w1rl=now]'); await wait(3500); assert.equal(await x.kept(), false); await x.end();
 });
