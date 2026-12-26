@@ -28928,7 +28928,7 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 //  - rest: after a call with no answer the same question tells an off door ("not available") from a broken connection (today's internet text).
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
-  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent'],
+  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-order-asks'],
   rest: ['shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
 };
 const W1_DR_LOST = {
@@ -29843,5 +29843,75 @@ async function w1OtDecorateDetail(orderId) {
 })();
 </script>
 <!-- w1-order-totals:js:end -->
+<!-- w1-shipping-choice:js:start - one choice in Settings: the shipping price of customer orders is automatic, or the seller is asked every time -->
+<style>
+/* w1-shipping-choice:css:start */
+#w1spc-row { margin-top: 14px; }
+#w1spc-row .w1spc-opt { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; padding: 8px 0; box-sizing: border-box; color: var(--text); }
+#w1spc-row .w1spc-hint, #w1spc-src, #w1spc-more, #w1spc-msg { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; overflow-wrap: anywhere; }
+#w1spc-msg.err { color: var(--danger, var(--text)); }
+.w1spc-btn { min-height: 44px; min-width: 44px; margin: 6px 6px 0 0; padding: 8px 14px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+/* w1-shipping-choice:css:end */
+</style>
+<script>
+// Door (AGENT1, switch SELLER_SHIPPING_PRICE_MODE, off): seller-order-asks { action:'shipping_price_mode_get' } -> { value, source: seller|market|global|default, note?, choices:[{ id, label, hint }] };
+// shipping_price_mode_set { value } -> needs_confirmation with message and words, sent again with confirm:true -> the same answer plus undoId; undo { undoId }. The choices and their words come from the door, so a new
+// one needs no change here. A switched-off door hides the row. No seller id is sent.
+const W1_SPC = { flag: false, busy: false };
+const W1_SPC_URL = 'https://sparklly.site/webhook/seller-order-asks';
+const W1_SPC_TEXT = {
+  title: 'Shipping price for customer orders', byDefault: 'This is the default: ', notChosen: '. You have not chosen yet.', loading: 'Loading...', saving: 'Saving...', saved: 'Saved.', undone: 'Undone. It is as it was before.', yes: 'Yes, change it', no: 'Keep it as it is', undo: 'Undo', again: 'Try again',
+  unsure: 'No answer came back, so this was read again: what you see now is what is saved.', unread: 'We do not know if the change was saved. Try again to see what is saved now.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'That did not work. Try again in a moment.'
+};
+function w1SpcStr(v, n) { return typeof v === 'string' ? v.slice(0, n || 400) : ''; }
+function w1SpcEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+async function w1SpcCall(body) {
+  const T = W1_SPC_TEXT; const fail = function (m, more) { return Object.assign(new Error(m), more || {}); }; const token = await getValidAuthToken(); if (!token) throw fail(T.relogin);
+  let r; try { r = await fetch(W1_SPC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: token })) }); } catch (e) { throw fail(T.noConnection, { lost: true }); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw fail(T.failed, { off: true });
+  let j = null; try { j = await r.json(); } catch (e) { j = null; } if (!j || typeof j !== 'object') throw fail(T.failed, { lost: true }); if (j.ok === true) return j;
+  if (j.error === 'unsure') throw fail(T.noConnection, { lost: true });   // the app's own answer when nothing came back (w1-door-answers)
+  throw fail(j.error === 'not_logged_in' ? T.relogin : w1SpcStr(j.message) || T.failed, { off: j.error === 'bad_action' || j.error === 'not_available', ask: j.error === 'needs_confirmation' ? w1SpcStr(j.words) : null });
+}
+function w1SpcMsg(text, bad, buttons) {
+  const m = document.getElementById('w1spc-msg'); if (!m) return; m.textContent = text || ''; m.className = bad ? 'err' : ''; if (!buttons) return; const box = w1SpcEl('div');
+  buttons.forEach(function (b) { const e = w1SpcEl('button', b[0], 'w1spc-btn'); e.type = 'button'; e.setAttribute('data-w1spc', b[1]); e.addEventListener('click', b[2]); box.appendChild(e); }); m.appendChild(box);
+}
+function w1SpcDraw(j) {
+  const T = W1_SPC_TEXT; const list = (Array.isArray(j.choices) ? j.choices : []).filter(function (c) { return c && w1SpcStr(c.id, 40); }).slice(0, 10); const own = j.source === 'seller'; const box = document.getElementById('w1spc-opts'); box.textContent = '';
+  list.forEach(function (c) {
+    const lab = w1SpcEl('label', '', 'w1spc-opt'); const i = document.createElement('input'); i.type = 'radio'; i.name = 'w1spc-mode'; i.value = c.id; i.checked = own && j.value === c.id; i.setAttribute('data-w1spc', 'choice');   // a default is named below, not ticked: so a tap can also choose it for good
+    const t = w1SpcEl('span'); t.appendChild(w1SpcEl('span', w1SpcStr(c.label, 100) || c.id)); t.appendChild(w1SpcEl('span', w1SpcStr(c.hint), 'w1spc-hint')); lab.appendChild(i); lab.appendChild(t); box.appendChild(lab); i.addEventListener('change', function () { w1SpcSend({ action: 'shipping_price_mode_set', value: c.id }); });
+  });
+  const now = list.filter(function (c) { return c.id === j.value; })[0]; document.getElementById('w1spc-src').textContent = own || !now ? '' : T.byDefault + (w1SpcStr(now.label, 100) || now.id) + T.notChosen; document.getElementById('w1spc-more').textContent = w1SpcStr(j.note);
+}
+// Reads the choice and shows it. True when it could be read.
+async function w1SpcLoad() {
+  if (!W1_SPC.flag) return false; const row = w1SpcBuild(); if (!row) return false;
+  try { w1SpcDraw(await w1SpcCall({ action: 'shipping_price_mode_get' })); w1SpcMsg('', false); row.style.display = ''; return true; }
+  catch (e) { row.style.display = e.off ? 'none' : ''; w1SpcMsg(e.message, true, [[W1_SPC_TEXT.again, 'again', w1SpcLoad]]); return false; }
+}
+// A change is sent once. After a refusal or a lost answer the saved choice is read again, so the screen never shows something that is not saved.
+async function w1SpcSend(body) {
+  if (W1_SPC.busy) return; W1_SPC.busy = true; const T = W1_SPC_TEXT; w1SpcMsg(T.saving, false); const lock = function (on) { document.querySelectorAll('[data-w1spc="choice"]').forEach(function (i) { i.disabled = on; }); }; lock(true);
+  try {
+    const j = await w1SpcCall(body); if (Array.isArray(j.choices) && j.source) w1SpcDraw(j); else await w1SpcLoad(); const undo = body.action !== 'undo' && w1SpcStr(j.undoId, 100);
+    w1SpcMsg(body.action === 'undo' ? T.undone : T.saved, false, undo ? [[T.undo, 'undo', function () { w1SpcSend({ action: 'undo', undoId: undo }); }]] : null);
+  } catch (e) {
+    if (e.ask !== null && e.ask !== undefined && !body.confirm) { w1SpcMsg((e.ask ? e.ask + ' ' : '') + e.message, false, [[T.yes, 'yes', function () { w1SpcSend(Object.assign({}, body, { confirm: true })); }], [T.no, 'no', w1SpcLoad]]); return; }
+    const read = await w1SpcLoad(); if (!e.off || read) w1SpcMsg(e.lost ? (read ? T.unsure : T.unread) : e.message, true, read ? null : [[T.again, 'again', w1SpcLoad]]);
+  } finally { W1_SPC.busy = false; lock(false); }
+}
+function w1SpcBuild() {
+  const old = document.getElementById('w1spc-row'); if (old) return old; const anchor = document.getElementById('biz-reply-delay-hint'); if (!anchor) return null; const row = w1SpcEl('div', '', '', 'w1spc-row'); row.style.display = 'none'; const h = w1SpcEl('div', W1_SPC_TEXT.title, '', 'w1spc-title'); row.appendChild(h);
+  const box = w1SpcEl('div', '', '', 'w1spc-opts'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-labelledby', 'w1spc-title'); row.appendChild(box); row.appendChild(w1SpcEl('span', '', '', 'w1spc-src')); row.appendChild(w1SpcEl('span', '', '', 'w1spc-more')); const m = w1SpcEl('span', '', '', 'w1spc-msg'); m.setAttribute('role', 'status'); row.appendChild(m);
+  (document.getElementById('w1inv-row') || anchor).insertAdjacentElement('afterend', row); return row;   // beside the invoice choice when that one is there
+}
+(function () {
+  if (typeof loadBizSettings !== 'function') return; const before = loadBizSettings;
+  loadBizSettings = async function () { const r = await before.apply(this, arguments); if (W1_SPC.flag) w1SpcLoad(); return r; }; window.loadBizSettings = loadBizSettings;
+})();
+</script>
+<!-- w1-shipping-choice:js:end -->
 </body>
 </html>
