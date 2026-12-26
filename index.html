@@ -30610,33 +30610,6 @@ window.w1CxpNotice = async function (id, orderId) {
 };
 </script>
 <!-- w1-cancelled-parcel:js:end -->
-<!-- w1-calm-reload:js:start -->
-<script>
-// The page reloads itself to take a new version. With this switch ON it does not do that on the first visit (the page is new already), and
-// after a new version it waits until nothing can be lost: nothing typed on a screen that is open, nothing being sent or waiting, no recording,
-// nothing playing, and no touch for a few seconds (or the app is in the background).
-const W1_RL = { flag: false, due: false, timer: null, writes: 0, touched: 0, typed: new Set(), calmMs: 5000, lookMs: 1000 };
-function w1RlFree() {
-  if (Object.keys(_sendPending).some(function (k) { return _sendPending[k] > 0; }) || W1_RL.writes > 0 || window._stagedAttachment || (mediaRecorder && mediaRecorder.state !== 'inactive')) return false;
-  if (Array.from(document.querySelectorAll('audio,video')).some(function (m) { return !m.paused && !m.ended; })) return false;
-  for (const e of W1_RL.typed) { const v = e.isContentEditable ? e.textContent : e.value; if (!e.isConnected || !String(v || '').trim()) W1_RL.typed.delete(e); else if (e.getClientRects().length) return false; }
-  return document.visibilityState === 'hidden' || Date.now() - W1_RL.touched >= W1_RL.calmMs;
-}
-function w1RlLook() { if (!W1_RL.due || !w1RlFree()) return; W1_RL.due = false; clearInterval(W1_RL.timer); w1RlReload(); }
-function w1RlReload() { location.reload(); }
-// first: no version was in charge of this page before
-function w1RlNew(first) { if (first || W1_RL.due) return; W1_RL.due = true; W1_RL.timer = setInterval(w1RlLook, W1_RL.lookMs); w1RlLook(); }
-(function () {
-  const mark = function (e) { W1_RL.touched = Date.now(); if (e.type === 'input' && e.target && e.target.nodeType === 1 && !/^(checkbox|radio|range|button|submit)$/.test(e.target.type || '')) W1_RL.typed.add(e.target); };
-  ['input', 'pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
-  document.addEventListener('visibilitychange', w1RlLook);
-  const before = window.fetch; window.fetch = function (url, init) {
-    const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); if (m === 'GET' || m === 'HEAD') return before.apply(this, arguments);
-    W1_RL.writes++; const end = function () { W1_RL.writes--; }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
-  };
-})();
-</script>
-<!-- w1-calm-reload:js:end -->
 <!-- w1-login-token:js:start -->
 <script>
 // Older server pages were called with the shop's id only. Each page below gets the login of the person too (field "token"), once its own
@@ -30645,6 +30618,7 @@ function w1RlNew(first) { if (first || W1_RL.due) return; W1_RL.due = true; W1_R
 const W1_LT = { onboarding: false, newConversation: false, testMode: false, adminChat: false, signupCallback: true };
 const W1_LT_URLS = { onboarding: ONBOARDING_WEBHOOK_URL, newConversation: START_NEW_CONVERSATION_URL, testMode: TEST_MODE_WEBHOOK_URL, adminChat: ADMIN_CHAT_WEBHOOK_URL, signupCallback: WHATSAPP_SIGNUP_CALLBACK_URL };
 // Connect WhatsApp: the number and the account the seller finished with in Meta's window (its finish message), so the right one is connected.
+const W1_LT_LOGIN = { en: 'To connect WhatsApp, please sign in on this device with your email and password first.', ar: '\u0644\u0631\u0628\u0637 \u0648\u0627\u062a\u0633\u0627\u0628\u060c \u0633\u062c\u0651\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632 \u0628\u0628\u0631\u064a\u062f\u0643 \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a \u0648\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0623\u0648\u0644\u0627\u064b.', es: 'Para conectar WhatsApp, primero inicia sesi\u00f3n en este dispositivo con tu correo y tu contrase\u00f1a.', fr: 'Pour connecter WhatsApp, connectez-vous d\'abord sur cet appareil avec votre e-mail et votre mot de passe.', tr: 'WhatsApp\'\u0131 ba\u011flamak i\u00e7in \u00f6nce bu cihazda e-posta ve \u015fifrenizle giri\u015f yap\u0131n.' };
 const W1_LT_PICK = { value: null, waitMs: 2000 };
 function w1LtFinish(event) {
   let host = ''; try { const u = new URL(event.origin); host = u.protocol === 'https:' ? u.hostname : ''; } catch (e) { host = ''; } if (host !== 'facebook.com' && !/\.facebook\.com$/.test(host)) return;
@@ -30653,7 +30627,10 @@ function w1LtFinish(event) {
 }
 async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!W1_LT_PICK.value && Date.now() < end) await new Promise(function (ok) { setTimeout(ok, 100); }); const v = W1_LT_PICK.value; W1_LT_PICK.value = null; return v || {}; }
 (function () {
-  window.addEventListener('message', w1LtFinish); const launch = window.launchWhatsAppSignup; window.launchWhatsAppSignup = function () { W1_LT_PICK.value = null; return launch.apply(this, arguments); };
+  window.addEventListener('message', w1LtFinish); const launch = window.launchWhatsAppSignup; window.launchWhatsAppSignup = function () {
+    if (W1_LT.signupCallback && !w1HasStoredLogin() && !(W1_DL.flag && w1DlLinked())) { alert(W1_LT_LOGIN[currentLang] || W1_LT_LOGIN.en); return undefined; }   // said before the window of Meta opens, not after all its steps
+    W1_LT_PICK.value = null; return launch.apply(this, arguments);
+  };
   const before = window.fetch;
   window.fetch = function (url, init) {
     const key = typeof url === 'string' ? Object.keys(W1_LT_URLS).find(function (k) { return W1_LT[k] === true && W1_LT_URLS[k] === url; }) : null;
@@ -30668,5 +30645,42 @@ async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!
 })();
 </script>
 <!-- w1-login-token:js:end -->
+<!-- w1-calm-reload:js:start -->
+<script>
+// The page reloads itself to take a new version. With this switch ON it does not do that on the first visit (the page is new already), and
+// after a new version it waits until nothing can be lost: nothing typed on a screen that is open, nothing being sent or waiting, no recording,
+// nothing playing, and no touch for a few seconds (or the app is in the background).
+const W1_RL = { flag: false, due: false, timer: null, writes: 0, windows: 0, windowAt: 0, touched: 0, typed: new Set(), calmMs: 5000, lookMs: 1000 };
+const W1_RL_BOXES = ['reply-text', 'bc-input', 'tm-input', 'admin-chat-input', 'onboarding-chat-input'];
+function w1RlFree() {
+  if (Object.keys(_sendPending).some(function (k) { return _sendPending[k] > 0; }) || W1_RL.writes > 0 || window._stagedAttachment || bcStagedAttachment || obPendingFile || inboxAttachedFile) return false;
+  if ([mediaRecorder, W1_AV.rec].some(function (m) { return m && m.state && m.state !== 'inactive'; })) return false;
+  if (W1_RL.windows > 0 && Date.now() - W1_RL.windowAt < 3600000) return false;   // the window of Meta is open: its answer comes to this page
+  if (Object.keys(drafts).some(function (k) { return String(drafts[k] || '').trim(); }) || W1_RL_BOXES.some(function (k) { const b = document.getElementById(k); return b && b.value.trim(); })) return false;   // also words put there by dictation
+  if (Array.from(document.querySelectorAll('input[type=file]')).some(function (f) { return f.files && f.files.length && f.parentElement && f.parentElement.getClientRects().length; })) return false;
+  if (Array.from(document.querySelectorAll('audio,video')).some(function (m) { return !m.paused && !m.ended; })) return false;
+  for (const e of W1_RL.typed) { const box = /^(checkbox|radio)$/.test(e.type || ''); const v = e.isContentEditable ? e.textContent : e.value; if (!e.isConnected || (!box && !String(v || '').trim())) { W1_RL.typed.delete(e); continue; } const at = e.getBoundingClientRect(); if (e.getClientRects().length && at.right > 0 && at.left < window.innerWidth) return false; }
+  return document.visibilityState === 'hidden' || Date.now() - W1_RL.touched >= W1_RL.calmMs;
+}
+function w1RlLook() { if (!W1_RL.due || !w1RlFree()) return; W1_RL.due = false; clearInterval(W1_RL.timer); w1RlReload(); }
+function w1RlReload() { location.reload(); }
+// first: no version was in charge of this page before
+function w1RlNew(first) { if (first || W1_RL.due) return; W1_RL.due = true; W1_RL.timer = setInterval(w1RlLook, W1_RL.lookMs); w1RlLook(); }
+(function () {
+  const mark = function (e) { W1_RL.touched = Date.now(); if (e.type === 'input' && e.target && e.target.nodeType === 1 && !/^(range|button|submit|search|file)$/.test(e.target.type || '') && !/search/i.test(e.target.id + ' ' + e.target.placeholder)) W1_RL.typed.add(e.target); };
+  ['input', 'pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
+  document.addEventListener('visibilitychange', w1RlLook);
+  const save = window.saveBizField; window.saveBizField = async function (el) { const v = el && el.value; const r = await save.apply(this, arguments); if (el && el.value === v) W1_RL.typed.delete(el); return r; };   // a saved setting is not waiting any more
+  const launch = window.launchWhatsAppSignup; window.launchWhatsAppSignup = function () {
+    const fb = window.FB; if (fb && typeof fb.login === 'function' && !fb.w1Rl) { fb.w1Rl = true; const login = fb.login; fb.login = function (done, options) { W1_RL.windows++; W1_RL.windowAt = Date.now(); return login.call(fb, function () { W1_RL.windows = Math.max(0, W1_RL.windows - 1); W1_RL.touched = Date.now(); return done.apply(this, arguments); }, options); }; }
+    return launch.apply(this, arguments);
+  };
+  const before = window.fetch; window.fetch = function (url, init) {
+    const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); if (m === 'GET' || m === 'HEAD') return before.apply(this, arguments);
+    W1_RL.writes++; const end = function () { W1_RL.writes--; }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
+  };
+})();
+</script>
+<!-- w1-calm-reload:js:end -->
 </body>
 </html>

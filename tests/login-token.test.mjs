@@ -20,7 +20,7 @@ const KEYS = ['onboarding', 'newConversation', 'testMode', 'adminChat', 'signupC
 async function open(on, token) {
   const page = await browser.newPage({ serviceWorkers: 'block' }); const calls = []; const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
   await page.route('**/*', (route) => { const q = route.request(); const u = q.url(); if (u.startsWith(base)) return route.continue(); if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); if (u.includes('/webhook/')) calls.push([u.split('/webhook/')[1], q.postData()]); return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: '{}' }); });
-  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(400); await page.evaluate(([o, k, tk]) => { SELLER_CHAT_ID = 'web_s1'; k.forEach((x) => { W1_LT[x] = o; }); W1_LT_PICK.waitMs = 150; window.getValidAuthToken = getValidAuthToken = async () => { if (tk === 'throw') throw new Error('other shop'); return tk; }; }, [on, KEYS, token]); calls.length = 0;
+  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(400); await page.evaluate(([o, k, tk]) => { SELLER_CHAT_ID = 'web_s1'; k.forEach((x) => { W1_LT[x] = o; }); W1_LT_PICK.waitMs = 150; w1HasStoredLogin = () => true; window.getValidAuthToken = getValidAuthToken = async () => { if (tk === 'throw') throw new Error('other shop'); return tk; }; }, [on, KEYS, token]); calls.length = 0;
   const all = async () => { await page.evaluate(async () => { for (const u of Object.values(W1_LT_URLS)) await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"chatId":"web_s1","n":1}' }); }); return calls.filter((c) => /"n":1/.test(c[1] || '')).map((c) => c[1]); };
   return { page, calls, all };
 }
@@ -40,4 +40,7 @@ test('ON: Connect WhatsApp sends the login and the number picked in the window o
   await run('https://www.facebook.com', fin); assert.deepEqual(got(), { code: 'test-code', seller_id: 'web_s1', ...ids, token: 'test-token' }); assert.ok(said.length === 1 && /Could not connect/.test(said[0]));
   for (const [o, d] of [['https://notfacebook.com', fin], ['https://www.facebook.com', { ...fin, data: { phone_number_id: 'x', waba_id: '2000000002' } }], ['https://www.facebook.com', { ...fin, event: 'CANCEL' }]]) { await run(o, d); assert.deepEqual(got(), { code: 'test-code', seller_id: 'web_s1', token: 'test-token' }, o); }
   await x.page.close();
+});
+test('ON: without a normal login the seller is told before the window of Meta opens', { skip }, async () => {
+  const x = await open(true, null); const said = []; x.page.on('dialog', (d) => { said.push(d.message()); d.accept(); }); const n = await x.page.evaluate(() => { let opened = 0; window.FB = { login: () => { opened++; } }; w1HasStoredLogin = () => false; launchWhatsAppSignup(); const a = opened; w1HasStoredLogin = () => true; launchWhatsAppSignup(); return [a, opened, Object.keys(W1_LT_LOGIN).length]; }); assert.deepEqual(n, [0, 1, 5]); assert.equal(said.length, 1); assert.match(said[0], /sign in on this device/); await x.page.close();
 });
