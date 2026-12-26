@@ -51,3 +51,11 @@ test('ON: a refused second try keeps the warning; a second tab is warned at Send
     out.push(w1NclId('00100200300') === id); clearAllAuthStorage(); out.push(localStorage.getItem(W1_NCL.key)); localStorage.setItem(W1_NCL.key, JSON.stringify({ [id]: { state: 'unsure', at: Date.now() - 90000000 } })); return out; });
   assert.deepEqual(x, [[true, false, 0], ['Test refusal.', 1, 'unsure'], true, null]); await page.reload(); await page.waitForTimeout(500); assert.equal(await page.evaluate(() => localStorage.getItem('w1_new_chat_unsure')), null); await page.close();
 });
+test('ON: after a sent one a second tab or a new check says so before it costs again; signing out during a send leaves nothing', { skip }, async () => {
+  const page = await browser.newPage({ serviceWorkers: 'block' }); await page.goto(base + '/index.html'); await page.waitForTimeout(300);
+  const x = await page.evaluate(async () => {
+    SELLER_CHAT_ID = 'web_s1'; W1_NCL.flag = true; window._newConvWaitMs = 30; window._newConvPollMs = 10; fetchDeliveryContext = async () => null; loadConversations = async () => {}; selectConvo = () => {}; let sends = 0; let hold = null; const out = []; window.fetch = async (u) => { if (String(u) !== START_NEW_CONVERSATION_URL) return new Response('[]'); sends++; if (hold) await hold; return new Response('{"success":true}'); };
+    const st = () => document.getElementById('new-conversation-send-status').textContent; const id = w1NclId('100200300'); openNewConversationModal(); newConversationVerifiedNumber = '100200300'; await sendNewConversationTemplate(); out.push([sends, w1NclState(id)]);
+    openNewConversationModal(); await sendNewConversationTemplate(); out.push([sends, /already sent a first message/.test(st())]); let go; hold = new Promise((r) => { go = r; }); const second = sendNewConversationTemplate(); await new Promise((r) => setTimeout(r, 50)); clearAllAuthStorage(); go(); await second; out.push([sends, localStorage.getItem(W1_NCL.key)]); return out; });
+  assert.deepEqual(x, [[1, 'sent'], [1, true], [2, null]]); await page.close();
+});

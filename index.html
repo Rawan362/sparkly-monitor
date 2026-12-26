@@ -18841,12 +18841,13 @@ if ('serviceWorker' in navigator) {
 
     const nclId = w1NclId(phone); const nclBefore = W1_NCL.flag ? w1NclState(nclId) : '';
     if (nclBefore === 'running') { statusEl.textContent = w1NclText('running'); btn.disabled = true; return; }
-    if (nclBefore && !w1NclSeen(nclId)) { statusEl.textContent = w1NclText('again'); w1NclSeen(nclId, true); return; }   // unsure since another window or tab: said here first, a second tap sends
+    if (nclBefore && !w1NclSeen(nclId)) { statusEl.textContent = w1NclText(nclBefore === 'sent' ? 'twice' : 'again'); w1NclSeen(nclId, true); return; }   // unsure since another window or tab: said here first, a second tap sends
     statusEl.textContent = 'Sending...';
     btn.disabled = true;
     let keepDisabled = false;   // a number WhatsApp refused is never retried from this screen
     let tried = false;   // the message may be on its way
     let said = false;    // the page said yes: it was sent
+    let nclEnd = 'sent';
     if (W1_NCL.flag) w1NclSet(nclId, 'running');
 
     try {
@@ -18880,6 +18881,7 @@ if ('serviceWorker' in navigator) {
         await ncSleep(Math.min(poll, Math.max(0, waitMs - (Date.now() - t0))));
       }
 
+      if (verdict === 'not_on_whatsapp' || verdict === 'payment_block' || verdict === 'failed') nclEnd = '';   // it did not arrive
       if (verdict === 'not_on_whatsapp') { statusEl.textContent = NEWCONV_NOT_ON_WHATSAPP; keepDisabled = true; ncDropFailedChat(phone, waId); return; }
       if (verdict === 'payment_block') { statusEl.textContent = ''; ncShowPayment(true); keepDisabled = true; return; }
       if (verdict === 'failed') { statusEl.textContent = NEWCONV_NOT_DELIVERED; keepDisabled = true; return; }
@@ -18894,7 +18896,7 @@ if ('serviceWorker' in navigator) {
       else statusEl.textContent = 'Something went wrong — please try again.';
       debugLog('sendNewConversationTemplate failed: ' + (e && e.message));
     } finally {
-      if (W1_NCL.flag) { w1NclSet(nclId, said ? '' : tried ? 'unsure' : nclBefore); if (newConversationVerifiedNumber !== phone) keepDisabled = btn.disabled; }   // the window may already be about another number
+      if (W1_NCL.flag) { if (w1NclAll()[nclId]) w1NclSet(nclId, said ? nclEnd : tried ? 'unsure' : nclBefore); if (newConversationVerifiedNumber !== phone) keepDisabled = btn.disabled; }   // the window may already be about another number
       btn.disabled = keepDisabled;
     }
   };
@@ -30375,15 +30377,15 @@ bulkImportProductsFromCsv = function (file, cb) {
 <script>
 // Starting a new conversation sends a template that costs money. The app never sends it again by itself. With this switch ON, when no answer came back the person is
 // told that it may have been sent, and Send stays off, instead of "please try again". The number is remembered on this device for a day: while the first message is
-// still on its way it cannot be sent again, and after an unsure one the next check of the same number says so first. The page itself says maybeSent: true when
+// still on its way it cannot be sent again, and after an unsure or a sent one the next check or tap for the same number says so first. The page itself says maybeSent: true when
 // WhatsApp did not answer it in time.
 const W1_NCL = { flag: false, keepMs: 86400000, runMs: 120000, key: 'w1_new_chat_unsure', seen: {} };
 const W1_NCL_WORDS = {
-  en: { lost: 'No answer came back, so we do not know if the message was sent. Look at your chats in a minute before you send it again: every message costs money.', running: 'Your message to this number is still being sent. Please wait for the result.', again: 'You already tried to send a message to this number, and we do not know if it arrived. Look at your chats first: sending again can cost money twice.', sent: 'The message was sent. You find it in your chats.' },
-  ar: { lost: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0628\u0639\u062f \u062f\u0642\u064a\u0642\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0643\u0644 \u0631\u0633\u0627\u0644\u0629 \u062a\u0643\u0644\u0641 \u0645\u0627\u0644\u0627\u064b.', running: '\u0645\u0627 \u0632\u0627\u0644\u062a \u0631\u0633\u0627\u0644\u062a\u0643 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u064a\u0631\u062c\u0649 \u0627\u0646\u062a\u0638\u0627\u0631 \u0627\u0644\u0646\u062a\u064a\u062c\u0629.', again: '\u0644\u0642\u062f \u062d\u0627\u0648\u0644\u062a \u0645\u0646 \u0642\u0628\u0644 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645\u060c \u0648\u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0648\u0635\u0644\u062a. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0623\u0648\u0644\u0627\u064b: \u0627\u0644\u0625\u0631\u0633\u0627\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0642\u062f \u064a\u0643\u0644\u0641\u0643 \u0645\u0631\u062a\u064a\u0646.', sent: '\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u062a\u062c\u062f\u0647\u0627 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643.' },
-  es: { lost: 'No lleg\u00f3 respuesta, as\u00ed que no sabemos si el mensaje se envi\u00f3. Mira tus chats dentro de un minuto antes de enviarlo otra vez: cada mensaje cuesta dinero.', running: 'Tu mensaje a este n\u00famero todav\u00eda se est\u00e1 enviando. Espera el resultado.', again: 'Ya intentaste enviar un mensaje a este n\u00famero y no sabemos si lleg\u00f3. Mira primero tus chats: enviarlo otra vez puede costar dinero dos veces.', sent: 'El mensaje se envi\u00f3. Lo encuentras en tus chats.' },
-  fr: { lost: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas si le message a \u00e9t\u00e9 envoy\u00e9. Regardez vos discussions dans une minute avant de le renvoyer : chaque message co\u00fbte de l\'argent.', running: 'Votre message \u00e0 ce num\u00e9ro est encore en cours d\'envoi. Attendez le r\u00e9sultat.', again: 'Vous avez d\u00e9j\u00e0 essay\u00e9 d\'envoyer un message \u00e0 ce num\u00e9ro et nous ne savons pas s\'il est arriv\u00e9. Regardez d\'abord vos discussions : le renvoyer peut co\u00fbter deux fois.', sent: 'Le message a \u00e9t\u00e9 envoy\u00e9. Vous le trouvez dans vos discussions.' },
-  tr: { lost: 'Yan\u0131t gelmedi, bu y\u00fczden mesaj\u0131n g\u00f6nderilip g\u00f6nderilmedi\u011fini bilmiyoruz. Tekrar g\u00f6ndermeden \u00f6nce bir dakika sonra sohbetlerinize bak\u0131n: her mesaj \u00fccretlidir.', running: 'Bu numaraya mesaj\u0131n\u0131z h\u00e2l\u00e2 g\u00f6nderiliyor. L\u00fctfen sonucu bekleyin.', again: 'Bu numaraya daha \u00f6nce mesaj g\u00f6ndermeyi denediniz ve ula\u015f\u0131p ula\u015fmad\u0131\u011f\u0131n\u0131 bilmiyoruz. \u00d6nce sohbetlerinize bak\u0131n: tekrar g\u00f6ndermek iki kez \u00fccret do\u011furabilir.', sent: 'Mesaj g\u00f6nderildi. Sohbetlerinizde bulabilirsiniz.' }
+  en: { twice: 'You already sent a first message to this number in the last 24 hours. Sending again costs money again.', lost: 'No answer came back, so we do not know if the message was sent. Look at your chats in a minute before you send it again: every message costs money.', running: 'Your message to this number is still being sent. Please wait for the result.', again: 'You already tried to send a message to this number, and we do not know if it arrived. Look at your chats first: sending again can cost money twice.', sent: 'The message was sent. You find it in your chats.' },
+  ar: { twice: '\u0644\u0642\u062f \u0623\u0631\u0633\u0644\u062a \u0631\u0633\u0627\u0644\u0629 \u0623\u0648\u0644\u0649 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645 \u062e\u0644\u0627\u0644 \u0622\u062e\u0631 24 \u0633\u0627\u0639\u0629. \u0627\u0644\u0625\u0631\u0633\u0627\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u064a\u0643\u0644\u0641 \u0645\u0627\u0644\u0627\u064b \u0645\u0646 \u062c\u062f\u064a\u062f.', lost: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0628\u0639\u062f \u062f\u0642\u064a\u0642\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0643\u0644 \u0631\u0633\u0627\u0644\u0629 \u062a\u0643\u0644\u0641 \u0645\u0627\u0644\u0627\u064b.', running: '\u0645\u0627 \u0632\u0627\u0644\u062a \u0631\u0633\u0627\u0644\u062a\u0643 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u064a\u0631\u062c\u0649 \u0627\u0646\u062a\u0638\u0627\u0631 \u0627\u0644\u0646\u062a\u064a\u062c\u0629.', again: '\u0644\u0642\u062f \u062d\u0627\u0648\u0644\u062a \u0645\u0646 \u0642\u0628\u0644 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645\u060c \u0648\u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0648\u0635\u0644\u062a. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0623\u0648\u0644\u0627\u064b: \u0627\u0644\u0625\u0631\u0633\u0627\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0642\u062f \u064a\u0643\u0644\u0641\u0643 \u0645\u0631\u062a\u064a\u0646.', sent: '\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u062a\u062c\u062f\u0647\u0627 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643.' },
+  es: { twice: 'Ya enviaste un primer mensaje a este n\u00famero en las \u00faltimas 24 horas. Enviarlo otra vez vuelve a costar dinero.', lost: 'No lleg\u00f3 respuesta, as\u00ed que no sabemos si el mensaje se envi\u00f3. Mira tus chats dentro de un minuto antes de enviarlo otra vez: cada mensaje cuesta dinero.', running: 'Tu mensaje a este n\u00famero todav\u00eda se est\u00e1 enviando. Espera el resultado.', again: 'Ya intentaste enviar un mensaje a este n\u00famero y no sabemos si lleg\u00f3. Mira primero tus chats: enviarlo otra vez puede costar dinero dos veces.', sent: 'El mensaje se envi\u00f3. Lo encuentras en tus chats.' },
+  fr: { twice: 'Vous avez d\u00e9j\u00e0 envoy\u00e9 un premier message \u00e0 ce num\u00e9ro ces derni\u00e8res 24 heures. Le renvoyer co\u00fbte \u00e0 nouveau de l\'argent.', lost: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas si le message a \u00e9t\u00e9 envoy\u00e9. Regardez vos discussions dans une minute avant de le renvoyer : chaque message co\u00fbte de l\'argent.', running: 'Votre message \u00e0 ce num\u00e9ro est encore en cours d\'envoi. Attendez le r\u00e9sultat.', again: 'Vous avez d\u00e9j\u00e0 essay\u00e9 d\'envoyer un message \u00e0 ce num\u00e9ro et nous ne savons pas s\'il est arriv\u00e9. Regardez d\'abord vos discussions : le renvoyer peut co\u00fbter deux fois.', sent: 'Le message a \u00e9t\u00e9 envoy\u00e9. Vous le trouvez dans vos discussions.' },
+  tr: { twice: 'Son 24 saat i\u00e7inde bu numaraya zaten bir ilk mesaj g\u00f6nderdiniz. Tekrar g\u00f6ndermek yeniden \u00fccret do\u011furur.', lost: 'Yan\u0131t gelmedi, bu y\u00fczden mesaj\u0131n g\u00f6nderilip g\u00f6nderilmedi\u011fini bilmiyoruz. Tekrar g\u00f6ndermeden \u00f6nce bir dakika sonra sohbetlerinize bak\u0131n: her mesaj \u00fccretlidir.', running: 'Bu numaraya mesaj\u0131n\u0131z h\u00e2l\u00e2 g\u00f6nderiliyor. L\u00fctfen sonucu bekleyin.', again: 'Bu numaraya daha \u00f6nce mesaj g\u00f6ndermeyi denediniz ve ula\u015f\u0131p ula\u015fmad\u0131\u011f\u0131n\u0131 bilmiyoruz. \u00d6nce sohbetlerinize bak\u0131n: tekrar g\u00f6ndermek iki kez \u00fccret do\u011furabilir.', sent: 'Mesaj g\u00f6nderildi. Sohbetlerinizde bulabilirsiniz.' }
 };
 function w1NclText(k) { return (W1_NCL_WORDS[currentLang] || W1_NCL_WORDS.en)[k]; }
 function w1NclRead() { try { return JSON.parse(localStorage.getItem(W1_NCL.key)) || {}; } catch (e) { return {}; } }
@@ -30392,7 +30394,7 @@ function w1NclKeep(all) { try { if (Object.keys(all).length) localStorage.setIte
 function w1NclId(phone) { return SELLER_CHAT_ID + '|' + String(phone).replace(/^0+/, ''); }   // taken once at the start of a send: the open shop can change meanwhile
 function w1NclSet(id, state) { const all = w1NclAll(); if (state) all[id] = { state: state, at: Date.now() }; else delete all[id]; w1NclKeep(all); }
 // A message that was "running" when the app was closed or loaded again has no result any more: unsure.
-function w1NclState(id) { const e = w1NclAll()[id]; return !e ? '' : e.state === 'running' && Date.now() - e.at < W1_NCL.runMs ? 'running' : 'unsure'; }
+function w1NclState(id) { const e = w1NclAll()[id]; return !e ? '' : e.state === 'sent' ? 'sent' : e.state === 'running' && Date.now() - e.at < W1_NCL.runMs ? 'running' : 'unsure'; }
 // Did this window already say it about this very try?
 function w1NclSeen(id, now) { const e = w1NclAll()[id]; if (now && e) W1_NCL.seen[id] = e.at; return !!e && W1_NCL.seen[id] === e.at; }
 // The line under the Send button, only while the window is about this number; else a small note, so a result never stands beside another number.
@@ -30401,7 +30403,7 @@ function w1NclSay(phone, el, sent) { const open = document.getElementById('new-c
 (function () {
   const check = window.checkNewConversationNumber; window.checkNewConversationNumber = async function () {
     const r = await check.apply(this, arguments); if (!W1_NCL.flag || document.getElementById('new-conversation-step-confirm').style.display === 'none') return r;
-    const id = w1NclId(newConversationVerifiedNumber); const state = w1NclState(id); if (state) { w1NclSeen(id, true); document.getElementById('new-conversation-send-status').textContent = w1NclText(state === 'running' ? 'running' : 'again'); document.getElementById('new-conversation-send-btn').disabled = state === 'running'; } return r;
+    const id = w1NclId(newConversationVerifiedNumber); const state = w1NclState(id); if (state) { w1NclSeen(id, true); document.getElementById('new-conversation-send-status').textContent = w1NclText(state === 'running' ? 'running' : state === 'sent' ? 'twice' : 'again'); document.getElementById('new-conversation-send-btn').disabled = state === 'running'; } return r;
   };
   if (Object.keys(w1NclRead()).length) w1NclKeep(w1NclAll());   // older than a day: gone at the next start
   if (typeof window.clearAllAuthStorage === 'function') { const out = window.clearAllAuthStorage; window.clearAllAuthStorage = function () { try { localStorage.removeItem(W1_NCL.key); } catch (e) {} return out.apply(this, arguments); }; }   // no number stays on the device after signing out
@@ -30595,6 +30597,8 @@ function w1OcwSay(j, w) {
   if (j.error === 'not_done') { const why = msg.split('\n').slice(1).join('\n').trim(); return T.notDone + ' ' + T.kept + (why ? '\n' + why : ''); }
   return msg || T.notDone;
 }
+// What the app keeps about a card (prices asked, only Yes) belongs to this wish on this state of the order; when either changes, it is gone.
+function w1OcwId(w) { return [w.orderId, w.changeId, w1OcwStr(w.seen)].join('|'); }
 // The two shipping prices of one change, each with the total it gives; the same words on the card and after a Yes.
 function w1OcwChoices(list, w) {
   const T = W1_OCW_TEXT; return (Array.isArray(list) ? list : []).filter(function (o) { return o && (o.shipping === 'keep' || o.shipping === 'rule'); }).map(function (o) {
@@ -30608,14 +30612,15 @@ function w1OcwDraw() {
     x.addEventListener('click', function () { W1_OCW.notes = W1_OCW.notes.filter(function (m) { return m !== n; }); w1OcwDraw(); }); top.appendChild(x); c.appendChild(top); if (n.again) { const row = w1OcwEl('div', '', 'w1ocw-row'); w1OcwBtn(row, T.again, 'again', function () { W1_OCW.notes = W1_OCW.notes.filter(function (m) { return m !== n; }); w1OcwLoad(true); }); c.appendChild(row); } host.appendChild(c);
   });
   W1_OCW.list.forEach(function (w) {
-    const id = w.orderId + '|' + w.changeId; const c = w1OcwEl('div', '', 'w1ocw-card'); c.setAttribute('data-w1ocw-order', w.orderId); c.appendChild(w1OcwEl('div', w.cancel ? T.cancel : T.title, 'w1ocw-top')); c.appendChild(w1OcwEl('div', T.now + w1OcwStr(w.before)));
+    const id = w1OcwId(w); const c = w1OcwEl('div', '', 'w1ocw-card'); c.setAttribute('data-w1ocw-order', w.orderId); c.appendChild(w1OcwEl('div', w.cancel ? T.cancel : T.title, 'w1ocw-top')); c.appendChild(w1OcwEl('div', T.now + w1OcwStr(w.before)));
     c.appendChild(w1OcwEl('div', T.wants + (w.cancel ? T.cancelAll : w1OcwStr(w.wanted)))); c.appendChild(w1OcwEl('div', T.total + w1OcwMoney(w.total, w.currency))); if (!w.cancel && w.newTotal !== null && w.newTotal !== undefined && w.newTotal !== '' && isFinite(Number(w.newTotal))) c.appendChild(w1OcwEl('div', T.after + w1OcwMoney(w.newTotal, w.currency))); else if (!w.cancel) c.appendChild(w1OcwEl('div', T.after + T.unknown, 'w1ocw-sub')); c.appendChild(w1OcwEl('div', T.shipping + w1OcwMoney(w.shipping, w.currency), 'w1ocw-sub'));
-    const at = w.askedAt ? new Date(w.askedAt) : null; if (at && !isNaN(at.getTime())) c.appendChild(w1OcwEl('div', T.asked + at.toLocaleString(currentLang, { dateStyle: 'medium', timeStyle: 'short' }), 'w1ocw-sub')); const row = w1OcwEl('div', '', 'w1ocw-row'); const known = w1OcwChoices(w.choices, w); const picked = known.find(function (o) { return o.shipping === w.shippingChosen; }); const ask = W1_OCW.asks[id] || (known.length && !w.shippingChosen ? { text: T.needShip, choices: known } : null);
-    if (picked) c.appendChild(w1OcwEl('div', T.chosen.replace('{p}', picked.price), 'w1ocw-sub')); if (w.maybeSaved === true && w.answering !== true) c.appendChild(w1OcwEl('div', T.cut));
+    const at = w.askedAt ? new Date(w.askedAt) : null; if (at && !isNaN(at.getTime())) c.appendChild(w1OcwEl('div', T.asked + at.toLocaleString(currentLang, { dateStyle: 'medium', timeStyle: 'short' }), 'w1ocw-sub')); const row = w1OcwEl('div', '', 'w1ocw-row'); const known = w1OcwChoices(w.choices, w); const chosen = w.shippingChosen === 'keep' || w.shippingChosen === 'rule' ? w.shippingChosen : ''; const finish = w.maybeSaved === true || W1_OCW.onlyYes[id] === true;   // finish: an earlier Yes is only ended, no new price is asked
+    const ask = W1_OCW.asks[id] || (known.length && !chosen && !finish ? { text: T.needShip, choices: known } : null); const picked = known.find(function (o) { return o.shipping === chosen; }); const other = chosen && !finish ? known.filter(function (o) { return o.shipping !== chosen; }) : [];
+    if (chosen) c.appendChild(w1OcwEl('div', T.chosen.replace('{p}', picked ? picked.price : T[chosen].replace(/\s*:\s*\{p\}/, '')), 'w1ocw-sub')); if (w.maybeSaved === true && w.answering !== true) c.appendChild(w1OcwEl('div', T.cut));
     if (W1_OCW.busy === id) c.appendChild(w1OcwEl('div', T.saving));
     else if (w.answering === true) { c.appendChild(w1OcwEl('div', T.busy)); w1OcwBtn(row, T.again, 'again', function () { w1OcwLoad(true); }); }
     else if (ask) { c.appendChild(w1OcwEl('div', ask.text)); ask.choices.forEach(function (o) { w1OcwBtn(row, o.label, 'ship-' + o.shipping, function () { w1OcwAnswer(w, true, o.shipping); }, true); }); if (!W1_OCW.onlyYes[id]) w1OcwBtn(row, T.no, 'no', function () { w1OcwAnswer(w, false); }); }
-    else { w1OcwBtn(row, T.yes, 'yes', function () { if (w.cancel && !confirm(T.sure)) return; w1OcwAnswer(w, true); }, true); if (!W1_OCW.onlyYes[id]) w1OcwBtn(row, T.no, 'no', function () { w1OcwAnswer(w, false); }); }
+    else { w1OcwBtn(row, T.yes, 'yes', function () { if (w.cancel && !confirm(T.sure)) return; w1OcwAnswer(w, true); }, true); other.forEach(function (o) { w1OcwBtn(row, o.label, 'ship-' + o.shipping, function () { w1OcwAnswer(w, true, o.shipping); }); }); if (!W1_OCW.onlyYes[id]) w1OcwBtn(row, T.no, 'no', function () { w1OcwAnswer(w, false); }); }
     if (ordersBoxOrders.some(function (o) { return String(o.id) === String(w.orderId); })) w1OcwBtn(row, T.open, 'open', function () { openBoxOrderDetail(w.orderId); }); c.appendChild(row); host.appendChild(c);
   });
 }
@@ -30629,7 +30634,7 @@ async function w1OcwLoad(asked) {
 function w1OcwNote(text, again, read, strong) { W1_OCW.notes = W1_OCW.notes.filter(function (n) { return n.text !== text && !(read && n.read); }).slice(-4).concat([{ text: text, again: !!again, read: !!read, strong: strong || '' }]); }
 // `seen` goes back exactly as the card gave it: an answer counts only for what the card showed.
 async function w1OcwAnswer(w, yes, shipping) {
-  if (W1_OCW.busy) return; const id = w.orderId + '|' + w.changeId; const chat = W1_OCW.chat; const T = W1_OCW_TEXT; W1_OCW.busy = id; W1_OCW.seq++; w1OcwDraw();
+  if (W1_OCW.busy) return; const id = w1OcwId(w); const chat = W1_OCW.chat; const T = W1_OCW_TEXT; W1_OCW.busy = id; W1_OCW.seq++; w1OcwDraw();
   const j = await w1OcwCall(Object.assign({ action: 'answer', orderId: w.orderId, changeId: w.changeId, seen: w.seen, yes: yes }, shipping ? { shipping: shipping } : {})); if (chat !== W1_OCW.chat || chat !== SELLER_CHAT_ID) return; W1_OCW.busy = '';
   if (j.error === 'needs_shipping' && Array.isArray(j.choices)) { const c = w1OcwChoices(j.choices, w); if (c.length) { W1_OCW.asks[id] = { text: T.needShip, choices: c }; w1OcwDraw(); return; } }
   delete W1_OCW.asks[id]; if (j.error === 'already_saved') W1_OCW.onlyYes[id] = true;   // an earlier Yes saved it: only a Yes makes sense now
@@ -30767,7 +30772,7 @@ async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!
       if (!token || !body || typeof body !== 'object' || Array.isArray(body) || body.token) return before.call(window, url, init);
       const r = await before.call(window, url, Object.assign({}, init, { body: JSON.stringify(Object.assign({}, body, key === 'signupCallback' ? await w1LtPick() : {}, { token: token })) }));
       if (['onboarding', 'testMode', 'adminChat'].indexOf(key) < 0) return r;
-      let j = null; try { j = await r.clone().json(); } catch (e) { j = null; } if (!j || j.success !== false) return r;   // a refusal: its reason is shown in the chat, and the chat keeps what was said before
+      let j = null; try { j = await r.clone().json(); } catch (e) { j = null; } if (!j || typeof j !== 'object' || (j.success !== false && r.ok)) return r;   // a refusal: its reason is shown in the chat, and the chat keeps what was said before
       return new Response(JSON.stringify(Object.assign({}, j, { reply: j.reply || j.error, chatHistory: Array.isArray(j.chatHistory) ? j.chatHistory : body.chatHistory })), { status: r.status, headers: { 'Content-Type': 'application/json' } });
     })();
   };
