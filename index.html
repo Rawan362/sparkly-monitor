@@ -29866,7 +29866,7 @@ async function w1OtDecorateDetail(orderId) {
 /* w1-expenses:css:end */
 </style>
 <script>
-// Door (switch SELLER_MANAGE_EXPENSES, off): seller-manage { action:'expenses_list', period | from, to } -> { count, totals, byCategory, expenses, notShown }; expense_add, expense_edit and expense_delete answer a full
+// Door (switch SELLER_MANAGE_EXPENSES, off): seller-manage { action:'expenses_list', period | from, to, skip } -> { count, totals, byCategory, expenses, notShown }; expense_add, expense_edit and expense_delete answer a full
 // card and a one-use proposalId and write nothing; { action:'apply', proposalId } saves exactly that card -> { undoId }; { action:'undo', undoId } puts it back. Every amount, total and day text is made by the door:
 // this screen never adds, rounds or converts. No seller id is sent. Nothing is saved on this device.
 const W1_XP = { flag: false, seq: 0, period: 'this_month', from: '', to: '', busy: false };
@@ -29874,7 +29874,7 @@ const W1_XP_DOOR = { url: 'https://sparklly.site/webhook/seller-manage', periods
 const W1_XP_TEXT = {
   title: 'Expenses', open: 'Expenses', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...',
   periods: { this_month: 'This month', last_month: 'Last month', all: 'Everything', dates: 'Choose dates' }, from: 'First day', to: 'Last day', show: 'Show', needDates: 'Choose the first day, the last day, or both.',
-  total: 'Total: ', perCurrency: 'Each currency has its own total.', byCategory: 'What it was for', noCategory: 'Not named', none: 'No expenses here.', more: function (n) { return n + ' older ones are not shown here. The totals count all of them.'; },
+  total: 'Total: ', perCurrency: 'Each currency has its own total.', byCategory: 'What it was for', noCategory: 'Not named', none: 'No expenses here.', more: function (n) { return 'Show more (' + n + ' older)'; }, noProfit: 'Expenses are not part of your profit numbers yet.',
   add: 'Add an expense', edit: 'Change', del: 'Delete', addTitle: 'New expense', editTitle: 'Change this expense',
   fields: { amount: 'Amount', currency: 'Currency (three letters)', day: 'Day', category: 'What it was for', note: 'Note' }, ownCurrency: 'Empty = your own currency', hints: { category: 'For example: fuel, rent' }, dayHelp: 'Leave the day empty for today.',
   next: 'Continue', cancel: 'Go back', needAmount: 'Write the amount first.', noChange: 'Change something first.', which: 'Choose one:',
@@ -29928,7 +29928,13 @@ async function w1XpList(said) {
   if (!rows.length) { body.appendChild(w1XpEl('p', T.none, 'w1xp-sub')); return; }
   const sum = w1XpEl('div', '', 'w1xp-card', 'w1xp-totals'); totals.forEach(function (t) { sum.appendChild(w1XpEl('div', T.total + w1XpStr(t.text), 'w1xp-main')); }); if (totals.length > 1) sum.appendChild(w1XpEl('div', T.perCurrency, 'w1xp-sub'));
   const cats = w1XpRows(j.byCategory); if (cats.length > 1) { const d = document.createElement('details'); d.appendChild(w1XpEl('summary', T.byCategory)); cats.forEach(function (c) { d.appendChild(w1XpEl('div', (w1XpStr(c.category) || T.noCategory) + ': ' + w1XpRows(c.totals).map(function (t) { return w1XpStr(t.text); }).join('; '), 'w1xp-sub')); }); sum.appendChild(d); }
-  body.appendChild(sum); rows.forEach(function (x) { body.appendChild(w1XpRow(x)); }); if (Number(j.notShown) > 0) body.appendChild(w1XpEl('p', T.more(Number(j.notShown)), 'w1xp-sub'));
+  sum.appendChild(w1XpEl('div', T.noProfit, 'w1xp-sub')); body.appendChild(sum); const seen = {}; w1XpPart(j, ask, v, seen);
+}
+// One part of the list (the door gives 50 at a time). An expense that is already on the screen is not drawn twice.
+function w1XpPart(j, ask, v, seen) {
+  const T = W1_XP_TEXT; const fresh = w1XpRows(j.expenses).filter(function (x) { const id = w1XpStr(x.expenseId, 64); if (!id || seen[id]) return false; seen[id] = true; return true; }); fresh.forEach(function (x) { v.body.appendChild(w1XpRow(x)); });
+  if (!(Number(j.notShown) > 0) || !fresh.length) return;
+  const b = w1XpBtn(T.more(Number(j.notShown)), async function () { b.disabled = true; w1XpNote(T.loading, false); let next; try { next = await w1XpCall(Object.assign({}, ask, { skip: Object.keys(seen).length })); } catch (e) { if (v.live()) { b.disabled = false; w1XpNote(e.message, true); } return; } if (!v.live()) return; w1XpNote('', false); b.remove(); w1XpPart(next, ask, v, seen); }, 'more'); v.body.appendChild(b);
 }
 function w1XpRow(x) {
   const T = W1_XP_TEXT; const c = w1XpEl('div', '', 'w1xp-card'); c.setAttribute('data-expense', w1XpStr(x.expenseId, 64)); c.appendChild(w1XpEl('div', w1XpStr(x.text), 'w1xp-main')); c.appendChild(w1XpEl('div', w1XpDay(x.day) + (x.category ? ' | ' + w1XpStr(x.category) : ''), 'w1xp-sub')); if (x.note) c.appendChild(w1XpEl('div', w1XpStr(x.note), 'w1xp-sub'));
