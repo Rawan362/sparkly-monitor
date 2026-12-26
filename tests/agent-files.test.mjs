@@ -36,7 +36,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 async function open(on, cards, o) {
-  o = o || {}; const calls = []; const puts = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  o = o || {}; const calls = []; const puts = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url(); const m = route.request().method(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     const json = (x, status) => route.fulfill({ status: status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(x) }); const d = /\/webhook\/(seller-files|seller-customers-export|seller-delete-business)$/.exec(u);

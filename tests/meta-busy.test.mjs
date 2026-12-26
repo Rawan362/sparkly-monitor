@@ -43,7 +43,7 @@ const CHECK = (over) => Object.assign({ ok: true, ready: false, steps: [
 const BUSY = (s, x) => ({ json: Object.assign({ ok: false, code: 'meta_busy', message: 'Test: Facebook is busy.', retryAfterSeconds: s }, x) });
 const HIST = { json: { ok: true, history: [] } };
 async function open(flag, setup, changes) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const calls = [];
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const calls = [];
   await page.route('**/*', (route) => {
     const u = route.request().url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });

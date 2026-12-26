@@ -43,7 +43,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 // `signup(body)` -> { status, json } answers the sign-up call; `door` answers createSeller.
 async function run({ signup, door, theme, fill }) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();
@@ -111,7 +111,7 @@ test('every other sign-up error stays RED: empty boxes, short password, the logi
 });
 
 test('the upgrade screen\'s "Account created. Confirm your email ..." notice is green too', { skip }, async () => {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

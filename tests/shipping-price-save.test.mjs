@@ -38,7 +38,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 const WAIT = { order_status: 'AWAITING_SHIPPING', shipping_cost: null, shipping_confirmed: false }; const DONE = (c) => ({ order_status: 'AWAITING_SHIPPING', shipping_cost: c, shipping_confirmed: true });
 // ctl.door(body): 'lost' or { status, json }. ctl.read(n): the order row at the n-th read, or null (cannot be read). ctl.patch(n): rows changed by a direct save, or 'lost'.
 async function open(flag, ctl) {
-  const door = []; const direct = []; const reads = []; const alerts = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
+  const door = []; const direct = []; const reads = []; const alerts = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
   await page.route('**/*', (route) => { const u = route.request().url(); const m = route.request().method(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; const json = (s, o) => route.fulfill({ status: s, contentType: 'application/json', headers: h, body: JSON.stringify(o) });
     if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     if (/webhook\/seller-orders$/.test(u)) { door.push(JSON.parse(route.request().postData())); const a = ctl.door(door[door.length - 1]); return a === 'lost' ? route.abort('connectionreset') : json(a.status, a.json); }

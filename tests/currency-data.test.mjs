@@ -27,7 +27,7 @@ let server; let browser; let base;
 test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const s = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); s.listen(0, '127.0.0.1', () => resolve(s)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 async function open() {
-  const page = await browser.newPage(); await page.route('**/*', (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' }); });
+  const page = await browser.newPage({ serviceWorkers: 'block' }); await page.route('**/*', (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' }); });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(500); return page;
 }
 // Three pairs: main dollar to a 0-decimal currency, main yen (not the dollar, 0 decimals) to a 3-decimal currency, main euro to a 3-decimal currency. Rates are test numbers.
@@ -77,4 +77,8 @@ test('dollar and dinar look exactly as before in every place (signs, invoice, sa
   });
   console.log('compared ' + r.compared + ', different ' + r.count + '; currencies with 0 decimals ' + r.zero + ', with 3 decimals ' + r.three + ', wrong ' + r.wrong.length);
   assert.deepEqual(r.diff, []); assert.equal(r.compared, 48162); assert.deepEqual(r.wrong, []); assert.deepEqual(r.twice, []); assert.deepEqual([r.jpy, r.kwd, r.form, r.cad, r.syp], ['1,500', '4.500', 'KWD 4.500', 'CA$', 'S\u00a3']); await page.close();
+});
+test('a price of 12.5 stays 12.5 in a currency without small coins; whole prices look as before', { skip }, async () => {
+  const p = await browser.newPage({ serviceWorkers: 'block' }); await p.goto(base + '/index.html'); await p.waitForLoadState('load'); const r = await p.evaluate(() => [w1CurOwn(12.5, 'IQD'), w1CurOwn(25000, 'IQD'), w1CurSecond(12.5, { main: 'IQD', second: 'USD', rate: 2, operation: 'multiply' }), w1CurOwn(19666.666666666668, 'IQD'), w1CurSecond(1.255, { main: 'USD', second: 'IQD', rate: 1310, operation: 'multiply' })]); await p.close();
+  assert.match(r[0], /12\.5$/); assert.match(r[1], /25,000$/); assert.equal(r[2], '25.00'); assert.match(r[3], /19,667$/); assert.equal(r[4], '1651');
 });

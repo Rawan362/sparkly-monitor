@@ -48,7 +48,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 // `store.value` is the stored business_name_location; `store.patches` collects every business-name write the app makes through the Seller Own Row door.
 // `doorName` is the business name the template door reports (the part before the first comma, trimmed).
 async function openScreen(store, doorName, o = {}) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

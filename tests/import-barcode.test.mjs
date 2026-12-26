@@ -74,7 +74,7 @@ test.before(async () => {
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 async function openScreen(answer, calls, token, init) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   if (init) await page.addInitScript(init);
   await page.route('**/*', (route) => {
     const u = route.request().url();

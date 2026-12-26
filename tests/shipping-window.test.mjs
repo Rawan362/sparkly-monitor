@@ -57,7 +57,7 @@ const LOC_NONE = { ok: true, hasLocation: false, needsLocation: true, location: 
 
 // ship(body) and loc(body) return { status?, json?, abort? }
 async function openApp(theme, ship, loc, size, calls) {
-  const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

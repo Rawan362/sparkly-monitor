@@ -72,7 +72,7 @@ function doors(o) {
   return { st, calls, connect, setup, advisor };
 }
 async function openApp(d, { flag, size = { width: 420, height: 900 }, theme = 'light' } = {}) {
-  const page = await browser.newPage({ viewport: size });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

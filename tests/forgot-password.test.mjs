@@ -48,7 +48,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 async function open(opts, hash) {
   opts = opts || {};
   const reqs = []; const logs = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   page.on('console', (m) => logs.push(m.text()));
   await page.route('**/*', (route) => {
     const u = route.request().url(); const method = route.request().method();

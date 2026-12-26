@@ -92,7 +92,7 @@ const ITEMS = { ok: true, items: [{ id: 'ad-1', name: 'Ad One', status: 'ACTIVE'
 const SHEET = { adId: 'ad-1', name: 'Ad One', status: 'ACTIVE', currency: 'XYZ', windows: { today: { spend: 3 }, last7: { spend: 21 }, last30: { spend: 80 } }, budget: { holder: { id: 'camp-1', level: 'campaign', name: 'Camp One', status: 'ACTIVE', dailyBudget: 10 }, sharedWithOtherAds: false }, recommendation: { action: 'lower', reasons: [], suggestedBudget: 7, warnings: [], label: 'recommendation', needsConfirm: true }, warnings: [] };
 const PROPOSAL = { type: 'set_budget', targetId: 'camp-1', newBudget: 7 };
 async function openApp(connect, adv, calls, theme, size) {
-  const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   page.on('dialog', (d) => d.accept());
   await page.route('**/*', (route) => {
     const u = route.request().url();

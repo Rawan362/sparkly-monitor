@@ -54,7 +54,7 @@ const MODELS = [{ id: 'm-small', name: 'Small', priced: true }, { id: 'm-big', n
 // opts: connected, door(body) -> answer object, flag, flag2, theme, size
 async function open(opts = {}) {
   const calls = { door: [] };
-  const page = await browser.newPage({ viewport: opts.size || { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: opts.size || { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

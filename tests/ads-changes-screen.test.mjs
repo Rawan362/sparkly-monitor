@@ -54,7 +54,7 @@ const FLOW = (over) => (b) => {
 };
 
 async function openApp(answer, calls, token, promptText) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept(promptText === undefined ? '' : promptText) : d.accept()));
   await page.route('**/*', (route) => {
     const u = route.request().url();
