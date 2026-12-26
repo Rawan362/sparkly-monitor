@@ -18881,7 +18881,7 @@ if ('serviceWorker' in navigator) {
         await ncSleep(Math.min(poll, Math.max(0, waitMs - (Date.now() - t0))));
       }
 
-      if (verdict === 'not_on_whatsapp' || verdict === 'payment_block' || verdict === 'failed') nclEnd = '';   // it did not arrive
+      if (verdict === 'not_on_whatsapp' || verdict === 'payment_block' || verdict === 'failed') nclEnd = nclBefore;   // this one did not arrive; what is known about an earlier one stays
       if (verdict === 'not_on_whatsapp') { statusEl.textContent = NEWCONV_NOT_ON_WHATSAPP; keepDisabled = true; ncDropFailedChat(phone, waId); return; }
       if (verdict === 'payment_block') { statusEl.textContent = ''; ncShowPayment(true); keepDisabled = true; return; }
       if (verdict === 'failed') { statusEl.textContent = NEWCONV_NOT_DELIVERED; keepDisabled = true; return; }
@@ -30603,7 +30603,7 @@ function w1OcwId(w) { return [w.orderId, w.changeId, w1OcwStr(w.seen)].join('|')
 function w1OcwChoices(list, w) {
   const T = W1_OCW_TEXT; return (Array.isArray(list) ? list : []).filter(function (o) { return o && (o.shipping === 'keep' || o.shipping === 'rule'); }).map(function (o) {
     const c = o.amount === undefined && w1OcwStr(o.label) ? w1OcwStr(o.label) : T[o.shipping].replace('{p}', w1OcwMoney(o.amount, o.currency || w.currency)); const total = o.newTotal !== null && o.newTotal !== undefined && o.newTotal !== '' && isFinite(Number(o.newTotal));
-    return { shipping: o.shipping, label: total ? T.withTotal.replace('{c}', c).replace('{p}', w1OcwMoney(o.newTotal, o.currency || w.currency)) : c, price: w1OcwMoney(o.amount, o.currency || w.currency) }; });
+    return { shipping: o.shipping, label: total ? T.withTotal.replace('{c}', c).replace('{p}', w1OcwMoney(o.newTotal, o.currency || w.currency)) : c, price: o.amount === null || o.amount === undefined || o.amount === '' ? '' : w1OcwMoney(o.amount, o.currency || w.currency) }; });
 }
 function w1OcwDraw() {
   const list = document.getElementById('orders-box-list'); if (!list) return; let host = document.getElementById('w1ocw'); if (!host) { host = w1OcwEl('div'); host.id = 'w1ocw'; } if (list.firstChild !== host) list.prepend(host); const T = W1_OCW_TEXT; host.textContent = '';
@@ -30616,7 +30616,7 @@ function w1OcwDraw() {
     c.appendChild(w1OcwEl('div', T.wants + (w.cancel ? T.cancelAll : w1OcwStr(w.wanted)))); c.appendChild(w1OcwEl('div', T.total + w1OcwMoney(w.total, w.currency))); if (!w.cancel && w.newTotal !== null && w.newTotal !== undefined && w.newTotal !== '' && isFinite(Number(w.newTotal))) c.appendChild(w1OcwEl('div', T.after + w1OcwMoney(w.newTotal, w.currency))); else if (!w.cancel) c.appendChild(w1OcwEl('div', T.after + T.unknown, 'w1ocw-sub')); c.appendChild(w1OcwEl('div', T.shipping + w1OcwMoney(w.shipping, w.currency), 'w1ocw-sub'));
     const at = w.askedAt ? new Date(w.askedAt) : null; if (at && !isNaN(at.getTime())) c.appendChild(w1OcwEl('div', T.asked + at.toLocaleString(currentLang, { dateStyle: 'medium', timeStyle: 'short' }), 'w1ocw-sub')); const row = w1OcwEl('div', '', 'w1ocw-row'); const known = w1OcwChoices(w.choices, w); const chosen = w.shippingChosen === 'keep' || w.shippingChosen === 'rule' ? w.shippingChosen : ''; const finish = w.maybeSaved === true || W1_OCW.onlyYes[id] === true;   // finish: an earlier Yes is only ended, no new price is asked
     const ask = W1_OCW.asks[id] || (known.length && !chosen && !finish ? { text: T.needShip, choices: known } : null); const picked = known.find(function (o) { return o.shipping === chosen; }); const other = chosen && !finish ? known.filter(function (o) { return o.shipping !== chosen; }) : [];
-    if (chosen) c.appendChild(w1OcwEl('div', T.chosen.replace('{p}', picked ? picked.price : T[chosen].replace(/\s*:\s*\{p\}/, '')), 'w1ocw-sub')); if (w.maybeSaved === true && w.answering !== true) c.appendChild(w1OcwEl('div', T.cut));
+    if (chosen) c.appendChild(w1OcwEl('div', T.chosen.replace('{p}', picked && picked.price ? picked.price : T[chosen].replace(/\s*:\s*\{p\}/, '')), 'w1ocw-sub')); if (w.maybeSaved === true && w.answering !== true) c.appendChild(w1OcwEl('div', T.cut));
     if (W1_OCW.busy === id) c.appendChild(w1OcwEl('div', T.saving));
     else if (w.answering === true) { c.appendChild(w1OcwEl('div', T.busy)); w1OcwBtn(row, T.again, 'again', function () { w1OcwLoad(true); }); }
     else if (ask) { c.appendChild(w1OcwEl('div', ask.text)); ask.choices.forEach(function (o) { w1OcwBtn(row, o.label, 'ship-' + o.shipping, function () { w1OcwAnswer(w, true, o.shipping); }, true); }); if (!W1_OCW.onlyYes[id]) w1OcwBtn(row, T.no, 'no', function () { w1OcwAnswer(w, false); }); }

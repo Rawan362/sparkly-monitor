@@ -59,3 +59,9 @@ test('ON: after a sent one a second tab or a new check says so before it costs a
     openNewConversationModal(); await sendNewConversationTemplate(); out.push([sends, /already sent a first message/.test(st())]); let go; hold = new Promise((r) => { go = r; }); const second = sendNewConversationTemplate(); await new Promise((r) => setTimeout(r, 50)); clearAllAuthStorage(); go(); await second; out.push([sends, localStorage.getItem(W1_NCL.key)]); return out; });
   assert.deepEqual(x, [[1, 'sent'], [1, true], [2, null]]); await page.close();
 });
+test('ON: a second one that WhatsApp refuses does not wipe what is known about the first', { skip }, async () => {
+  const page = await browser.newPage({ serviceWorkers: 'block' }); await page.goto(base + '/index.html'); await page.waitForTimeout(300);
+  const x = await page.evaluate(async () => { SELLER_CHAT_ID = 'web_s1'; W1_NCL.flag = true; const out = []; loadConversations = async () => {}; fetchDeliveryContext = async () => ({ byId: { m1: { status: 'failed', error_code: 131000 } } }); window.fetch = async (u) => new Response(String(u) === START_NEW_CONVERSATION_URL ? '{"success":true,"waMessageId":"m1"}' : '[]'); const id = w1NclId('100200300'); openNewConversationModal(); newConversationVerifiedNumber = '100200300';
+    for (const before of ['sent', 'unsure', '']) { w1NclSet(id, before); w1NclSeen(id, true); document.getElementById('new-conversation-send-btn').disabled = false; await sendNewConversationTemplate(); out.push([document.getElementById('new-conversation-send-status').textContent, w1NclState(id)]); } return out; });
+  assert.deepEqual(x.map((r) => r[1]), ['sent', 'unsure', '']); assert.ok(x.every((r) => /could not deliver/.test(r[0]))); await page.close();
+});
