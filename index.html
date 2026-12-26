@@ -18839,15 +18839,18 @@ if ('serviceWorker' in navigator) {
     const statusEl = document.getElementById('new-conversation-send-status');
     const btn = document.getElementById('new-conversation-send-btn');
 
+    if (W1_NCL.flag && w1NclState(phone) === 'running') { statusEl.textContent = w1NclText('running'); btn.disabled = true; return; }
     statusEl.textContent = 'Sending...';
     btn.disabled = true;
     let keepDisabled = false;   // a number WhatsApp refused is never retried from this screen
     let tried = false;   // the message may be on its way
+    let said = false;    // the page said yes: it was sent
+    if (W1_NCL.flag) w1NclSet(phone, 'running');
 
     try {
       let before = {};
       try { const c0 = await ncLimit(fetchDeliveryContext(phone), 3000); if (c0) before = c0.byId; } catch (e) { /* only needed when the door gives no message id */ }
-      tried = true;
+      tried = navigator.onLine !== false;   // without a connection nothing can leave this device
       const res = await fetch(START_NEW_CONVERSATION_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -18865,6 +18868,7 @@ if ('serviceWorker' in navigator) {
         return;
       }
 
+      said = true;
       const waId = data.waMessageId || '';
       const t0 = Date.now(), waitMs = window._newConvWaitMs || NEWCONV_WAIT_MS, poll = window._newConvPollMs || NEWCONV_POLL_MS;
       let verdict = 'pending';
@@ -18884,10 +18888,11 @@ if ('serviceWorker' in navigator) {
       selectConvo(phone);
       watchNewConversation(phone, waId, before);   // not awaited: it runs in the background
     } catch (e) {
-      if (W1_NCL.flag && tried) { statusEl.textContent = W1_NCL_WORDS[currentLang] || W1_NCL_WORDS.en; keepDisabled = true; try { loadConversations(); } catch (e2) {} }
+      if (W1_NCL.flag && (tried || said)) { keepDisabled = true; w1NclSay(phone, statusEl, said); Promise.resolve().then(loadConversations).catch(function () {}); }
       else statusEl.textContent = 'Something went wrong — please try again.';
       debugLog('sendNewConversationTemplate failed: ' + (e && e.message));
     } finally {
+      if (W1_NCL.flag) { w1NclSet(phone, tried && !said ? 'unsure' : ''); if (newConversationVerifiedNumber !== phone) keepDisabled = btn.disabled; }   // the window may already be about another number
       btn.disabled = keepDisabled;
     }
   };
@@ -30366,16 +30371,31 @@ bulkImportProductsFromCsv = function (file, cb) {
 <!-- w1-closed-tables:js:end -->
 <!-- w1-new-chat-lost:js:start -->
 <script>
-// Starting a new conversation sends a template that costs money. The app never sends it again by itself. With this switch ON, when no answer came back (or something
-// failed after the page said yes) the person is told that it may have been sent, and the Send button stays off, instead of "please try again".
-const W1_NCL = { flag: false };
+// Starting a new conversation sends a template that costs money. The app never sends it again by itself. With this switch ON, when no answer came back the person is
+// told that it may have been sent, and Send stays off, instead of "please try again". The number is remembered on this device for a day: while the first message is
+// still on its way it cannot be sent again, and after an unsure one the next check of the same number says so first. The page itself says maybeSent: true when
+// WhatsApp did not answer it in time.
+const W1_NCL = { flag: false, keepMs: 86400000, runMs: 120000, key: 'w1_new_chat_unsure' };
 const W1_NCL_WORDS = {
-  en: 'No answer came back, so we do not know if the message was sent. Look at your chats in a minute before you send it again: every message costs money.',
-  ar: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0628\u0639\u062f \u062f\u0642\u064a\u0642\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0643\u0644 \u0631\u0633\u0627\u0644\u0629 \u062a\u0643\u0644\u0641 \u0645\u0627\u0644\u0627\u064b.',
-  es: 'No lleg\u00f3 respuesta, as\u00ed que no sabemos si el mensaje se envi\u00f3. Mira tus chats dentro de un minuto antes de enviarlo otra vez: cada mensaje cuesta dinero.',
-  fr: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas si le message a \u00e9t\u00e9 envoy\u00e9. Regardez vos discussions dans une minute avant de le renvoyer : chaque message co\u00fbte de l\'argent.',
-  tr: 'Yan\u0131t gelmedi, bu y\u00fczden mesaj\u0131n g\u00f6nderilip g\u00f6nderilmedi\u011fini bilmiyoruz. Tekrar g\u00f6ndermeden \u00f6nce bir dakika sonra sohbetlerinize bak\u0131n: her mesaj \u00fccretlidir.'
+  en: { lost: 'No answer came back, so we do not know if the message was sent. Look at your chats in a minute before you send it again: every message costs money.', running: 'Your message to this number is still being sent. Please wait for the result.', again: 'You already tried to send a message to this number, and we do not know if it arrived. Look at your chats first: sending again can cost money twice.', sent: 'The message was sent. You find it in your chats.' },
+  ar: { lost: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0628\u0639\u062f \u062f\u0642\u064a\u0642\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0643\u0644 \u0631\u0633\u0627\u0644\u0629 \u062a\u0643\u0644\u0641 \u0645\u0627\u0644\u0627\u064b.', running: '\u0645\u0627 \u0632\u0627\u0644\u062a \u0631\u0633\u0627\u0644\u062a\u0643 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u064a\u0631\u062c\u0649 \u0627\u0646\u062a\u0638\u0627\u0631 \u0627\u0644\u0646\u062a\u064a\u062c\u0629.', again: '\u0644\u0642\u062f \u062d\u0627\u0648\u0644\u062a \u0645\u0646 \u0642\u0628\u0644 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645\u060c \u0648\u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0648\u0635\u0644\u062a. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0623\u0648\u0644\u0627\u064b: \u0627\u0644\u0625\u0631\u0633\u0627\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0642\u062f \u064a\u0643\u0644\u0641\u0643 \u0645\u0631\u062a\u064a\u0646.', sent: '\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u062a\u062c\u062f\u0647\u0627 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643.' },
+  es: { lost: 'No lleg\u00f3 respuesta, as\u00ed que no sabemos si el mensaje se envi\u00f3. Mira tus chats dentro de un minuto antes de enviarlo otra vez: cada mensaje cuesta dinero.', running: 'Tu mensaje a este n\u00famero todav\u00eda se est\u00e1 enviando. Espera el resultado.', again: 'Ya intentaste enviar un mensaje a este n\u00famero y no sabemos si lleg\u00f3. Mira primero tus chats: enviarlo otra vez puede costar dinero dos veces.', sent: 'El mensaje se envi\u00f3. Lo encuentras en tus chats.' },
+  fr: { lost: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas si le message a \u00e9t\u00e9 envoy\u00e9. Regardez vos discussions dans une minute avant de le renvoyer : chaque message co\u00fbte de l\'argent.', running: 'Votre message \u00e0 ce num\u00e9ro est encore en cours d\'envoi. Attendez le r\u00e9sultat.', again: 'Vous avez d\u00e9j\u00e0 essay\u00e9 d\'envoyer un message \u00e0 ce num\u00e9ro et nous ne savons pas s\'il est arriv\u00e9. Regardez d\'abord vos discussions : le renvoyer peut co\u00fbter deux fois.', sent: 'Le message a \u00e9t\u00e9 envoy\u00e9. Vous le trouvez dans vos discussions.' },
+  tr: { lost: 'Yan\u0131t gelmedi, bu y\u00fczden mesaj\u0131n g\u00f6nderilip g\u00f6nderilmedi\u011fini bilmiyoruz. Tekrar g\u00f6ndermeden \u00f6nce bir dakika sonra sohbetlerinize bak\u0131n: her mesaj \u00fccretlidir.', running: 'Bu numaraya mesaj\u0131n\u0131z h\u00e2l\u00e2 g\u00f6nderiliyor. L\u00fctfen sonucu bekleyin.', again: 'Bu numaraya daha \u00f6nce mesaj g\u00f6ndermeyi denediniz ve ula\u015f\u0131p ula\u015fmad\u0131\u011f\u0131n\u0131 bilmiyoruz. \u00d6nce sohbetlerinize bak\u0131n: tekrar g\u00f6ndermek iki kez \u00fccret do\u011furabilir.', sent: 'Mesaj g\u00f6nderildi. Sohbetlerinizde bulabilirsiniz.' }
 };
+function w1NclText(k) { return (W1_NCL_WORDS[currentLang] || W1_NCL_WORDS.en)[k]; }
+function w1NclAll() { let all = {}; try { all = JSON.parse(localStorage.getItem(W1_NCL.key)) || {}; } catch (e) { all = {}; } Object.keys(all).forEach(function (k) { if (!all[k] || !(Date.now() - all[k].at < W1_NCL.keepMs)) delete all[k]; }); return all; }
+function w1NclId(phone) { return SELLER_CHAT_ID + '|' + phone; }
+function w1NclSet(phone, state) { const all = w1NclAll(); if (state) all[w1NclId(phone)] = { state: state, at: Date.now() }; else delete all[w1NclId(phone)]; try { localStorage.setItem(W1_NCL.key, JSON.stringify(all)); } catch (e) {} }
+// A message that was "running" when the app was closed or loaded again has no result any more: unsure.
+function w1NclState(phone) { const e = w1NclAll()[w1NclId(phone)]; return !e ? '' : e.state === 'running' && Date.now() - e.at < W1_NCL.runMs ? 'running' : 'unsure'; }
+function w1NclSay(phone, el, sent) { const open = document.getElementById('new-conversation-modal').style.display !== 'none' && newConversationVerifiedNumber === phone; const text = w1NclText(sent ? 'sent' : 'lost'); if (open) el.textContent = text; else w1ChNote(text, !sent); }
+(function () {
+  const check = window.checkNewConversationNumber; window.checkNewConversationNumber = async function () {
+    const r = await check.apply(this, arguments); if (!W1_NCL.flag || document.getElementById('new-conversation-step-confirm').style.display === 'none') return r;
+    const state = w1NclState(newConversationVerifiedNumber); if (state) { document.getElementById('new-conversation-send-status').textContent = w1NclText(state === 'running' ? 'running' : 'again'); document.getElementById('new-conversation-send-btn').disabled = state === 'running'; } return r;
+  };
+})();
 </script>
 <!-- w1-new-chat-lost:js:end -->
 <!-- w1-inbox-cards:js:start -->
@@ -30742,7 +30762,7 @@ async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!
 // The page takes a new version by loading itself again. With this switch ON it does so by itself only while nobody has touched this page yet, so
 // nothing can be lost. Once it was touched, a small bar says that a new version is ready, and the person taps Update when it suits. Later
 // hides the bar for an hour. The first visit needs no second load: the page is new already.
-const W1_RL = { flag: false, due: false, writes: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 200, quietMs: 1500, longestMs: 30000, busyAt: 0 };
+const W1_RL = { flag: false, due: false, writes: 0, steps: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 200, quietMs: 1500, longestMs: 30000, busyAt: 0 };
 const W1_RL_WORDS = {
   en: { ready: 'A new version is ready. Text you have not sent will be lost.', now: 'Update', later: 'Later', wait: 'Something is still being sent. The update comes right after it.' },
   ar: { ready: '\u064a\u062a\u0648\u0641\u0631 \u0625\u0635\u062f\u0627\u0631 \u062c\u062f\u064a\u062f. \u0627\u0644\u0646\u0635 \u0627\u0644\u0630\u064a \u0644\u0645 \u062a\u0631\u0633\u0644\u0647 \u0633\u064a\u0636\u064a\u0639.', now: '\u062a\u062d\u062f\u064a\u062b', later: '\u0644\u0627\u062d\u0642\u064b\u0627', wait: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0634\u064a\u0621 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u0633\u064a\u0623\u062a\u064a \u0627\u0644\u062a\u062d\u062f\u064a\u062b \u0628\u0639\u062f\u0647 \u0645\u0628\u0627\u0634\u0631\u0629.' },
@@ -30760,7 +30780,7 @@ function w1RlClose() { const e = document.getElementById('w1rl'); if (e) e.remov
 function w1RlBar() {
   if (!W1_RL.due || document.getElementById('w1rl')) return; const bar = document.createElement('div'); bar.id = 'w1rl'; bar.setAttribute('role', 'status'); const text = document.createElement('span'); text.textContent = w1RlText('ready'); bar.appendChild(text);
   const now = document.createElement('button'); now.type = 'button'; now.textContent = w1RlText('now'); now.setAttribute('data-w1rl', 'now'); const later = document.createElement('button'); later.type = 'button'; later.textContent = w1RlText('later'); later.setAttribute('data-w1rl', 'later');
-  now.addEventListener('click', function () { const tapped = Date.now(); let quiet = tapped; now.disabled = true; clearInterval(W1_RL.timer); W1_RL.timer = setInterval(function () { const over = Date.now() - tapped > W1_RL.longestMs; if (w1RlSending() || (!over && W1_RL.busyAt > quiet)) { quiet = Date.now(); text.textContent = w1RlText('wait'); return; } if (!over && Date.now() - quiet < W1_RL.quietMs) return; clearInterval(W1_RL.timer); w1RlReload(); }, W1_RL.lookMs); });
+  now.addEventListener('click', function () { const tapped = Date.now(); let quiet = tapped; now.disabled = true; clearInterval(W1_RL.timer); W1_RL.timer = setInterval(function () { const over = Date.now() - tapped > W1_RL.longestMs; if (w1RlSending() || (!over && (W1_RL.steps > 0 || W1_RL.busyAt > quiet))) { quiet = Date.now(); text.textContent = w1RlText('wait'); return; } if (!over && Date.now() - quiet < W1_RL.quietMs) return; clearInterval(W1_RL.timer); w1RlReload(); }, W1_RL.lookMs); });
   later.addEventListener('click', function () { clearInterval(W1_RL.timer); w1RlClose(); setTimeout(w1RlBar, W1_RL.laterMs); });
   bar.appendChild(now); bar.appendChild(later); document.body.appendChild(bar);
 }
@@ -30769,8 +30789,8 @@ function w1RlBar() {
   if (document.activeElement && document.activeElement !== document.body) W1_RL.touched = true;   // somebody was faster than this script
   const before = window.fetch; window.fetch = function (url, init) {
     const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); const reads = m === 'GET' || m === 'HEAD' || /\/[a-z]+(-[a-z]+)*-(reads?|counts|marks)(\?|$)/.test(String((url && url.url) || url || ''));   // these pages only read, and the app asks some of them all the time
-    if (reads && !(W1_RL.busyAt && Date.now() - W1_RL.busyAt < W1_RL.quietMs)) return before.apply(this, arguments);   // a read right after a save can be the middle step of that save: it counts
-    W1_RL.writes++; const end = function () { W1_RL.writes--; W1_RL.busyAt = Date.now(); }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
+    if (reads && !(W1_RL.busyAt && Date.now() - W1_RL.busyAt < W1_RL.quietMs)) return before.apply(this, arguments);   // a read right after a save can be the middle step of that save: it is waited for, but never longer than longestMs, and it starts no new wait
+    const key = reads ? 'steps' : 'writes'; W1_RL[key]++; const end = function () { W1_RL[key]--; if (!reads) W1_RL.busyAt = Date.now(); }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
   };
 })();
 </script>
