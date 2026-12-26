@@ -18836,16 +18836,18 @@ if ('serviceWorker' in navigator) {
   window.sendNewConversationTemplate = async function() {
     if (!newConversationVerifiedNumber) return;
     const phone = newConversationVerifiedNumber;
-    const statusEl = document.getElementById('new-conversation-send-status');
+    const statusEl = W1_NCL.flag ? w1NclStatus(phone) : document.getElementById('new-conversation-send-status');
     const btn = document.getElementById('new-conversation-send-btn');
 
-    if (W1_NCL.flag && w1NclState(phone) === 'running') { statusEl.textContent = w1NclText('running'); btn.disabled = true; return; }
+    const nclId = w1NclId(phone); const nclBefore = W1_NCL.flag ? w1NclState(nclId) : '';
+    if (nclBefore === 'running') { statusEl.textContent = w1NclText('running'); btn.disabled = true; return; }
+    if (nclBefore && !w1NclSeen(nclId)) { statusEl.textContent = w1NclText('again'); w1NclSeen(nclId, true); return; }   // unsure since another window or tab: said here first, a second tap sends
     statusEl.textContent = 'Sending...';
     btn.disabled = true;
     let keepDisabled = false;   // a number WhatsApp refused is never retried from this screen
     let tried = false;   // the message may be on its way
     let said = false;    // the page said yes: it was sent
-    if (W1_NCL.flag) w1NclSet(phone, 'running');
+    if (W1_NCL.flag) w1NclSet(nclId, 'running');
 
     try {
       let before = {};
@@ -18859,7 +18861,7 @@ if ('serviceWorker' in navigator) {
       if (res.status === 503 || res.status === 404) tried = false;   // the page is off: nothing was sent
       const data = await res.json();
       if (data.success === false && data.maybeSent !== true) tried = false;   // the page says itself what happened
-      if (W1_NCL.flag && data.maybeSent === true) throw new Error('not confirmed');   // the page did not hear back from WhatsApp in time
+      if (W1_NCL.flag && data.maybeSent === true) { tried = true; throw new Error('not confirmed'); }   // the page did not hear back from WhatsApp in time
 
       if (!data.success) {
         if (data.notOnWhatsApp) { statusEl.textContent = NEWCONV_NOT_ON_WHATSAPP; keepDisabled = true; return; }
@@ -18892,7 +18894,7 @@ if ('serviceWorker' in navigator) {
       else statusEl.textContent = 'Something went wrong — please try again.';
       debugLog('sendNewConversationTemplate failed: ' + (e && e.message));
     } finally {
-      if (W1_NCL.flag) { w1NclSet(phone, tried && !said ? 'unsure' : ''); if (newConversationVerifiedNumber !== phone) keepDisabled = btn.disabled; }   // the window may already be about another number
+      if (W1_NCL.flag) { w1NclSet(nclId, said ? '' : tried ? 'unsure' : nclBefore); if (newConversationVerifiedNumber !== phone) keepDisabled = btn.disabled; }   // the window may already be about another number
       btn.disabled = keepDisabled;
     }
   };
@@ -30375,7 +30377,7 @@ bulkImportProductsFromCsv = function (file, cb) {
 // told that it may have been sent, and Send stays off, instead of "please try again". The number is remembered on this device for a day: while the first message is
 // still on its way it cannot be sent again, and after an unsure one the next check of the same number says so first. The page itself says maybeSent: true when
 // WhatsApp did not answer it in time.
-const W1_NCL = { flag: false, keepMs: 86400000, runMs: 120000, key: 'w1_new_chat_unsure' };
+const W1_NCL = { flag: false, keepMs: 86400000, runMs: 120000, key: 'w1_new_chat_unsure', seen: {} };
 const W1_NCL_WORDS = {
   en: { lost: 'No answer came back, so we do not know if the message was sent. Look at your chats in a minute before you send it again: every message costs money.', running: 'Your message to this number is still being sent. Please wait for the result.', again: 'You already tried to send a message to this number, and we do not know if it arrived. Look at your chats first: sending again can cost money twice.', sent: 'The message was sent. You find it in your chats.' },
   ar: { lost: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0628\u0639\u062f \u062f\u0642\u064a\u0642\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0643\u0644 \u0631\u0633\u0627\u0644\u0629 \u062a\u0643\u0644\u0641 \u0645\u0627\u0644\u0627\u064b.', running: '\u0645\u0627 \u0632\u0627\u0644\u062a \u0631\u0633\u0627\u0644\u062a\u0643 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u064a\u0631\u062c\u0649 \u0627\u0646\u062a\u0638\u0627\u0631 \u0627\u0644\u0646\u062a\u064a\u062c\u0629.', again: '\u0644\u0642\u062f \u062d\u0627\u0648\u0644\u062a \u0645\u0646 \u0642\u0628\u0644 \u0625\u0631\u0633\u0627\u0644 \u0631\u0633\u0627\u0644\u0629 \u0625\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0631\u0642\u0645\u060c \u0648\u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0648\u0635\u0644\u062a. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0623\u0648\u0644\u0627\u064b: \u0627\u0644\u0625\u0631\u0633\u0627\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0642\u062f \u064a\u0643\u0644\u0641\u0643 \u0645\u0631\u062a\u064a\u0646.', sent: '\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u062a\u062c\u062f\u0647\u0627 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643.' },
@@ -30384,17 +30386,25 @@ const W1_NCL_WORDS = {
   tr: { lost: 'Yan\u0131t gelmedi, bu y\u00fczden mesaj\u0131n g\u00f6nderilip g\u00f6nderilmedi\u011fini bilmiyoruz. Tekrar g\u00f6ndermeden \u00f6nce bir dakika sonra sohbetlerinize bak\u0131n: her mesaj \u00fccretlidir.', running: 'Bu numaraya mesaj\u0131n\u0131z h\u00e2l\u00e2 g\u00f6nderiliyor. L\u00fctfen sonucu bekleyin.', again: 'Bu numaraya daha \u00f6nce mesaj g\u00f6ndermeyi denediniz ve ula\u015f\u0131p ula\u015fmad\u0131\u011f\u0131n\u0131 bilmiyoruz. \u00d6nce sohbetlerinize bak\u0131n: tekrar g\u00f6ndermek iki kez \u00fccret do\u011furabilir.', sent: 'Mesaj g\u00f6nderildi. Sohbetlerinizde bulabilirsiniz.' }
 };
 function w1NclText(k) { return (W1_NCL_WORDS[currentLang] || W1_NCL_WORDS.en)[k]; }
-function w1NclAll() { let all = {}; try { all = JSON.parse(localStorage.getItem(W1_NCL.key)) || {}; } catch (e) { all = {}; } Object.keys(all).forEach(function (k) { if (!all[k] || !(Date.now() - all[k].at < W1_NCL.keepMs)) delete all[k]; }); return all; }
-function w1NclId(phone) { return SELLER_CHAT_ID + '|' + phone; }
-function w1NclSet(phone, state) { const all = w1NclAll(); if (state) all[w1NclId(phone)] = { state: state, at: Date.now() }; else delete all[w1NclId(phone)]; try { localStorage.setItem(W1_NCL.key, JSON.stringify(all)); } catch (e) {} }
+function w1NclRead() { try { return JSON.parse(localStorage.getItem(W1_NCL.key)) || {}; } catch (e) { return {}; } }
+function w1NclAll() { const all = w1NclRead(); Object.keys(all).forEach(function (k) { if (!all[k] || !(Date.now() - all[k].at < W1_NCL.keepMs)) delete all[k]; }); return all; }
+function w1NclKeep(all) { try { if (Object.keys(all).length) localStorage.setItem(W1_NCL.key, JSON.stringify(all)); else localStorage.removeItem(W1_NCL.key); } catch (e) {} }
+function w1NclId(phone) { return SELLER_CHAT_ID + '|' + String(phone).replace(/^0+/, ''); }   // taken once at the start of a send: the open shop can change meanwhile
+function w1NclSet(id, state) { const all = w1NclAll(); if (state) all[id] = { state: state, at: Date.now() }; else delete all[id]; w1NclKeep(all); }
 // A message that was "running" when the app was closed or loaded again has no result any more: unsure.
-function w1NclState(phone) { const e = w1NclAll()[w1NclId(phone)]; return !e ? '' : e.state === 'running' && Date.now() - e.at < W1_NCL.runMs ? 'running' : 'unsure'; }
+function w1NclState(id) { const e = w1NclAll()[id]; return !e ? '' : e.state === 'running' && Date.now() - e.at < W1_NCL.runMs ? 'running' : 'unsure'; }
+// Did this window already say it about this very try?
+function w1NclSeen(id, now) { const e = w1NclAll()[id]; if (now && e) W1_NCL.seen[id] = e.at; return !!e && W1_NCL.seen[id] === e.at; }
+// The line under the Send button, only while the window is about this number; else a small note, so a result never stands beside another number.
+function w1NclStatus(phone) { return { set textContent(text) { if (newConversationVerifiedNumber === phone) document.getElementById('new-conversation-send-status').textContent = text; else if (text) w1ChNote(text, true); } }; }
 function w1NclSay(phone, el, sent) { const open = document.getElementById('new-conversation-modal').style.display !== 'none' && newConversationVerifiedNumber === phone; const text = w1NclText(sent ? 'sent' : 'lost'); if (open) el.textContent = text; else w1ChNote(text, !sent); }
 (function () {
   const check = window.checkNewConversationNumber; window.checkNewConversationNumber = async function () {
     const r = await check.apply(this, arguments); if (!W1_NCL.flag || document.getElementById('new-conversation-step-confirm').style.display === 'none') return r;
-    const state = w1NclState(newConversationVerifiedNumber); if (state) { document.getElementById('new-conversation-send-status').textContent = w1NclText(state === 'running' ? 'running' : 'again'); document.getElementById('new-conversation-send-btn').disabled = state === 'running'; } return r;
+    const id = w1NclId(newConversationVerifiedNumber); const state = w1NclState(id); if (state) { w1NclSeen(id, true); document.getElementById('new-conversation-send-status').textContent = w1NclText(state === 'running' ? 'running' : 'again'); document.getElementById('new-conversation-send-btn').disabled = state === 'running'; } return r;
   };
+  if (Object.keys(w1NclRead()).length) w1NclKeep(w1NclAll());   // older than a day: gone at the next start
+  if (typeof window.clearAllAuthStorage === 'function') { const out = window.clearAllAuthStorage; window.clearAllAuthStorage = function () { try { localStorage.removeItem(W1_NCL.key); } catch (e) {} return out.apply(this, arguments); }; }   // no number stays on the device after signing out
 })();
 </script>
 <!-- w1-new-chat-lost:js:end -->
