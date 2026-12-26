@@ -30062,12 +30062,13 @@ const W1_PQ_WORDS = {
 function w1PqT(k) { return (W1_PQ_WORDS[currentLang] || W1_PQ_WORDS.en)[k]; }
 // { value: '12.5' } one meaning; { two: [thousands, small] } both meanings; { bad: true } not an amount. Digits of any alphabet; words and signs around the number are allowed ("$50", "50 USD").
 function w1PqRead(text, currency) {
+  const point = /\u066b/.test(String(text));   // the Arabic decimal mark is never a thousands sign
   let s = String(text === null || text === undefined ? '' : text).trim().replace(/\p{Nd}/gu, function (c) { let n = c.codePointAt(0); let d = 0; while (d < 9 && /\p{Nd}/u.test(String.fromCodePoint(n - 1))) { n--; d++; } return String(d); }).replace(/\u066b/g, '.').replace(/\u060c/g, ',').replace(/(\d)[\s'\u2019\u066c](?=\d{3}(?!\d))/g, '$1');
   const one = function (v) { return { value: v.indexOf('.') < 0 ? v.replace(/^0+(?=\d)/, '') : v.replace(/^0+(?=\d)/, '').replace(/\.?0+$/, '') }; };
   if (/^[.,]\d/.test(s)) s = '0' + s; const m = s.match(/\d+(?:[.,]\d+)*/g); if (!m || m.length !== 1 || /-\s*\d/.test(s)) return { bad: true }; s = m[0];
   const marks = s.replace(/\d/g, ''); if (!marks) return one(s); const last = marks[marks.length - 1];
   if (marks.length > 1) { if (/^\d{1,3}(\.\d{3})+$/.test(s) || /^\d{1,3}(,\d{3})+$/.test(s)) return one(s.replace(/[.,]/g, '')); return (last === '.' ? /^\d{1,3}(,\d{3})+\.\d+$/ : /^\d{1,3}(\.\d{3})+,\d+$/).test(s) ? one(s.slice(0, s.lastIndexOf(last)).replace(/[.,]/g, '') + '.' + s.slice(s.lastIndexOf(last) + 1)) : { bad: true }; }
-  const p = s.split(last); const small = one(p[0] + '.' + p[1]).value; if (p[1].length === 3 && /^[1-9]\d{0,2}$/.test(p[0])) return { two: [p[0] + p[1], small] };
+  const p = s.split(last); const small = one(p[0] + '.' + p[1]).value; if (!point && p[1].length === 3 && /^[1-9]\d{0,2}$/.test(p[0])) return { two: [p[0] + p[1], small] };
   const i = w1CurInfo(currency); if (i && i.digits === 0 && p[1].length < 3 && Number(p[1]) > 0) return { two: [one(p[0] + p[1].padEnd(3, '0')).value, small] };   // no small coins: 12.5 is often said for 12500
   return { value: small };
 }
