@@ -22815,6 +22815,7 @@ async function w1OrDelete(orderId, direct) {
 }
 // A sale or an edit: one call for the order and its lines. Answers the order id, or null when the older path must run.
 async function w1OrSave(payload, cart) {
+  const editing = currentEditingOrderId;   // another form may be open when the answer comes
   const order = Object.assign({}, payload);
   ['seller_id', 'created_at', 'shipped_at', 'delivered_at'].forEach(function(k) { delete order[k]; });
   const items = cart.map(function(i) {
@@ -22825,7 +22826,7 @@ async function w1OrSave(payload, cart) {
   const extra = currentEditingOrderId ? Object.assign({ orderId: currentEditingOrderId }, seen) : { createdAt: payload.created_at };
   const r = await w1OrTry('saveOrder', Object.assign({ order: order, items: items }, extra));
   if (r === null) return null;
-  return String(r.orderId || currentEditingOrderId);
+  return String(r.orderId || editing);
 }
 // A short note with an Undo button after a change that can be taken back.
 function w1OrOffer(action, r) {
