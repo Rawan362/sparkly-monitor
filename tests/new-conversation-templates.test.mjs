@@ -245,7 +245,7 @@ test('the template door is not available (503), refuses, says not connected, or 
     await page.click('#new-conversation-send-btn');
     await page.waitForFunction(() => /stop here/.test(document.getElementById('new-conversation-send-status').textContent));
     const send = starts.find((s) => s.action === 'send');
-    assert.deepEqual(Object.keys(send).sort(), ['action', 'phoneNumber', 'sellerChatId'], 'no template is named: the door chooses (backend #142)');
+    assert.deepEqual(Object.keys(send).sort(), ['action', 'phoneNumber', 'sellerChatId', 'token'], 'no template is named: the door chooses (backend #142)');
     assert.deepEqual(errors, []);
     await page.close();
   }
