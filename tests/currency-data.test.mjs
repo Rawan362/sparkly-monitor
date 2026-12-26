@@ -14,8 +14,8 @@ let chromium = null;
 try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) { try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; } }
 const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-test('switch OFF, ASCII, no currency named in the new block, the three old functions are not edited (text identical)', () => {
-  assert.match(html, /const W1_CUR = \{ flag: false \}/);
+test('switch ON (approved by Rawan, 26 Dec), ASCII, no currency named in the new block, the three old functions are not edited (text identical)', () => {
+  assert.match(html, /const W1_CUR = \{ flag: true \}/);
   const js = html.slice(html.indexOf('w1-currency-data:js:start'), html.indexOf('w1-currency-data:js:end'));
   assert.equal([...js].filter((c) => c.charCodeAt(0) > 127).length, 0);
   assert.ok(!/['"][A-Z]{3}['"]/.test(js.replace(/\[A-Z\]\{3\}/g, '')), 'no currency code in quotes');
@@ -63,4 +63,18 @@ test('the currency table in the page is the shared one', () => {
 test('the shared "total in the second currency": every backend case gives the same answer; something missing gives no amount', { skip }, async () => {
   const vectors = fixture('money-vectors.json'); const page = await open(); const got = await page.evaluate((vs) => vs.map((v) => w1CurSecond(v.total, v.seller)), vectors); vectors.forEach((v, i) => assert.equal(got[i], v.second, v.name));
   const S = { main: 'EUR', second: 'GBP', rate: '0.85', operation: 'multiply' }; const none = await page.evaluate((list) => list.map((x) => w1CurSecond('10', x)), [{ ...S, rate: 0 }, { ...S, rate: null }, { ...S, operation: '' }, { ...S, main: '' }, { ...S, second: 'nope' }, { ...S, rounding: { mode: 'up', step: 0 } }]); assert.deepEqual(none, [null, null, null, null, null, null]); await page.close();
+});
+
+// Approved to be ON only when nothing changes for the two currencies in use today: old and new text are compared for every amount.
+test('dollar and dinar look exactly as before in every place (signs, invoice, sale form); 0 and 3 decimals are right for the others', { skip }, async () => {
+  const page = await open(); const r = await page.evaluate(() => {
+    const both = (f) => { W1_CUR.flag = false; const a = f(); W1_CUR.flag = true; const b = f(); return [a, b]; }; const amounts = [0, 0.5, 1, 4.5, 8, 9.99, 12.345, 100, 1234.5, 99999.99]; for (let i = 1; i <= 3000; i++) amounts.push(Math.round(i * 737) / 100);
+    let compared = 0; const diff = []; showAltCurrencyInPos = true; const see = (k, f) => { const [a, b] = both(f); compared++; if (a !== b) diff.push(k + ' ' + a + ' -> ' + b); };
+    for (const c of ['USD', 'IQD']) { see(c, () => currencyCodeToSymbol(c)); for (const [rate, op] of [[1310, 'multiply'], [1310, 'divide'], [1, 'multiply'], [1312.5, 'multiply']]) { posAltCurrencyLabel = c; posAltCurrencyRate = rate; posAltCurrencyOperation = op; for (const v of amounts) { see('invoice', () => invoiceFmtAlt(op === 'divide' ? v / rate : v * rate, c)); see('sale form', () => convertToAltCurrency(v)); } } }
+    const codes = Object.keys(w1CurTable); const wrong = codes.filter((c) => { const s = invoiceFmtAlt(1234.5678, c); const d = w1CurTable[c][0]; return s !== (1234.5678).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }); });
+    const signs = codes.map((c) => currencyCodeToSymbol(c)); const twice = codes.filter((c, i) => both(() => currencyCodeToSymbol(c))[0] !== signs[i] && signs.filter((x) => x === signs[i]).length > 1);
+    const by = (n) => codes.filter((c) => w1CurTable[c][0] === n).length; posAltCurrencyLabel = 'KWD'; posAltCurrencyRate = 1; posAltCurrencyOperation = 'multiply'; return { compared, diff: diff.slice(0, 5), count: diff.length, wrong, twice, zero: by(0), three: by(3), jpy: invoiceFmtAlt(1500.4, 'JPY'), kwd: invoiceFmtAlt(4.5, 'KWD'), form: convertToAltCurrency(4.5), cad: currencyCodeToSymbol('CAD'), syp: currencyCodeToSymbol('SYP') };
+  });
+  console.log('compared ' + r.compared + ', different ' + r.count + '; currencies with 0 decimals ' + r.zero + ', with 3 decimals ' + r.three + ', wrong ' + r.wrong.length);
+  assert.deepEqual(r.diff, []); assert.equal(r.compared, 48162); assert.deepEqual(r.wrong, []); assert.deepEqual(r.twice, []); assert.deepEqual([r.jpy, r.kwd, r.form, r.cad, r.syp], ['1,500', '4.500', 'KWD 4.500', 'CA$', 'S\u00a3']); await page.close();
 });
