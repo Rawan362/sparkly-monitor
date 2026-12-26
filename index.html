@@ -14174,7 +14174,7 @@ window.agentSaveAdjust = async function() {
       btn.textContent = 'Send to customer and save';
       return;
     }
-    let sentNote = '';
+    let sentNote = ''; let notSure = false;
     if (wantSend) {
       const msg = document.getElementById('inbox-agent-draft').value.trim();
       if (!msg) { alert('The message to the customer is empty.'); return; }
@@ -14186,7 +14186,8 @@ window.agentSaveAdjust = async function() {
       const data = await res.json();
       if (!data || !data.success) throw new Error((data && data.error) || 'Could not send the message to the customer');
       if (data.warning) alert(data.warning);
-      sentNote = ' Sent to the customer: ' + msg;
+      notSure = W1_NS.flag && !!data.warning;   // saved, but not (surely) with the customer: never said as sent
+      sentNote = (notSure ? ' Message for the customer: ' : ' Sent to the customer: ') + msg;
       }
     }
     if (W1_IC.flag) { if (!wantSend) await w1IcClose(q, 'adjust', instruction, 'Adjusted (' + agentScope + '): ' + instruction, true); }
@@ -14194,7 +14195,7 @@ window.agentSaveAdjust = async function() {
     await agentSaveResolutions(q, 'adjust', instruction);
     await agentCloseCard(q, 'Adjusted (' + agentScope + '): ' + instruction + sentNote);
     }
-    alert((agentScope === 'all' ? 'Saved for all customers.' : (agentScope === 'group' ? 'Saved for the group.' : 'Saved for this customer.')) + ' From now on the agent follows your adjustment when this rule breaks.' + (wantSend ? ' The correction was sent to the customer.' : ''));
+    alert((agentScope === 'all' ? 'Saved for all customers.' : (agentScope === 'group' ? 'Saved for the group.' : 'Saved for this customer.')) + ' From now on the agent follows your adjustment when this rule breaks.' + (wantSend && !notSure ? ' The correction was sent to the customer.' : ''));
     closeInboxDetail();
     await loadInboxList();
     await checkInboxDot();
@@ -18529,6 +18530,7 @@ if ('serviceWorker' in navigator) {
       if (!data.success) {
         if (data.notOnWhatsApp) { statusEl.textContent = NEWCONV_NOT_ON_WHATSAPP; keepDisabled = true; return; }
         if (data.reason === 'payment_method_missing') { statusEl.textContent = ''; ncShowPayment(true); keepDisabled = true; return; }
+        if (W1_NS.flag && data.code === 'not_confirmed') keepDisabled = true;   // it may have been sent: not a second time from here
         statusEl.textContent = data.error || 'Failed to send — please try again.';
         return;
       }
@@ -30296,7 +30298,7 @@ async function w1OcwLoad(asked) {
   if (W1_OCW.busy || (!asked && (Date.now() < W1_OCW.offUntil || Math.abs(Date.now() - W1_OCW.readAt) < W1_OCW.calmMs))) return; W1_OCW.readAt = Date.now(); const seq = ++W1_OCW.seq; const j = await w1OcwCall({ action: 'waiting' });   // the page works every total out fresh: a reading that runs or is seconds old is enough
   if (seq !== W1_OCW.seq || W1_OCW.busy || W1_OCW.chat !== SELLER_CHAT_ID) return;
   if (j.off) { if (!j.noLogin) W1_OCW.offUntil = Date.now() + 300000; W1_OCW.list = []; } else if (j.ok === true && Array.isArray(j.waiting)) { W1_OCW.notes = W1_OCW.notes.filter(function (n) { return !n.read; }); W1_OCW.list = j.waiting.filter(function (w) { return w && w1OcwStr(w.orderId) && w1OcwStr(w.changeId); }); }
-  else { W1_OCW.readAt = 0; w1OcwNote(j.error === 'not_logged_in' ? W1_OCW_TEXT.relogin : W1_OCW_TEXT.unread, true, true); }   // the cards that were read before stay
+  else { W1_OCW.readAt = Date.now() - W1_OCW.calmMs + 10000; w1OcwNote(j.error === 'not_logged_in' ? W1_OCW_TEXT.relogin : W1_OCW_TEXT.unread, true, true); }   // the cards that were read before stay
   w1OcwDraw();
 }
 function w1OcwNote(text, again, read, strong) { W1_OCW.notes = W1_OCW.notes.filter(function (n) { return n.text !== text && !(read && n.read); }).slice(-4).concat([{ text: text, again: !!again, read: !!read, strong: strong || '' }]); }
@@ -30417,11 +30419,11 @@ window.w1CxpNotice = async function (id, orderId) {
 // Nothing is sent, repeated or taken back here.
 const W1_NS = { flag: true, last: '', key: 'w1_calling_unsure' };
 const W1_NS_WORDS = {
-  en: { unsure: 'It is not certain that this was saved. It may be saved, fully or in part. Look at it before you do it again.', notShown: 'The message was sent, but it is not shown in your chat here. Do not send it again: the customer would get it twice.', close: 'Close' },
-  ar: { unsure: '\u0644\u064a\u0633 \u0645\u0624\u0643\u062f\u0627\u064b \u0623\u0646 \u0647\u0630\u0627 \u0642\u062f \u062d\u064f\u0641\u0638. \u0631\u0628\u0645\u0627 \u062d\u064f\u0641\u0638 \u0643\u0644\u0647 \u0623\u0648 \u062c\u0632\u0621 \u0645\u0646\u0647. \u0627\u0646\u0638\u0631 \u0625\u0644\u064a\u0647 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0641\u0639\u0644\u0647 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', notShown: '\u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629\u060c \u0644\u0643\u0646\u0647\u0627 \u0644\u0627 \u062a\u0638\u0647\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u062a\u0643 \u0647\u0646\u0627. \u0644\u0627 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0633\u062a\u0635\u0644 \u0625\u0644\u0649 \u0627\u0644\u0632\u0628\u0648\u0646 \u0645\u0631\u062a\u064a\u0646.', close: '\u0625\u063a\u0644\u0627\u0642' },
-  es: { unsure: 'No es seguro que esto se haya guardado. Puede estar guardado, todo o en parte. M\u00edralo antes de hacerlo otra vez.', notShown: 'El mensaje se envi\u00f3, pero no se ve en tu chat aqu\u00ed. No lo env\u00edes otra vez: el cliente lo recibir\u00eda dos veces.', close: 'Cerrar' },
-  fr: { unsure: 'Il n\'est pas certain que cela a \u00e9t\u00e9 enregistr\u00e9. C\'est peut-\u00eatre enregistr\u00e9, en entier ou en partie. Regardez avant de recommencer.', notShown: 'Le message a \u00e9t\u00e9 envoy\u00e9, mais il n\'appara\u00eet pas dans votre discussion ici. Ne le renvoyez pas : le client le recevrait deux fois.', close: 'Fermer' },
-  tr: { unsure: 'Bunun kaydedildi\u011fi kesin de\u011fil. Tamam\u0131 veya bir k\u0131sm\u0131 kaydedilmi\u015f olabilir. Tekrar yapmadan \u00f6nce bak\u0131n.', notShown: 'Mesaj g\u00f6nderildi, ancak buradaki sohbetinizde g\u00f6r\u00fcnm\u00fcyor. Tekrar g\u00f6ndermeyin: m\u00fc\u015fteri mesaj\u0131 iki kez al\u0131r.', close: 'Kapat' }
+  en: { unsent: 'It is not certain that the message was sent. Look at the chat before you send it again.', unsure: 'It is not certain that this was saved. It may be saved, fully or in part. Look at it before you do it again.', notShown: 'The message was sent, but it is not shown in your chat here. Do not send it again: the customer would get it twice.', close: 'Close' },
+  ar: { unsent: '\u0644\u064a\u0633 \u0645\u0624\u0643\u062f\u0627\u064b \u0623\u0646 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0623\u064f\u0631\u0633\u0644\u062a. \u0627\u0646\u0638\u0631 \u0625\u0644\u0649 \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', unsure: '\u0644\u064a\u0633 \u0645\u0624\u0643\u062f\u0627\u064b \u0623\u0646 \u0647\u0630\u0627 \u0642\u062f \u062d\u064f\u0641\u0638. \u0631\u0628\u0645\u0627 \u062d\u064f\u0641\u0638 \u0643\u0644\u0647 \u0623\u0648 \u062c\u0632\u0621 \u0645\u0646\u0647. \u0627\u0646\u0638\u0631 \u0625\u0644\u064a\u0647 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0641\u0639\u0644\u0647 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', notShown: '\u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629\u060c \u0644\u0643\u0646\u0647\u0627 \u0644\u0627 \u062a\u0638\u0647\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u062a\u0643 \u0647\u0646\u0627. \u0644\u0627 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0633\u062a\u0635\u0644 \u0625\u0644\u0649 \u0627\u0644\u0632\u0628\u0648\u0646 \u0645\u0631\u062a\u064a\u0646.', close: '\u0625\u063a\u0644\u0627\u0642' },
+  es: { unsent: 'No es seguro que el mensaje se haya enviado. Mira el chat antes de enviarlo otra vez.', unsure: 'No es seguro que esto se haya guardado. Puede estar guardado, todo o en parte. M\u00edralo antes de hacerlo otra vez.', notShown: 'El mensaje se envi\u00f3, pero no se ve en tu chat aqu\u00ed. No lo env\u00edes otra vez: el cliente lo recibir\u00eda dos veces.', close: 'Cerrar' },
+  fr: { unsent: 'Il n\'est pas certain que le message a \u00e9t\u00e9 envoy\u00e9. Regardez la discussion avant de le renvoyer.', unsure: 'Il n\'est pas certain que cela a \u00e9t\u00e9 enregistr\u00e9. C\'est peut-\u00eatre enregistr\u00e9, en entier ou en partie. Regardez avant de recommencer.', notShown: 'Le message a \u00e9t\u00e9 envoy\u00e9, mais il n\'appara\u00eet pas dans votre discussion ici. Ne le renvoyez pas : le client le recevrait deux fois.', close: 'Fermer' },
+  tr: { unsent: 'Mesaj\u0131n g\u00f6nderildi\u011fi kesin de\u011fil. Tekrar g\u00f6ndermeden \u00f6nce sohbete bak\u0131n.', unsure: 'Bunun kaydedildi\u011fi kesin de\u011fil. Tamam\u0131 veya bir k\u0131sm\u0131 kaydedilmi\u015f olabilir. Tekrar yapmadan \u00f6nce bak\u0131n.', notShown: 'Mesaj g\u00f6nderildi, ancak buradaki sohbetinizde g\u00f6r\u00fcnm\u00fcyor. Tekrar g\u00f6ndermeyin: m\u00fc\u015fteri mesaj\u0131 iki kez al\u0131r.', close: 'Kapat' }
 };
 function w1NsText(k) { return (W1_NS_WORDS[currentLang] || W1_NS_WORDS.en)[k]; }
 const W1_NS_PAGES = /^https:\/\/sparklly\.site\/webhook\/(answer-inbox-question|start-new-conversation|shipping-carrier-setup|seller-(ads|ads-advisor-tracking|ads-connect|ads-conversions|calling-settings|send-location|send-media|send-text|send-voice|small-writes|stock-invoices|bot-settings|business-chats|chat-flags|chats|customers|inbox-cards|location|manage|model-picker|notifications|notify-hours|order-lines|orders|own-row|process-rules|product-writes))$/;
@@ -30430,10 +30432,10 @@ function w1NsWords(own) { const t = typeof own === 'string' ? own.trim().slice(0
 function w1NsNote(text) {
   let bar = document.getElementById('w1ns-note'); if (bar) bar.remove(); bar = document.createElement('div'); bar.id = 'w1ns-note'; bar.setAttribute('role', 'alert');
   bar.style.cssText = 'position:fixed;left:12px;right:12px;margin:0 auto;max-width:480px;bottom:calc(140px + env(safe-area-inset-bottom));z-index:99999;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:10px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);';
-  const words = document.createElement('span'); words.style.flex = '1'; words.textContent = text; const x = document.createElement('button'); x.type = 'button'; x.textContent = w1NsText('close'); x.style.cssText = 'min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-size:14px;cursor:pointer;'; x.onclick = function () { bar.remove(); }; bar.appendChild(words); bar.appendChild(x); document.body.appendChild(bar);
+  const words = document.createElement('span'); words.style.flex = '1'; words.textContent = text; const x = document.createElement('button'); x.type = 'button'; x.textContent = w1NsText('close'); x.style.cssText = 'min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-size:14px;cursor:pointer;'; x.onclick = function () { bar.remove(); if (Date.now() >= W1_RL.until) w1RlBar(); }; bar.appendChild(words); bar.appendChild(x); document.body.appendChild(bar); if (W1_RL.flag) w1RlClose();   // the bar of a new version waits until this was read
 }
 // Calling is switched on once by the app itself for a new shop. When that was not certain, it is not tried again by itself on this device; the switch in Settings stays free.
-function w1NsCalling(now) { try { if (now) localStorage.setItem(W1_NS.key, SELLER_CHAT_ID); return localStorage.getItem(W1_NS.key) === SELLER_CHAT_ID; } catch (e) { return false; } }
+function w1NsCalling(now) { try { const all = (localStorage.getItem(W1_NS.key) || '').split(',').filter(Boolean); const id = String(SELLER_CHAT_ID); if (now && all.indexOf(id) < 0) { all.push(id); localStorage.setItem(W1_NS.key, all.slice(-50).join(',')); } return all.indexOf(id) >= 0; } catch (e) { return false; } }
 (function () {
   const before = window.fetch;
   window.fetch = async function (url) {
@@ -30442,11 +30444,18 @@ function w1NsCalling(now) { try { if (now) localStorage.setItem(W1_NS.key, SELLE
     let j = null; try { j = JSON.parse(raw); } catch (e) { return r; } const one = Array.isArray(j) ? j[0] : j; if (!one || typeof one !== 'object') return r;
     if (one.success === true && one.savedInChat === false) { w1NsNote(w1NsText('notShown')); return r; }
     if ((one.ok !== false && one.success !== false) || (one.code !== 'not_confirmed' && one.error !== 'not_confirmed')) return r;
-    const inError = typeof one.error === 'string' && one.error !== 'not_confirmed'; const text = w1NsWords(inError ? one.error : one.detail || one.message); W1_NS.last = text;   // two pages keep their sentence in `error`
+    const inError = typeof one.error === 'string' && one.error !== 'not_confirmed'; const text = /start-new-conversation$/.test(url) ? w1NsText('unsent') : w1NsWords(inError ? one.error : one.detail || one.message); W1_NS.last = text;   // two pages keep their sentence in `error`
     const said = Object.assign({}, one, { message: text }, inError ? { error: text } : {}, 'detail' in one ? { detail: text } : {}); return new Response(JSON.stringify(Array.isArray(j) ? [said].concat(j.slice(1)) : said), { status: r.status, headers: { 'Content-Type': 'application/json' } });
   };
   // Many screens put "Could not save: " in front of the page's words. That does not fit here, so the words stand alone.
-  const say = window.alert; window.alert = function (text) { return say.call(window, W1_NS.flag && W1_NS.last && String(text).slice(-W1_NS.last.length) === W1_NS.last ? W1_NS.last : text); };
+  const say = window.alert; window.alert = function (text) { const all = String(text); const last = W1_NS.flag && W1_NS.last; const front = last && all.slice(-last.length) === last ? all.slice(0, -last.length) : ''; return say.call(window, /^[^\n\d]{1,60}: $/.test(front) ? last : text); };
+  // A payment of an order that may be saved: the order is read again and the box is emptied, so a second tap cannot add the same money twice.
+  const pay = recordOrderPayment; recordOrderPayment = async function (orderId) {
+    try { return await pay.apply(this, arguments); } catch (e) {
+      if (W1_NS.flag && e && e.code === 'not_confirmed') { const box = document.getElementById('order-amount-received-input'); if (box && String(currentOrderId) === String(orderId)) { box.value = ''; try { await refreshLoadedOrder(orderId); await openOrderDetail(orderId); } catch (e2) { /* the box is empty all the same */ } } }
+      throw e;
+    }
+  };
   // Screens with their own list of words for each code: this code gets ours. OFF: the code has no words, as before.
   [AX_CODE_TEXT, BK_TEXT.codes, W1_ACCT_TEXT.codes, W1_LOC_TEXT.codes, W1_AC_TEXT.codes, W1_ACG_TEXT.codes, W1_MR_TEXT.errors, W1_MD_TEXT.errors].forEach(function (list) { Object.defineProperty(list, 'not_confirmed', { enumerable: false, configurable: true, get: function () { return W1_NS.flag ? W1_NS.last || w1NsText('unsure') : undefined; } }); });
 })();
@@ -30499,7 +30508,7 @@ async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!
 // The page takes a new version by loading itself again. With this switch ON it does so by itself only while nobody has touched this page yet, so
 // nothing can be lost. Once it was touched, a small bar says that a new version is ready, and the person taps Update when it suits. Later
 // hides the bar for an hour. The first visit needs no second load: the page is new already.
-const W1_RL = { flag: true, due: false, writes: 0, steps: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 200, quietMs: 1500, longestMs: 30000, busyAt: 0 };
+const W1_RL = { flag: true, due: false, writes: 0, steps: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 200, quietMs: 1500, longestMs: 30000, busyAt: 0, until: 0 };
 const W1_RL_WORDS = {
   en: { ready: 'A new version is ready. Text you have not sent will be lost.', now: 'Update', later: 'Later', wait: 'Something is still being sent. The update comes right after it.' },
   ar: { ready: '\u064a\u062a\u0648\u0641\u0631 \u0625\u0635\u062f\u0627\u0631 \u062c\u062f\u064a\u062f. \u0627\u0644\u0646\u0635 \u0627\u0644\u0630\u064a \u0644\u0645 \u062a\u0631\u0633\u0644\u0647 \u0633\u064a\u0636\u064a\u0639.', now: '\u062a\u062d\u062f\u064a\u062b', later: '\u0644\u0627\u062d\u0642\u064b\u0627', wait: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0634\u064a\u0621 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u0633\u064a\u0623\u062a\u064a \u0627\u0644\u062a\u062d\u062f\u064a\u062b \u0628\u0639\u062f\u0647 \u0645\u0628\u0627\u0634\u0631\u0629.' },
@@ -30515,10 +30524,10 @@ function w1RlSending() { return W1_RL.writes > 0 || Object.keys(_sendPending).so
 function w1RlNew(first) { if (first) return; W1_RL.due = true; if (!W1_RL.touched && !w1RlSending()) { w1RlReload(); return; } w1RlBar(); }
 function w1RlClose() { const e = document.getElementById('w1rl'); if (e) e.remove(); }
 function w1RlBar() {
-  if (!W1_RL.due || document.getElementById('w1rl')) return; const bar = document.createElement('div'); bar.id = 'w1rl'; bar.setAttribute('role', 'status'); const text = document.createElement('span'); text.textContent = w1RlText('ready'); bar.appendChild(text);
+  if (!W1_RL.due || document.getElementById('w1rl') || document.getElementById('w1ns-note')) return; const bar = document.createElement('div'); bar.id = 'w1rl'; bar.setAttribute('role', 'status'); const text = document.createElement('span'); text.textContent = w1RlText('ready'); bar.appendChild(text);
   const now = document.createElement('button'); now.type = 'button'; now.textContent = w1RlText('now'); now.setAttribute('data-w1rl', 'now'); const later = document.createElement('button'); later.type = 'button'; later.textContent = w1RlText('later'); later.setAttribute('data-w1rl', 'later');
   now.addEventListener('click', function () { const tapped = Date.now(); let quiet = tapped; now.disabled = true; clearInterval(W1_RL.timer); W1_RL.timer = setInterval(function () { const over = Date.now() - tapped > W1_RL.longestMs; if (w1RlSending() || (!over && (W1_RL.steps > 0 || W1_RL.busyAt > quiet))) { quiet = Date.now(); text.textContent = w1RlText('wait'); return; } if (!over && Date.now() - quiet < W1_RL.quietMs) return; clearInterval(W1_RL.timer); w1RlReload(); }, W1_RL.lookMs); });
-  later.addEventListener('click', function () { clearInterval(W1_RL.timer); w1RlClose(); setTimeout(w1RlBar, W1_RL.laterMs); });
+  later.addEventListener('click', function () { clearInterval(W1_RL.timer); w1RlClose(); W1_RL.until = Date.now() + W1_RL.laterMs; setTimeout(w1RlBar, W1_RL.laterMs); });
   bar.appendChild(now); bar.appendChild(later); document.body.appendChild(bar);
 }
 (function () {

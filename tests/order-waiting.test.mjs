@@ -100,7 +100,7 @@ test('ON: a Yes takes back the total that stood on the card, a No does not; othe
   const e = await go({}, 'yes', (b, n, st) => { if (b.action !== 'answer') return null; st.list = []; return { ok: false, error: 'edited_since', order: { lines: '3 x Test $& One', total: 40 }, message: 'x' }; }); assert.match(e[1], /Please write to them yourself\. The order now: 3 x Test \$& One\. Total: 40\.00 USD/);
   const f = await go({}, 'yes', (b, n, st) => { if (b.action !== 'answer') return null; st.list = []; return { ok: true, done: true, outcome: 'done', otherAnswer: true, message: 'x' }; }); assert.match(f[1], /Another answer is finishing this/); assert.ok(!/could not be told/.test(f[1]));
 });
-test('ON: opening the orders again within seconds does not ask the page again; "Look again", an answer and a failed reading do', { skip }, async () => {
+test('ON: opening the orders again within seconds does not ask the page again; "Look again", and an answer do; a failed reading waits ten seconds', { skip }, async () => {
   const x = await open(true); const n = () => x.calls.filter((c) => c.action === 'waiting').length; await x.box(); await x.box(); assert.equal(n(), 1); await x.page.evaluate(() => w1OcwLoad(true)); assert.equal(n(), 2); await x.page.evaluate(() => { W1_OCW.readAt = 0; }); await x.box(); assert.equal(n(), 3); await x.tap('yes'); await x.calm(); await x.page.waitForTimeout(150); assert.equal(n(), 4); await x.page.close();
-  const y = await open(true, (b) => (b.action === 'waiting' ? { ok: false, error: 'failed' } : null)); await y.box(); await y.box(); assert.equal(y.calls.length, 2); await y.page.close();
+  const y = await open(true, (b) => (b.action === 'waiting' ? { ok: false, error: 'failed' } : null)); await y.box(); await y.box(); assert.equal(y.calls.length, 1); await y.page.evaluate(() => { W1_OCW.readAt -= 10001; }); await y.box(); assert.equal(y.calls.length, 2); await y.page.close();
 });
