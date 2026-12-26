@@ -69,3 +69,19 @@ test('ON, the signed-in phone: approves with its own login and no seller id; eac
   assert.deepEqual(x.link(), [{ action: 'approve', token: 'test-token', code: 'ABCDEFGH2345' }]); assert.equal(x.dialogs.length, 2); assert.deepEqual(x.tables, []); await x.page.evaluate(() => claimDeviceCode('ABC234')); assert.deepEqual([x.link().length, x.tables[0]], [1, 'GET']); await x.close();
   for (const [a, want] of [[{ ok: false, error: 'invalid_code' }, /not valid or has expired/], [{ ok: false, error: 'unconfirmed' }, /No answer came back/], ['lost', /No answer came back/], [503, /not available right now/], [{ ok: false, error: 'not_logged_in' }, /sign in again/]]) { const y = await open(true, { link: () => a }); await signedIn(y.page, 'test-token'); await y.page.evaluate(() => claimDeviceCode('ABCDEFGH2345')); assert.match(y.dialogs[1], want); assert.deepEqual([y.link().length, y.tables.length], [1, 0]); await y.close(); }
 });
+// The findings of the fresh review of 26 Dec.
+test('ON, the new device: closed while it registers: another sign-in stays, and this device leaves the list again', { skip }, async () => {
+  const x = await open(true); await x.page.evaluate(() => { const old = w4LinkedPost; w4LinkedPost = async (a, b, k) => { if (a === 'claimLinked') await new Promise((ok) => setTimeout(ok, 600)); return old(a, b, k); }; return openNewDeviceLinkScreen(); }); await x.page.waitForTimeout(250);
+  await x.page.evaluate(() => { closeLinkDeviceFlow(); SELLER_CHAT_ID = 'web_other'; localStorage.setItem('sparkly_seller_chat_id', 'web_other'); }); await x.page.waitForTimeout(900); assert.deepEqual(await x.page.evaluate(() => [SELLER_CHAT_ID, localStorage.getItem('sparkly_seller_chat_id'), window.__started]), ['web_other', 'web_other', 0]); assert.ok(x.doors.some((d) => d[1].action === 'logoutLinked')); await x.close();
+});
+test('ON, a linked device that was signed out elsewhere sees it at the next check, also while its login still runs', { skip }, async () => {
+  let out = false; const x = await open(true, { linked: true, sessions: (b) => (b.action === 'heartbeatLinked' ? { ok: true, active: !out } : null) }); assert.equal(await x.page.evaluate(async () => { await getValidAuthToken(); w1SessionSignedOutHere = () => { window.__out = 1; }; return w1SessionCheck(true); }), 'ok'); out = true; assert.equal(await x.page.evaluate(() => w1SessionCheck(true)), 'signed_out'); await x.close();
+});
+test('ON, a linked device: "not logged in" from a page gets one new login and one more try, never a loop; the owner check waits after a failure', { skip }, async () => {
+  const x = await open(true, { linked: true }); const seen = []; await x.page.route('**/webhook/test-page', (r) => { seen.push(JSON.parse(r.request().postData()).token); return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'not_logged_in' }) }); });
+  await x.page.evaluate(async () => { const k = await getValidAuthToken(); W1_DL.at -= 6000; await fetch('https://sparklly.site/webhook/test-page', { method: 'POST', body: JSON.stringify({ token: k, action: 'x' }) }); }); assert.deepEqual(seen, ['dl1.test.1', 'dl1.test.2']); await x.close();
+  const y = await open(true, { linked: true, owner: 'web_other' }); await y.page.evaluate(async () => { for (let i = 0; i < 4; i++) await getValidAuthToken().catch(() => {}); }); assert.equal(y.link('token').length, 1); await y.close();
+});
+test('ON: with the tables closed, a linking page that is off never uses the older way; the words follow the language of the app', { skip }, async () => {
+  const x = await open(true, { link: () => 503 }); await x.page.evaluate(() => { W1_CT.flag = true; currentLang = 'fr'; return openNewDeviceLinkScreen(); }); assert.match(x.dialogs[0], /^La liaison/); assert.deepEqual(x.tables, []); await x.close();
+});

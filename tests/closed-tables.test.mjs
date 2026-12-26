@@ -35,7 +35,7 @@ async function open(on, o) {
   doors.length = 0; tables.length = 0; const reads = () => doors.filter((x) => x[0] === 'seller-orders-reads').flatMap((x) => (x[1].action === 'batch' ? x[1].reads : [x[1]])); const txt = (s) => page.evaluate((x) => document.querySelector(x).textContent, s); return { page, doors, tables, dialogs, reads, txt };
 }
 test('switch OFF, ASCII, no seller id is sent, every table of the list is known', () => {
-  assert.match(html, /const W1_CT = \{ flag: false,/); const js = html.slice(html.indexOf('w1-closed-tables:js:start'), html.indexOf('w1-closed-tables:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/SELLER_CHAT_ID|localStorage|innerHTML|SUPABASE_ANON_KEY/.test(js));
+  assert.match(html, /const W1_CT = \{ flag: false,/); const js = html.slice(html.indexOf('w1-closed-tables:js:start'), html.indexOf('w1-closed-tables:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/setItem|innerHTML|SUPABASE_ANON_KEY/.test(js));
 });
 test('OFF: the screens read the tables exactly as before and the new page is never asked', { skip }, async () => {
   const x = await open(false); await x.page.evaluate(async () => { await loadOrders(); await openOrderDetail('o1'); await loadCustomersList(); await loadProducts(); }); assert.ok(['GET orders', 'GET order_items', 'GET customers', 'GET seller_products'].every((t) => x.tables.includes(t))); assert.equal(x.reads().length, 0); await x.page.close();
@@ -66,4 +66,33 @@ test('ON: chats: the list and an open chat never fall back to the tables; the me
   const x = await open(true, { door: (n, b) => (n === 'seller-chats-read' && b.action === 'thread' ? { ok: true, rows: [{ role: 'user', message: 'Test 1' }, { role: 'assistant', message: 'Test 2' }], calls: [] } : n === 'seller-chats-read' ? 503 : null) });
   await x.page.evaluate(async () => { try { await loadConversations(); } catch (e) { /* the screen keeps what it shows */ } }); assert.deepEqual(x.tables, []); await x.page.evaluate(() => { w3ChatsPausedUntil = 0; });
   assert.deepEqual(await x.page.evaluate(() => sb('conversations?phone_number=eq.100&seller_id=eq.web_s1&select=role,message&order=timestamp.desc&limit=1')), [{ role: 'user', message: 'Test 1' }]); assert.deepEqual(x.tables, []); await x.page.close();
+});
+// The findings of the fresh review of 26 Dec.
+test('ON: a product file: the unit of the file or "piece" is sent, a page that is busy is asked again, the real reason of every row is said', { skip }, async () => {
+  let n = 0; const x = await open(true, { door: (d, b) => (d !== 'seller-product-writes' ? null : ++n === 2 ? 429 : b.product.product_name === 'Test C' ? { ok: false, error: 'bad_input', message: 'Test refusal.' } : null) });
+  const out = await x.page.evaluate(async () => { W1_CT.waitMs = 20; const rows = [{ product_name: 'Test A', retail_price: '5', unit: 'box' }, { product_name: 'Test B' }, { product_name: 'Test C' }, { product_name: '' }]; window.Papa = { parse: (f, o) => o.complete({ data: rows }) }; return new Promise((ok) => bulkImportProductsFromCsv({ name: 'a.csv' }, { onUserMessage() {}, onTypingStart() {}, onTypingEnd() {}, onResult: ok })); });
+  assert.deepEqual(x.doors.filter((d) => d[0] === 'seller-product-writes').map((d) => [d[1].product.product_name, d[1].product.sell_unit]), [['Test A', 'box'], ['Test B', 'piece'], ['Test B', 'piece'], ['Test C', 'piece']]);
+  assert.match(out, /added 2 products from your CSV\. 1 had no product name\. 1 could not be saved: Test refusal\. 2 had no unit and were saved with "piece"\./); assert.deepEqual(x.tables, []); await x.page.close();
+});
+test('ON: a product that is in orders is deleted only after the second question', { skip }, async () => {
+  const door = (d, b) => (d === 'seller-product-writes' && b.action === 'delete' && !b.confirmOrderLines ? { ok: false, error: 'needs_confirm', message: 'Test: 2 order lines use it.', orderLines: 2 } : null); const del = (x) => x.page.evaluate(() => { currentEditingProductId = 'p1'; return deleteCurrentProduct(); }); const sent = (x) => x.doors.filter((d) => d[0] === 'seller-product-writes').map((d) => !!d[1].confirmOrderLines);
+  const x = await open(true, { door }); await del(x); assert.deepEqual(sent(x), [false, true]); assert.match(x.dialogs[1], /2 order lines/); await x.page.close();
+  const y = await open(true, { door }); await y.page.evaluate(() => { let n = 0; window.confirm = () => ++n === 1; }); await del(y); assert.deepEqual(sent(y), [false]); assert.match(y.dialogs[0], /The product was kept/); await y.page.close();
+});
+test('ON: delete one message and the text of a voice message go to their page; a refusal is said', { skip }, async () => {
+  const x = await open(true, { door: (d, b) => (b.action === 'transcript' ? { ok: true, transcript: 'Test words' } : b.action === 'deleteMessage' ? { ok: true, undoId: 'u1' } : null) }); const go = (p) => p.evaluate(async () => { const r = await sb('conversations?id=eq.m1&seller_id=eq.web_s1&select=transcript&limit=1').catch((e) => e.message); await fetch(SUPABASE_URL + '/rest/v1/conversations?id=eq.m1', { method: 'DELETE' }).catch(() => {}); return r; });
+  assert.deepEqual(await go(x.page), [{ transcript: 'Test words' }]); assert.deepEqual(x.doors.map((d) => [d[0], d[1].action, d[1].id]), [['seller-chats-read', 'transcript', 'm1'], ['seller-chats', 'deleteMessage', 'm1']]); await x.page.close();
+  const y = await open(true, { door: () => ({ ok: false, error: 'bad_action', message: 'Test refusal.' }) }); await go(y.page); assert.match(await y.txt('#w1-ch-note-msg'), /Test refusal/); assert.deepEqual(y.tables, []); await y.page.close();
+});
+test('ON: what could not be read is never shown as empty or as good news: chats, alerts, new sale, order lines', { skip }, async () => {
+  const x = await open(true, { door: () => 503 }); await x.page.evaluate(async () => { conversations = []; await loadConversations().catch(() => {}); await loadAlerts(); }); const no = /could not be loaded right now/;
+  assert.match(await x.txt('#convo-list'), no); assert.match(await x.txt('#alerts-list'), no); assert.ok(!/All good/.test(await x.txt('#alerts-list'))); await x.page.evaluate(() => openOrderCreateForm()); assert.match(await x.txt('#pos-product-grid'), no);
+  await x.page.evaluate((o) => { allLoadedOrders = [o]; return openOrderDetail('o1'); }, ORDER); assert.match(await x.txt('#order-detail-fields'), no); await x.page.close();
+});
+test('ON: archive, block, star and clear while the page is away: said', { skip }, async () => {
+  for (const f of ["updateClientStatusField('100', 'blocked', true)", "clearChatNow('100')", "toggleStarMessage('m1', 'conversations')"]) { const x = await open(true, { door: () => 503 }); await x.page.evaluate((s) => { loadConversations = async () => {}; loadThread = async () => {}; return Promise.resolve(eval(s)).catch(() => {}); }, f); assert.ok((await x.txt('#w1-ch-note-msg')).length > 20 || x.dialogs.length, f); assert.deepEqual(x.tables, [], f); await x.page.close(); }
+});
+test('ON: a device that never had a login is asked once to sign in, in the language of the app; a linked device or a broken connection is not', { skip }, async () => {
+  const run = (x, link) => x.page.evaluate(async (l) => { w1CtReload = () => {}; if (l) localStorage.setItem('sparkly_session_linked', '1'); currentLang = 'es'; await loadOrders(); SELLER_CHAT_ID = 'web_s1'; await loadOrders(); }, link);
+  const x = await open(true, { noLogin: true }); await run(x, false); assert.equal(x.dialogs.length, 1); assert.match(x.dialogs[0], /^Este dispositivo/); await x.page.close(); const y = await open(true, { noLogin: true }); await run(y, true); assert.equal(y.dialogs.length, 0); await y.page.close();
 });

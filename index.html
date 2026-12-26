@@ -29893,25 +29893,30 @@ async function w1OtDecorateDetail(orderId) {
 <script>
 // Switch OFF: every address goes out exactly as before. ON: an address of one of these tables never leaves the app. A read or a change that a server page can do goes to that page with the person's own login; for everything
 // else, and when the page does not answer, the app says so and nothing is read or changed the older way.
-const W1_CT = { flag: false, queue: [], timer: null };
+const W1_CT = { flag: false, queue: [], timer: null, fails: 0, why: '', csv: null, waitMs: 3000, asked: false };
 const W1_CT_AT = 'https://sparklly.site/webhook/';
 const W1_CT_READS = { orders: { owner: 'seller_id', max: 2000 }, order_items: { owner: 'seller_id', max: 5000 }, customers: { owner: 'seller_id', max: 2000 }, seller_products: { owner: 'chat_id', max: 2000 } };
 const W1_CT_TABLES = Object.keys(W1_CT_READS).concat(['conversations', 'client_status', 'call_recordings', 'media_device_receipts', 'debt_payments']);
 const W1_CT_BATCH = 8;
-const W1_CT_TEXT = {
-  relogin: 'Please sign out and sign in again, then try once more.', read: 'This could not be loaded right now. Please try again in a moment.', off: 'This cannot be saved right now. Nothing was changed. Please try again in a moment.', write: 'We could not confirm the change. Reload and check before you try again.',
-  unsure: 'No answer came back, so we do not know yet if it was saved. Reload and check before you try again.', noConnection: 'Could not reach the server. Check your internet connection and try again.'
+const W1_CT_WORDS = {
+  en: { relogin: 'Please sign out and sign in again, then try once more.', read: 'This could not be loaded right now. Please try again in a moment.', off: 'This cannot be saved right now. Nothing was changed. Please try again in a moment.', write: 'We could not confirm the change. Reload and check before you try again.', unsure: 'No answer came back, so we do not know yet if it was saved. Reload and check before you try again.', noConnection: 'Could not reach the server. Check your internet connection and try again.', kept: 'The product was kept.', login: 'This device has no login any more. Sign in with your email and password. If you still use an old chat ID, choose "Upgrade your old account".', unit: 'piece', unitNote: '{n} had no unit and were saved with "{u}".', rowsNot: '{n} could not be saved: ', rowsName: '{n} had no product name.', progress: 'Saving products: {n}' },
+  ar: { relogin: '\u064a\u0631\u062c\u0649 \u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c \u062b\u0645 \u0627\u0644\u062f\u062e\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0648\u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0646 \u062c\u062f\u064a\u062f.', read: '\u062a\u0639\u0630\u0631 \u0627\u0644\u062a\u062d\u0645\u064a\u0644 \u0627\u0644\u0622\u0646. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0628\u0639\u062f \u0642\u0644\u064a\u0644.', off: '\u0644\u0627 \u064a\u0645\u0643\u0646 \u0627\u0644\u062d\u0641\u0638 \u0627\u0644\u0622\u0646. \u0644\u0645 \u064a\u062a\u063a\u064a\u0631 \u0634\u064a\u0621. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0628\u0639\u062f \u0642\u0644\u064a\u0644.', write: '\u0644\u0645 \u0646\u062a\u0645\u0643\u0646 \u0645\u0646 \u062a\u0623\u0643\u064a\u062f \u0627\u0644\u062a\u063a\u064a\u064a\u0631. \u0623\u0639\u062f \u0627\u0644\u062a\u062d\u0645\u064a\u0644 \u0648\u062a\u062d\u0642\u0642 \u0642\u0628\u0644 \u0623\u0646 \u062a\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', unsure: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0628\u0639\u062f \u0625\u0646 \u062a\u0645 \u0627\u0644\u062d\u0641\u0638. \u0623\u0639\u062f \u0627\u0644\u062a\u062d\u0645\u064a\u0644 \u0648\u062a\u062d\u0642\u0642 \u0642\u0628\u0644 \u0623\u0646 \u062a\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', noConnection: '\u062a\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0627\u0644\u062e\u0627\u062f\u0645. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', kept: '\u062a\u0645 \u0627\u0644\u0627\u062d\u062a\u0641\u0627\u0638 \u0628\u0627\u0644\u0645\u0646\u062a\u062c.', login: '\u0644\u0645 \u064a\u0639\u062f \u0644\u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632 \u062a\u0633\u062c\u064a\u0644 \u062f\u062e\u0648\u0644. \u0633\u062c\u0651\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0628\u0627\u0644\u0628\u0631\u064a\u062f \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a \u0648\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631. \u0625\u0630\u0627 \u0643\u0646\u062a \u0645\u0627 \u0632\u0644\u062a \u062a\u0633\u062a\u062e\u062f\u0645 \u0631\u0642\u0645 \u0627\u0644\u062f\u0631\u062f\u0634\u0629 \u0627\u0644\u0642\u062f\u064a\u0645\u060c \u0641\u0627\u062e\u062a\u0631 \u062a\u0631\u0642\u064a\u0629 \u062d\u0633\u0627\u0628\u0643 \u0627\u0644\u0642\u062f\u064a\u0645.', unit: '\u0642\u0637\u0639\u0629', unitNote: '{n} \u0628\u062f\u0648\u0646 \u0648\u062d\u062f\u0629\u060c \u0648\u062a\u0645 \u062d\u0641\u0638\u0647\u0627 \u0628\u0627\u0644\u0648\u062d\u062f\u0629 "{u}".', rowsNot: '\u062a\u0639\u0630\u0631 \u062d\u0641\u0638 {n}: ', rowsName: '{n} \u0628\u062f\u0648\u0646 \u0627\u0633\u0645 \u0645\u0646\u062a\u062c.', progress: '\u062c\u0627\u0631\u064d \u062d\u0641\u0638 \u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a: {n}' },
+  es: { relogin: 'Cierra sesi\u00f3n, vuelve a entrar e int\u00e9ntalo otra vez.', read: 'No se pudo cargar ahora. Int\u00e9ntalo de nuevo en un momento.', off: 'No se puede guardar ahora. No se cambi\u00f3 nada. Int\u00e9ntalo de nuevo en un momento.', write: 'No pudimos confirmar el cambio. Recarga y comprueba antes de volver a intentarlo.', unsure: 'No lleg\u00f3 respuesta, as\u00ed que a\u00fan no sabemos si se guard\u00f3. Recarga y comprueba antes de volver a intentarlo.', noConnection: 'No se pudo conectar con el servidor. Revisa tu conexi\u00f3n a internet e int\u00e9ntalo de nuevo.', kept: 'El producto se conserv\u00f3.', login: 'Este dispositivo ya no tiene sesi\u00f3n. Entra con tu correo y contrase\u00f1a. Si a\u00fan usas un ID de chat antiguo, elige actualizar tu cuenta antigua.', unit: 'pieza', unitNote: '{n} no ten\u00edan unidad y se guardaron con "{u}".', rowsNot: '{n} no se pudieron guardar: ', rowsName: '{n} no ten\u00edan nombre de producto.', progress: 'Guardando productos: {n}' },
+  fr: { relogin: 'D\u00e9connectez-vous, reconnectez-vous, puis r\u00e9essayez.', read: 'Chargement impossible pour le moment. R\u00e9essayez dans un instant.', off: 'Enregistrement impossible pour le moment. Rien n\u2019a chang\u00e9. R\u00e9essayez dans un instant.', write: 'Nous n\u2019avons pas pu confirmer le changement. Rechargez et v\u00e9rifiez avant de r\u00e9essayer.', unsure: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas encore si c\u2019est enregistr\u00e9. Rechargez et v\u00e9rifiez avant de r\u00e9essayer.', noConnection: 'Impossible de joindre le serveur. V\u00e9rifiez votre connexion internet et r\u00e9essayez.', kept: 'Le produit a \u00e9t\u00e9 conserv\u00e9.', login: 'Cet appareil n\u2019a plus de connexion. Connectez-vous avec votre e-mail et votre mot de passe. Si vous utilisez encore un ancien ID de chat, choisissez la mise \u00e0 niveau de votre ancien compte.', unit: 'pi\u00e8ce', unitNote: '{n} sans unit\u00e9, enregistr\u00e9s avec \u00ab {u} \u00bb.', rowsNot: '{n} non enregistr\u00e9s : ', rowsName: '{n} sans nom de produit.', progress: 'Enregistrement des produits : {n}' },
+  tr: { relogin: '\u00c7\u0131k\u0131\u015f yap\u0131p yeniden giri\u015f yap\u0131n, sonra tekrar deneyin.', read: '\u015eu anda y\u00fcklenemedi. Biraz sonra tekrar deneyin.', off: '\u015eu anda kaydedilemiyor. Hi\u00e7bir \u015fey de\u011fi\u015fmedi. Biraz sonra tekrar deneyin.', write: 'De\u011fi\u015fikli\u011fi do\u011frulayamad\u0131k. Tekrar denemeden \u00f6nce sayfay\u0131 yenileyip kontrol edin.', unsure: 'Yan\u0131t gelmedi, bu y\u00fczden kaydedilip kaydedilmedi\u011fini hen\u00fcz bilmiyoruz. Tekrar denemeden \u00f6nce sayfay\u0131 yenileyip kontrol edin.', noConnection: 'Sunucuya ula\u015f\u0131lamad\u0131. \u0130nternet ba\u011flant\u0131n\u0131z\u0131 kontrol edip tekrar deneyin.', kept: '\u00dcr\u00fcn silinmedi.', login: 'Bu cihazda art\u0131k oturum yok. E-posta ve \u015fifrenizle giri\u015f yap\u0131n. H\u00e2l\u00e2 eski sohbet kimli\u011fini kullan\u0131yorsan\u0131z eski hesab\u0131n\u0131z\u0131 y\u00fckseltmeyi se\u00e7in.', unit: 'adet', unitNote: '{n} \u00fcr\u00fcnde birim yoktu, "{u}" ile kaydedildi.', rowsNot: '{n} kaydedilemedi: ', rowsName: '{n} sat\u0131rda \u00fcr\u00fcn ad\u0131 yoktu.', progress: '\u00dcr\u00fcnler kaydediliyor: {n}' }
 };
-function w1CtError(text) { const e = new Error(text); e.w1Door = true; return e; }
+const W1_CT_TEXT = new Proxy({}, { get: function (_, k) { return (W1_CT_WORDS[currentLang] || W1_CT_WORDS.en)[k]; } });
+function w1CtError(text, code) { const e = new Error(text); e.w1Door = true; e.code = code; return e; }
 function w1CtTable(url) { const m = typeof url === 'string' && url.indexOf(SUPABASE_URL + '/rest/v1/') === 0 ? /^([a-z_]+)(?:\?|$)/.exec(url.slice((SUPABASE_URL + '/rest/v1/').length)) : null; return m && W1_CT_TABLES.indexOf(m[1]) >= 0 ? m[1] : null; }
 function w1CtRows(rows) { return new Response(JSON.stringify(rows), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
 // One question to a server page: its answer, or an Error with plain words.
 async function w1CtCall(page, body, write) {
-  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; } if (!token) throw w1CtError(W1_CT_TEXT.relogin);
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; } if (!token) throw w1CtError(W1_CT_TEXT.relogin, 'no_login');
   let r; try { r = await fetch(W1_CT_AT + page, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) }); } catch (e) { throw w1CtError(write ? W1_CT_TEXT.unsure : W1_CT_TEXT.noConnection); }
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
   if (j && j.ok === true) return j; if (j && (j.error || j.code) === 'not_logged_in') throw w1CtError(W1_CT_TEXT.relogin);
-  if (r.status === 200 && j && j.error !== 'not_available' && typeof j.message === 'string' && j.message) throw w1CtError(j.message.slice(0, 300));
+  if (r.status === 429) throw w1CtError(W1_CT_TEXT.off, 'wait');   // too many at once: the page did nothing
+  if (r.status === 200 && j && j.error !== 'not_available' && typeof j.message === 'string' && j.message) throw w1CtError(j.message.slice(0, 300), j.error || j.code);
   throw w1CtError(!write ? W1_CT_TEXT.read : r.status === 503 || r.status === 404 || (j && j.error === 'not_available') ? W1_CT_TEXT.off : W1_CT_TEXT.write);
 }
 // Reads that are asked at the same moment go together, up to eight in one question (one screen often needs several).
@@ -29931,25 +29936,65 @@ async function w1CtGet(table, url) {
   if (W1_CT_READS[table]) { const req = w1RdParse(url, W1_CT_READS); if (!req) throw w1CtError(W1_CT_TEXT.read); return w1CtRows(await w1CtRead(req)); }
   const phone = table === 'conversations' && /[?&]select=role,message(&|$)/.test(url) ? w1CtArg(url, 'phone_number') : '';   // the last messages beside an Inbox question
   if (phone) { const n = Number((/[?&]limit=(\d+)/.exec(url) || [])[1]) || 100; const j = await w1CtCall('seller-chats-read', { action: 'thread', phone: phone }, false); return w1CtRows((Array.isArray(j.rows) ? j.rows : []).slice(0, n)); }
+  const id = table === 'conversations' && /[?&]select=transcript(&|$)/.test(url) ? w1CtArg(url, 'id') : '';   // the text of one voice message
+  if (id) { const j = await w1CtCall('seller-chats-read', { action: 'transcript', id: id }, false); return w1CtRows([{ transcript: typeof j.transcript === 'string' ? j.transcript : null }]); }
   throw w1CtError(W1_CT_TEXT.read);
+}
+// A long product file: the server page takes a number of products a minute, so a row it did not take is sent again after a short wait.
+async function w1CtProduct(product) {
+  const c = W1_CT.csv; if (!c) return w1CtCall('seller-product-writes', { action: 'save', product: product }, true); c.n++; if (!product.sell_unit) { product.sell_unit = c.units[product.product_name] || W1_CT_TEXT.unit; if (!c.units[product.product_name]) c.unit++; }
+  if (c.n % 5 === 0) w1ChNote(W1_CT_TEXT.progress.replace('{n}', c.n), false);
+  for (let i = 0; ; i++) { try { return await w1CtCall('seller-product-writes', { action: 'save', product: product }, true); } catch (e) { if (e.code !== 'wait' || i >= 40) { c.failed++; c.why = e.message; throw e; } await new Promise(function (ok) { setTimeout(ok, W1_CT.waitMs); }); } }
 }
 async function w1CtWrite(table, url, method, init) {
   // The screens stop asking a page after it was away once; without the older way they must ask it again at the next tap.
   [W1_OR, W1_CU, W1_CH].forEach(function (s) { s.fallback = false; });
   let body = {}; try { body = JSON.parse(init.body); } catch (e) { body = {}; } const id = w1CtArg(url, 'id'); const done = function () { return new Response(null, { status: 204 }); };
   if (table === 'seller_products') {
-    if (method === 'DELETE' && id) { await w1CtCall('seller-product-writes', { action: 'delete', productId: id }, true); return done(); }
+    if (method === 'DELETE' && id) {
+      try { await w1CtCall('seller-product-writes', { action: 'delete', productId: id }, true); } catch (e) { if (e.code !== 'needs_confirm') throw e; if (!confirm(e.message)) throw w1CtError(W1_CT_TEXT.kept); await w1CtCall('seller-product-writes', { action: 'delete', productId: id, confirmOrderLines: true }, true); }
+      return done();
+    }
     const product = Object.assign({}, body); ['chat_id', 'created_at', 'updated_at'].forEach(function (k) { delete product[k]; });   // the server page sets these itself
     if (method === 'PATCH' && id) { await w1CtCall('seller-product-writes', { action: 'save', productId: id, product: product }, true); return done(); }
-    if (method === 'POST') { await w1CtCall('seller-product-writes', { action: 'save', product: product }, true); return done(); }
+    if (method === 'POST') { await w1CtProduct(product); return done(); }
   }
-  if (table === 'client_status' && method === 'POST') { const flag = ['pinned', 'muted', 'favorite'].find(function (k) { return typeof body[k] === 'boolean'; }); if (flag && body.phone_number) { try { await w1CtCall('seller-chat-flags', { action: 'setChatFlag', phone: body.phone_number, flag: flag, value: body[flag] }, true); } catch (e) { w1ChNote(e.message, true); throw e; } return done(); } }
+  if (table === 'client_status' && method === 'POST') { const flag = ['pinned', 'muted', 'favorite'].find(function (k) { return typeof body[k] === 'boolean'; }); if (flag && body.phone_number) { await w1CtCall('seller-chat-flags', { action: 'setChatFlag', phone: body.phone_number, flag: flag, value: body[flag] }, true); return done(); } }
+  if (table === 'conversations' && method === 'DELETE' && id) { await w1CtCall('seller-chats', { action: 'deleteMessage', id: id }, true); return done(); }
   throw w1CtError(W1_CT_TEXT.write);
 }
 const w1CtFetch = window.fetch;
 window.fetch = async function (url, init) {
   const table = W1_CT.flag ? w1CtTable(url) : null; if (!table) return w1CtFetch.apply(window, arguments);
-  const method = String((init && init.method) || 'GET').toUpperCase(); return method === 'GET' ? w1CtGet(table, url) : w1CtWrite(table, url, method, init || {});
+  const method = String((init && init.method) || 'GET').toUpperCase();
+  try { return await (method === 'GET' ? w1CtGet(table, url) : w1CtWrite(table, url, method, init || {})); } catch (e) {
+    W1_CT.fails++; W1_CT.why = e.message; if (e.code === 'no_login' && w1CtNoLogin()) throw e; const mark = method === 'GET' && /[?&]select=(starred|pinned)(&|$)/.test(url); if ((method !== 'GET' || mark) && !W1_CT.csv) w1ChNote(mark ? W1_CT_TEXT.off : e.message, true); throw e;   // many screens swallow the error of a change (a star or a pin reads first): it is always said here
+  }
+};
+// A device that never got a login (the old chat ID, or an old link) cannot open anything any more: it is asked to sign in, once, instead of showing empty screens.
+function w1CtNoLogin() {
+  let has = true; try { has = !!(localStorage.getItem('sparkly_auth_token') || localStorage.getItem('sparkly_refresh_token') || localStorage.getItem('sparkly_session_linked')); } catch (e) { has = true; } if (has || !SELLER_CHAT_ID) return false;
+  if (!W1_CT.asked) { W1_CT.asked = true; clearAllAuthStorage(); alert(W1_CT_TEXT.login); w1CtReload(); } return true;
+}
+function w1CtReload() { location.reload(); }
+// A screen that could not read is never shown as empty or as good news.
+function w1CtSay(sel, when) { const e = document.querySelector(sel); if (!e || (when && !when(e))) return; e.textContent = W1_CT.why; e.setAttribute('role', 'alert'); }
+function w1CtGuard(name, after) { const old = window[name]; window[name] = async function () { const n = W1_CT.fails; try { return await old.apply(this, arguments); } finally { if (W1_CT.flag && W1_CT.fails > n) after(); } }; }
+w1CtGuard('loadAlerts', function () { const l = document.getElementById('alerts-list'); if (!l) return; const e = document.createElement('div'); e.setAttribute('role', 'alert'); e.className = 'w1ct-fail'; e.style.cssText = 'padding:12px;font-size:13px;'; e.textContent = W1_CT.why; if (document.getElementById('alerts-empty')) l.textContent = ''; l.prepend(e); });
+w1CtGuard('loadConversations', function () { if (!conversations.length) w1CtSay('#convo-list #loading'); });
+w1CtGuard('openOrderCreateForm', function () { if (!cachedProductCatalog.length) w1CtSay('#pos-product-empty'); });
+w1CtGuard('openOrderDetail', function () { const f = document.getElementById('order-detail-fields'); if (!f) return; const e = document.createElement('div'); e.setAttribute('role', 'alert'); e.className = 'w1ct-fail'; e.style.cssText = 'padding:10px 0;font-size:13px;'; e.textContent = W1_CT.why; f.prepend(e); });
+// The product file: the real reason of every row that was not saved.
+const w1CtImport = bulkImportProductsFromCsv;
+bulkImportProductsFromCsv = function (file, cb) {
+  if (!W1_CT.flag) return w1CtImport.apply(this, arguments); const c = { n: 0, failed: 0, unit: 0, why: '', units: {} };
+  Papa.parse(file, { header: true, skipEmptyLines: true, complete: function (x) {
+    (x.data || []).forEach(function (row) { const name = (row.product_name || row.name || '').trim(); const u = String(row.sell_unit || row.unit || '').trim(); if (name && u) c.units[name] = u; }); W1_CT.csv = c;
+    w1CtImport(file, Object.assign({}, cb, { onResult: function (text) {
+      W1_CT.csv = null; const T = W1_CT_TEXT; const named = /\((\d+) row/.exec(text); const noName = named ? Number(named[1]) - c.failed : 0; const more = [noName > 0 ? T.rowsName.replace('{n}', noName) : '', c.failed ? T.rowsNot.replace('{n}', c.failed) + c.why : '', c.unit ? T.unitNote.replace('{n}', c.unit).replace('{u}', T.unit) : ''].filter(Boolean).join(' ');
+      cb.onResult(String(text).replace(/ \(\d+ rows? skipped[^)]*\)/, '') + (more ? ' ' + more : '')); if (c.n >= 5) w1ChNote(T.progress.replace('{n}', c.n), false);
+    } }));
+  }, error: function () { w1CtImport(file, cb); } });
 };
 </script>
 <!-- w1-closed-tables:js:end -->
@@ -29959,11 +30004,14 @@ window.fetch = async function (url, init) {
 // (2) the new device asks the server for a code and a one-time secret, and the signed-in phone approves the code with its own login. Nobody sends or sees a seller id while linking. A server page that is off: the older way runs.
 const W1_DL = { flag: false, token: null, at: 0, chat: null, pending: null, pausedUntil: 0, link: 0, timer: null, tick: null, everyMs: 2000, renewMs: 300000 };
 const W1_DL_URL = 'https://sparklly.site/webhook/seller-device-link';
-const W1_DL_TEXT = {
-  title: 'Waiting to be linked...', sub: 'On your other signed-in device, go to Settings, Linked Devices, Link a New Device, and scan this', expired: 'This code has expired. Please make a new one.', failed: 'The device could not be linked. Please make a new code and try again.',
-  noConnection: 'Could not reach the server. Check your internet connection and try again.', ask: 'Link this new device to your account?', relogin: 'Please sign out and sign in again, then try once more.', off: 'Linking is not available right now. Please try again in a moment.',
-  invalid: 'This code is not valid or has expired. Make a new code on the other device.', unsure: 'No answer came back. Look at the list of devices before you try again.'
+const W1_DL_WORDS = {
+  en: { title: 'Waiting to be linked...', sub: 'On your other signed-in device, go to Settings, Linked Devices, Link a New Device, and scan this', expired: 'This code has expired. Please make a new one.', failed: 'The device could not be linked. Please make a new code and try again.', noConnection: 'Could not reach the server. Check your internet connection and try again.', ask: 'Link this new device to your account?', relogin: 'Please sign out and sign in again, then try once more.', off: 'Linking is not available right now. Please try again in a moment.', invalid: 'This code is not valid or has expired. Make a new code on the other device.', unsure: 'No answer came back. Look at the list of devices before you try again.', enter: 'Or enter the code' },
+  ar: { title: '\u0641\u064a \u0627\u0646\u062a\u0638\u0627\u0631 \u0627\u0644\u0631\u0628\u0637...', sub: '\u0639\u0644\u0649 \u062c\u0647\u0627\u0632\u0643 \u0627\u0644\u0622\u062e\u0631 \u0627\u0644\u0645\u0633\u062c\u0644 \u0627\u0644\u062f\u062e\u0648\u0644\u060c \u0627\u0641\u062a\u062d \u0627\u0644\u0625\u0639\u062f\u0627\u062f\u0627\u062a \u062b\u0645 \u0627\u0644\u0623\u062c\u0647\u0632\u0629 \u0627\u0644\u0645\u0631\u062a\u0628\u0637\u0629 \u062b\u0645 \u0631\u0628\u0637 \u062c\u0647\u0627\u0632 \u062c\u062f\u064a\u062f\u060c \u0648\u0627\u0645\u0633\u062d \u0647\u0630\u0627 \u0627\u0644\u0631\u0645\u0632', expired: '\u0627\u0646\u062a\u0647\u062a \u0635\u0644\u0627\u062d\u064a\u0629 \u0647\u0630\u0627 \u0627\u0644\u0631\u0645\u0632. \u0623\u0646\u0634\u0626 \u0631\u0645\u0632\u064b\u0627 \u062c\u062f\u064a\u062f\u064b\u0627.', failed: '\u062a\u0639\u0630\u0631 \u0631\u0628\u0637 \u0627\u0644\u062c\u0647\u0627\u0632. \u0623\u0646\u0634\u0626 \u0631\u0645\u0632\u064b\u0627 \u062c\u062f\u064a\u062f\u064b\u0627 \u0648\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', noConnection: '\u062a\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0627\u0644\u062e\u0627\u062f\u0645. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', ask: '\u0647\u0644 \u062a\u0631\u064a\u062f \u0631\u0628\u0637 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632 \u0627\u0644\u062c\u062f\u064a\u062f \u0628\u062d\u0633\u0627\u0628\u0643\u061f', relogin: '\u064a\u0631\u062c\u0649 \u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062e\u0631\u0648\u062c \u062b\u0645 \u0627\u0644\u062f\u062e\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0648\u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0646 \u062c\u062f\u064a\u062f.', off: '\u0627\u0644\u0631\u0628\u0637 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d \u0627\u0644\u0622\u0646. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0628\u0639\u062f \u0642\u0644\u064a\u0644.', invalid: '\u0647\u0630\u0627 \u0627\u0644\u0631\u0645\u0632 \u063a\u064a\u0631 \u0635\u0627\u0644\u062d \u0623\u0648 \u0627\u0646\u062a\u0647\u062a \u0635\u0644\u0627\u062d\u064a\u062a\u0647. \u0623\u0646\u0634\u0626 \u0631\u0645\u0632\u064b\u0627 \u062c\u062f\u064a\u062f\u064b\u0627 \u0639\u0644\u0649 \u0627\u0644\u062c\u0647\u0627\u0632 \u0627\u0644\u0622\u062e\u0631.', unsure: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f. \u0631\u0627\u062c\u0639 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0623\u062c\u0647\u0632\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', enter: '\u0623\u0648 \u0623\u062f\u062e\u0644 \u0627\u0644\u0631\u0645\u0632' },
+  es: { title: 'Esperando la vinculaci\u00f3n...', sub: 'En tu otro dispositivo con sesi\u00f3n iniciada, ve a Configuraci\u00f3n, Dispositivos vinculados, Vincular un dispositivo nuevo, y escanea esto', expired: 'Este c\u00f3digo ha caducado. Crea uno nuevo.', failed: 'No se pudo vincular el dispositivo. Crea un c\u00f3digo nuevo e int\u00e9ntalo de nuevo.', noConnection: 'No se pudo conectar con el servidor. Revisa tu conexi\u00f3n a internet e int\u00e9ntalo de nuevo.', ask: '\u00bfVincular este dispositivo nuevo a tu cuenta?', relogin: 'Cierra sesi\u00f3n, vuelve a entrar e int\u00e9ntalo otra vez.', off: 'La vinculaci\u00f3n no est\u00e1 disponible ahora. Int\u00e9ntalo de nuevo en un momento.', invalid: 'Este c\u00f3digo no es v\u00e1lido o ha caducado. Crea uno nuevo en el otro dispositivo.', unsure: 'No lleg\u00f3 respuesta. Mira la lista de dispositivos antes de volver a intentarlo.', enter: 'O escribe el c\u00f3digo' },
+  fr: { title: 'En attente de liaison...', sub: 'Sur votre autre appareil connect\u00e9, ouvrez Param\u00e8tres, Appareils li\u00e9s, Lier un nouvel appareil, et scannez ceci', expired: 'Ce code a expir\u00e9. Cr\u00e9ez-en un nouveau.', failed: 'L\u2019appareil n\u2019a pas pu \u00eatre li\u00e9. Cr\u00e9ez un nouveau code et r\u00e9essayez.', noConnection: 'Impossible de joindre le serveur. V\u00e9rifiez votre connexion internet et r\u00e9essayez.', ask: 'Lier ce nouvel appareil \u00e0 votre compte ?', relogin: 'D\u00e9connectez-vous, reconnectez-vous, puis r\u00e9essayez.', off: 'La liaison n\u2019est pas disponible pour le moment. R\u00e9essayez dans un instant.', invalid: 'Ce code n\u2019est pas valide ou a expir\u00e9. Cr\u00e9ez un nouveau code sur l\u2019autre appareil.', unsure: 'Aucune r\u00e9ponse re\u00e7ue. Regardez la liste des appareils avant de r\u00e9essayer.', enter: 'Ou saisissez le code' },
+  tr: { title: 'Ba\u011flanmas\u0131 bekleniyor...', sub: 'Oturum a\u00e7\u0131k di\u011fer cihaz\u0131n\u0131zda Ayarlar, Ba\u011fl\u0131 Cihazlar, Yeni Cihaz Ba\u011fla b\u00f6l\u00fcm\u00fcne gidip bunu taray\u0131n', expired: 'Bu kodun s\u00fcresi doldu. Yeni bir kod olu\u015fturun.', failed: 'Cihaz ba\u011flanamad\u0131. Yeni bir kod olu\u015fturup tekrar deneyin.', noConnection: 'Sunucuya ula\u015f\u0131lamad\u0131. \u0130nternet ba\u011flant\u0131n\u0131z\u0131 kontrol edip tekrar deneyin.', ask: 'Bu yeni cihaz hesab\u0131n\u0131za ba\u011flans\u0131n m\u0131?', relogin: '\u00c7\u0131k\u0131\u015f yap\u0131p yeniden giri\u015f yap\u0131n, sonra tekrar deneyin.', off: 'Ba\u011flama \u015fu anda kullan\u0131lam\u0131yor. Biraz sonra tekrar deneyin.', invalid: 'Bu kod ge\u00e7erli de\u011fil veya s\u00fcresi dolmu\u015f. Di\u011fer cihazda yeni bir kod olu\u015fturun.', unsure: 'Yan\u0131t gelmedi. Tekrar denemeden \u00f6nce cihaz listesine bak\u0131n.', enter: 'Veya kodu girin' }
 };
+const W1_DL_TEXT = new Proxy({}, { get: function (_, k) { return (W1_DL_WORDS[currentLang] || W1_DL_WORDS.en)[k]; } });
 // { off: true } the page is not there; { lost: true } no answer; else the answer itself.
 async function w1DlPost(body) {
   let r; try { r = await fetch(W1_DL_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { return { lost: true }; }
@@ -29977,13 +30025,21 @@ async function w1DlLogin() {
   W1_DL.pending = (async function () {
     const mine = localStorage.getItem('sparkly_session_token'); if (!mine) return null; const chat = SELLER_CHAT_ID; const j = await w1DlPost({ action: 'token', sessionToken: mine });
     if (!j.token) { W1_DL.pausedUntil = Date.now() + 15000; const old = W1_DL.chat === chat && Date.now() - W1_DL.at < W1_DL.renewMs + 240000 && (j.off || j.lost) ? W1_DL.token : null; if (!old) W1_DL.token = null; return old; }
-    if (W1_DL.chat !== chat) { const owner = await w1DlOwner(j.token); if (owner === null) return null; if (owner !== String(chat)) throw new Error(AUTH_MISMATCH_MESSAGE); }   // the seller on the screen must be the seller of this login
+    if (W1_DL.chat !== chat) { const owner = await w1DlOwner(j.token); if (owner !== String(chat)) W1_DL.pausedUntil = Date.now() + 15000; if (owner === null) return null; if (owner !== String(chat)) throw new Error(AUTH_MISMATCH_MESSAGE); }   // the seller on the screen must be the seller of this login
     if (chat !== SELLER_CHAT_ID) return null; W1_DL.token = j.token; W1_DL.at = Date.now(); W1_DL.chat = chat; return j.token;
   })();
   try { return await W1_DL.pending; } finally { W1_DL.pending = null; }
 }
 const w1DlBefore = getValidAuthToken;
 getValidAuthToken = async function () { return W1_DL.flag && SELLER_CHAT_ID && w1DlLinked() ? w1DlLogin() : w1DlBefore.apply(this, arguments); };
+// A linked device asks about its own session with its own secret, so a sign-out from another device is seen at the next tap.
+const w1DlSessions = w1SessionsCall; w1SessionsCall = async function (action, extra) { return W1_DL.flag && action === 'heartbeat' && w1DlLinked() ? w4LinkedCall(action, extra) : w1DlSessions.apply(this, arguments); };
+// A server page that no longer knows this login: the next question asks for a new one.
+const w1DlFetch = window.fetch; window.fetch = async function (url, init) {
+  const r = await w1DlFetch.apply(window, arguments); if (!W1_DL.flag || !W1_DL.token || typeof url !== 'string' || url.indexOf('https://sparklly.site/webhook/') !== 0 || !init || typeof init.body !== 'string' || init.body.indexOf(W1_DL.token) < 0) return r;
+  const used = W1_DL.token; let j = null; try { j = await r.clone().json(); } catch (e) { j = null; } if (!j || (j.error || j.code) !== 'not_logged_in' || Date.now() - W1_DL.at < 5000) return r;
+  if (W1_DL.token === used) W1_DL.token = null; const next = await getValidAuthToken().catch(function () { return null; }); return next ? w1DlFetch.call(window, url, Object.assign({}, init, { body: init.body.split(used).join(next) })) : r;   // refused before anything was done, so it is asked once more
+};
 function w1DlStop() { W1_DL.link++; clearTimeout(W1_DL.timer); clearInterval(W1_DL.tick); }
 function w1DlSay(text) { const e = document.getElementById('link-check-status'); if (e) e.textContent = text; }
 function w1DlShow(code, seconds, turn) {
@@ -29993,8 +30049,9 @@ function w1DlShow(code, seconds, turn) {
 }
 // The code was approved: this device registers itself, gets its login, and asks who it belongs to. Any missing step: nothing is kept.
 async function w1DlFinish(code, turn) {
-  w1DlStop(); const mine = window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'sess-' + Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
-  const c = await w4LinkedPost('claimLinked', { code: code, sessionToken: mine, deviceLabel: detectDeviceLabel() }); const t = c.ok ? await w1DlPost({ action: 'token', sessionToken: mine }) : {}; const chat = t.token ? await w1DlOwner(t.token) : null;
+  const gone = function () { if (turn === W1_DL.link) return false; w4LinkedPost('logoutLinked', { sessionToken: mine }).catch(function () {}); return true; };   // the window was closed meanwhile: this device is taken off the list again and nothing on the screen changes
+  const mine = window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'sess-' + Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  const c = await w4LinkedPost('claimLinked', { code: code, sessionToken: mine, deviceLabel: detectDeviceLabel() }); if (gone()) return; const t = c.ok ? await w1DlPost({ action: 'token', sessionToken: mine }) : {}; const chat = t.token ? await w1DlOwner(t.token) : null; if (gone()) return; w1DlStop();
   if (!chat) { if (c.ok) w4LinkedPost('logoutLinked', { sessionToken: mine }).catch(function () {}); closeLinkDeviceFlow(); alert(W1_DL_TEXT.failed); return; }
   applyLinkedSeller(chat); localStorage.setItem('sparkly_session_token', mine); localStorage.setItem(W4_LINKED_FLAG, '1'); localStorage.setItem(W1_SESSW_FLAG, '1'); W1_DL.token = t.token; W1_DL.at = Date.now(); W1_DL.chat = chat;
   document.getElementById('link-device-overlay').classList.remove('show'); document.removeEventListener('keydown', loginKeyHandler); ['login-overlay', 'landing'].forEach(function (id) { const e = document.getElementById(id); if (e) e.remove(); }); startApp();
@@ -30007,11 +30064,11 @@ async function w1DlPoll(code, secret, turn) {
 (function () {
   const openOld = window.openNewDeviceLinkScreen; const closeOld = window.closeLinkDeviceFlow; const claimOld = claimDeviceCode;
   window.openNewDeviceLinkScreen = async function () {
-    if (!W1_DL.flag) return openOld.apply(this, arguments); w1DlStop(); const turn = W1_DL.link; const j = await w1DlPost({ action: 'create' }); if (turn !== W1_DL.link) return;
-    if (j.off) return openOld.apply(this, arguments); if (!j.code || !j.secret) { alert(j.lost ? W1_DL_TEXT.noConnection : typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_DL_TEXT.off); return; }
+    if (!W1_DL.flag) return openOld.apply(this, arguments); w1DlStop(); const turn = W1_DL.link; /* with the tables closed there is no older way */ const j = await w1DlPost({ action: 'create' }); if (turn !== W1_DL.link) return;
+    if (j.off && !W1_CT.flag) return openOld.apply(this, arguments); if (!j.code || !j.secret) { alert(j.lost ? W1_DL_TEXT.noConnection : typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_DL_TEXT.off); return; }
     w1DlShow(String(j.code), Number(j.expiresInSeconds) || 600, turn); w1DlPoll(String(j.code), String(j.secret), turn);   // the secret stays in memory only
   };
-  const scanOld = window.openDeviceScanner; window.openDeviceScanner = function () { const i = document.getElementById('scanner-manual-input'); if (i && W1_DL.flag) { i.maxLength = 20; i.placeholder = 'Or enter the code'; } return scanOld.apply(this, arguments); };   // the new codes have 12 characters
+  const scanOld = window.openDeviceScanner; window.openDeviceScanner = function () { const i = document.getElementById('scanner-manual-input'); if (i && W1_DL.flag) { i.maxLength = 20; i.placeholder = W1_DL_TEXT.enter; } return scanOld.apply(this, arguments); };   // the new codes have 12 characters
   window.closeLinkDeviceFlow = function () { w1DlStop(); return closeOld.apply(this, arguments); };
   // The signed-in phone. A code of the older kind (6 characters) still goes the older way.
   claimDeviceCode = async function (raw) {
