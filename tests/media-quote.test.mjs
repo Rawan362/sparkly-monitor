@@ -169,7 +169,7 @@ test('remembering messages draws nothing, ignores rows without an id or text, an
 
 test('the page really uses it: renderBubble calls the helper and the old inline quote code is gone', () => {
   const start = html.indexOf('function renderBubble(m) {');
-  const end = html.indexOf('window.openAhmadChat', start);
+  const end = html.indexOf('// <w3-business-read-door:js:start>', start);
   const body = html.slice(start, end);
   assert.match(body, /rememberMessageForQuotes\(m\);\s*const replyQuoteHtml = replyQuoteHtmlFor\(m\);/);
   assert.doesNotMatch(body, /const quoteSrc = /);

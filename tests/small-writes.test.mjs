@@ -47,10 +47,10 @@ let server; let browser; let base;
 test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
-// ctl.door(body) -> { status, json } | 'abort'; `door` records bodies; `direct` the direct writes; `nudge` the Ahmad webhook calls.
+// ctl.door(body) -> { status, json } | 'abort'; `door` records bodies; `direct` the direct writes.
 async function open(ctl) {
   ctl = Object.assign({ door: () => ({ status: 200, json: { ok: true, count: 1, groupId: 77, undoId: 'u1' } }) }, ctl || {});
-  const door = []; const direct = []; const alerts = []; let nudge = 0;
+  const door = []; const direct = []; const alerts = [];
   const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   page.on('dialog', (d) => { alerts.push(d.message()); d.type() === 'prompt' ? d.accept('Wholesale customers') : d.accept(); });
   await page.route('**/*', (route) => {
@@ -67,7 +67,6 @@ async function open(ctl) {
       direct.push({ method: m, url: u.replace(/^.*\/rest\/v1\//, ''), body: route.request().postData() || '' });
       return /customer_groups/.test(u) ? json(201, [{ id: 5 }]) : route.fulfill({ status: 201, headers: h, body: '' });
     }
-    if (/ahmad|business-chat/i.test(u) && m === 'POST') { nudge++; return json(200, {}); }
     return json(200, []);
   });
   await page.goto(base + '/index.html');
@@ -79,22 +78,9 @@ async function open(ctl) {
     window.renderDebtDetail = async () => {}; window.loadDebts = async () => {};
     const l = document.getElementById('login-overlay'); if (l) l.remove();
   });
-  return { page, door, direct, alerts, ctl, nudges: () => nudge };
+  return { page, door, direct, alerts, ctl };
 }
 const T = 'made-up-token';
-
-test('assistant chat line: assistantMessage with the text only; no direct write; the line is marked sent', { skip }, async () => {
-  const { page, door, direct, alerts } = await open();
-  const r = await page.evaluate(async () => {
-    window.appendOptimisticBubble = () => 't1'; window.markOptimisticSent = (id) => { window.__sent = id; }; window.markOptimisticFailed = (id) => { window.__failed = id; };
-    document.body.insertAdjacentHTML('beforeend', '<textarea id="reply-text">Hello there</textarea>');
-    await sendAhmadMessage();
-    return { sent: window.__sent || null, failed: window.__failed || null };
-  });
-  assert.deepEqual(door, [{ token: T, action: 'assistantMessage', message: 'Hello there' }]);
-  assert.deepEqual(direct, []); assert.deepEqual(r, { sent: 't1', failed: null }); assert.deepEqual(alerts, []);
-  await page.close();
-});
 
 test('a new group and its members: newGroup with the name (the screen selects the id the door answers); addGroupMembers with the group id and digit-only numbers', { skip }, async () => {
   const { page, door, direct } = await open();
@@ -138,13 +124,12 @@ test('the door is down or not available (503, 404, 502, not_available, or the co
     browser.questionLost = down === 'abort';   // a page that cannot be reached never gets the real call
     const { page, door, direct } = await open({ door: () => down });
     await page.evaluate(async () => {
-      window.appendOptimisticBubble = () => 't'; window.markOptimisticSent = () => {};
-      document.body.insertAdjacentHTML('beforeend', '<textarea id="reply-text">Hi</textarea><div id="engine-saved-chat"></div>'); window.engineRender = () => {};
-      await sendAhmadMessage(); await engineChoose('chat', 'model-x');
+      document.body.insertAdjacentHTML('beforeend', '<div id="engine-saved-chat"></div>'); window.engineRender = () => {};
+      await engineChoose('chat', 'model-x');
     });
     assert.equal(door.length, down === 'abort' ? 0 : 1, 'asked once, then left alone');
-    assert.deepEqual(direct.map((d) => d.method + ' ' + d.url.split('?')[0]), ['POST seller_web_chat_log', 'POST seller_engine']);
-    assert.match(direct[0].body, /"seller_id":"web_s1"/); assert.match(direct[1].url, /on_conflict=seller_id/);
+    assert.deepEqual(direct.map((d) => d.method + ' ' + d.url.split('?')[0]), ['POST seller_engine']);
+    assert.match(direct[0].body, /"seller_id":"web_s1"/); assert.match(direct[0].url, /on_conflict=seller_id/);
     // after the 30 seconds the door is asked again
     await page.evaluate(() => { W1_SW.pausedUntil = Date.now() - 1; window.agentLoadGroups = async () => {}; });
     await page.evaluate(() => agentNewGroup());

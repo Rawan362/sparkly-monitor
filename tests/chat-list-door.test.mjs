@@ -63,10 +63,10 @@ const DOOR_LIST = { ok: true, changed: true, cursor: 'c1', conversations: [ROW, 
 function world(over = {}) {
   const calls = { door: [], rest: [], rendered: 0, threads: 0, pills: 0 };
   const sandbox = {
-    calls, SELLER_CHAT_ID: '111', conversations: [], activePhone: null, ahmadChatOpen: false, currentLang: 'en',
+    calls, SELLER_CHAT_ID: '111', conversations: [], activePhone: null, currentLang: 'en',
     JSON, Date, Object, Promise, setTimeout, encodeURIComponent, String, Array,
     heartbeatSession() {}, debugLog() {}, holdActive: () => false, isHoldRow: () => false, formatCallDuration: (n) => Math.round(n / 60) + 'm',
-    renderChannelPills() { calls.pills++; }, renderConvoList() { calls.rendered++; }, loadThread: async () => { calls.threads++; }, renderAhmadChatPanel: async () => {}, loadProducts() {},
+    renderChannelPills() { calls.pills++; }, renderConvoList() { calls.rendered++; }, loadThread: async () => { calls.threads++; }, loadProducts() {},
     document: { getElementById: () => null }, window: {},
     getValidAuthToken: async () => (over.noLogin ? null : 'login-token')
   };

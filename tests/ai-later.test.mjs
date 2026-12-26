@@ -166,7 +166,7 @@ test('while the AI is not set up, things that need it show the red message "Set 
   const { page, hooks } = await open('no_key');
   await ensure(page); await page.click('#ai-w-cancel');
   await page.evaluate(() => { for (const id of ['reply-text', 'tm-input', 'bc-input', 'onboarding-chat-input']) { if (!document.getElementById(id)) document.body.insertAdjacentHTML('beforeend', '<input id="' + id + '" value="hello">'); } });
-  const actions = [() => sendAhmadMessage(), () => sendTestModeMessage(), () => sendBusinessChatMessage(), () => sendOnboardingMessage(), () => startOnboardingChat()];
+  const actions = [() => sendTestModeMessage(), () => sendBusinessChatMessage(), () => sendOnboardingMessage(), () => startOnboardingChat()];
   for (const [i, fn] of actions.entries()) {
     await page.evaluate(() => { const t = document.getElementById('w1-ai-first'); if (t) t.style.display = 'none'; });
     await page.evaluate(fn);
@@ -189,8 +189,8 @@ test('a seller with a working key (or a failed check) sees NO change: no popup, 
     assert.equal(await shown(page, 'w1-ai-banner'), false);
     assert.equal(await page.$('#w1-ai-first'), null);
     assert.deepEqual(conn, ['check']);
-    await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<textarea id="reply-text"></textarea>'); });
-    await page.evaluate(() => sendAhmadMessage());
+    await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<textarea id="tm-input"></textarea>'); });
+    await page.evaluate(() => sendTestModeMessage());
     assert.equal(await page.$('#w1-ai-first'), null, 'the AI chat is not guarded');
     await page.close();
   }
@@ -211,7 +211,7 @@ test('a new login may show the popup once more (with Cancel); a successful conne
   await page.waitForFunction(() => window.__ready === 1);
   assert.equal(await page.evaluate(() => W1_AI.state), 'ready');
   assert.equal(await shown(page, 'w1-ai-banner'), false);
-  await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<textarea id="reply-text"></textarea>'); });
-  await page.evaluate(() => sendAhmadMessage());
+  await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<textarea id="tm-input"></textarea>'); });
+  await page.evaluate(() => sendTestModeMessage());
   assert.equal(await page.$('#w1-ai-first'), null);
 });

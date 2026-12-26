@@ -124,7 +124,7 @@ async function start(first, on) {
   const kept = () => page.evaluate(() => window.same === 1).catch(() => false); return { page, w, release, kept, end: () => ctx.close() };
 }
 test('switch OFF in the code; the block is ASCII and asks nobody', () => {
-  assert.match(html, /const W1_RL = \{ flag: false,/); const js = html.slice(html.indexOf('w1-calm-reload:js:start'), html.indexOf('w1-calm-reload:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/SUPABASE|webhook|localStorage/.test(js));
+  assert.match(html, /const W1_RL = \{ flag: true,/); const js = html.slice(html.indexOf('w1-calm-reload:js:start'), html.indexOf('w1-calm-reload:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/SUPABASE|webhook|localStorage/.test(js));
 });
 test('OFF: the first visit reloads once, as before', { skip }, async () => { const x = await start(true, false); await wait(3000); assert.equal(await x.kept(), false); await x.end(); });
 test('ON: the first visit does not reload; typed text stays', { skip }, async () => {

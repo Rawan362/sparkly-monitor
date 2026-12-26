@@ -46,15 +46,10 @@ function makeServer() {
 }
 
 class Backend {
-  constructor() { this.rows = []; this.ahmad = []; this.nextId = 1000; this.typingUntil = null; }
+  constructor() { this.rows = []; this.nextId = 1000; this.typingUntil = null; }
   row(phone, role, message, ms, extra = {}) {
     const r = { id: this.nextId++, phone_number: phone, role, message, timestamp: new Date(ms).toISOString(), starred: false, pinned: false, channel: 'whatsapp', wa_message_id: 'wamid.' + this.nextId, reply_to_wa_id: null, reply_to_text: null, is_forwarded: false, transcript: null, ...extra };
     this.rows.push(r);
-    return r;
-  }
-  ahmadRow(role, message, ms) {
-    const r = { id: this.nextId++, role, message, created_at: new Date(ms).toISOString(), starred: false, pinned: false };
-    this.ahmad.push(r);
     return r;
   }
   answer(url) {
@@ -64,7 +59,6 @@ class Backend {
       return desc(this.rows.filter((r) => r.phone_number === PHONE)).slice(0, 200);
     }
     if (url.includes('/rest/v1/conversations?')) return desc(this.rows).slice(0, 500);
-    if (url.includes('/rest/v1/seller_web_chat_log?')) return desc(this.ahmad).slice(0, 300);
     if (url.includes('/rest/v1/client_status')) return [{ phone_number: PHONE, ai_active: true, ai_typing_until: this.typingUntil }, { phone_number: OTHER, ai_active: true }];
     return [];
   }
@@ -252,21 +246,6 @@ test('chat list: the 8 s poll with nothing new replaces nothing; a new message i
   assert.equal(res.keptTheOtherRowNode, true, 'the untouched chat row is the very same node');
   assert.equal(res.order.length, 2);
   void ref;
-  await page.close();
-});
-
-test('AI assistant screen: a new message only adds a bubble; the header, the old bubbles and the input stay the same nodes', { skip }, async () => {
-  const b = new Backend();
-  for (let i = 0; i < 14; i++) b.ahmadRow(i % 2 ? 'ahmad' : 'seller', 'assistant screen message ' + i, T0 + i * 60000);
-  const { page, errors } = await boot(browser, b, base);
-  await page.evaluate(async () => { ahmadChatOpen = true; await renderAhmadChatPanel(false); });
-  await page.waitForFunction(() => document.querySelectorAll('#messages .msg-row').length === 14);
-  for (let i = 0; i < 2; i++) {
-    const r = await measure(page, async () => { b.ahmadRow(i ? 'seller' : 'ahmad', 'fresh assistant message ' + i, T0 + (30 + i) * 60000); await page.evaluate(() => renderAhmadChatPanel(true)); });
-    assert.equal(r.sameBox, true); assert.equal(r.sameHeader, true); assert.equal(r.sameInput, true);
-    assert.equal(r.oldRowsStillTheSameNodes, r.oldRows); assert.equal(r.rowsNow, r.oldRows + 1); assert.equal(r.removed, 0);
-  }
-  assert.deepEqual(errors, []);
   await page.close();
 });
 
