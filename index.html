@@ -18842,16 +18842,21 @@ if ('serviceWorker' in navigator) {
     statusEl.textContent = 'Sending...';
     btn.disabled = true;
     let keepDisabled = false;   // a number WhatsApp refused is never retried from this screen
+    let tried = false;   // the message may be on its way
 
     try {
       let before = {};
       try { const c0 = await ncLimit(fetchDeliveryContext(phone), 3000); if (c0) before = c0.byId; } catch (e) { /* only needed when the door gives no message id */ }
+      tried = true;
       const res = await fetch(START_NEW_CONVERSATION_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.assign({ sellerChatId: SELLER_CHAT_ID, phoneNumber: phone, action: 'send' }, nctChosen()))
       });
+      if (res.status === 503 || res.status === 404) tried = false;   // the page is off: nothing was sent
       const data = await res.json();
+      if (data.success === false && data.maybeSent !== true) tried = false;   // the page says itself what happened
+      if (W1_NCL.flag && data.maybeSent === true) throw new Error('not confirmed');   // the page did not hear back from WhatsApp in time
 
       if (!data.success) {
         if (data.notOnWhatsApp) { statusEl.textContent = NEWCONV_NOT_ON_WHATSAPP; keepDisabled = true; return; }
@@ -18879,7 +18884,8 @@ if ('serviceWorker' in navigator) {
       selectConvo(phone);
       watchNewConversation(phone, waId, before);   // not awaited: it runs in the background
     } catch (e) {
-      statusEl.textContent = 'Something went wrong — please try again.';
+      if (W1_NCL.flag && tried) { statusEl.textContent = W1_NCL_WORDS[currentLang] || W1_NCL_WORDS.en; keepDisabled = true; try { loadConversations(); } catch (e2) {} }
+      else statusEl.textContent = 'Something went wrong — please try again.';
       debugLog('sendNewConversationTemplate failed: ' + (e && e.message));
     } finally {
       btn.disabled = keepDisabled;
@@ -30358,6 +30364,20 @@ bulkImportProductsFromCsv = function (file, cb) {
 };
 </script>
 <!-- w1-closed-tables:js:end -->
+<!-- w1-new-chat-lost:js:start -->
+<script>
+// Starting a new conversation sends a template that costs money. The app never sends it again by itself. With this switch ON, when no answer came back (or something
+// failed after the page said yes) the person is told that it may have been sent, and the Send button stays off, instead of "please try again".
+const W1_NCL = { flag: false };
+const W1_NCL_WORDS = {
+  en: 'No answer came back, so we do not know if the message was sent. Look at your chats in a minute before you send it again: every message costs money.',
+  ar: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0623\u064f\u0631\u0633\u0644\u062a \u0627\u0644\u0631\u0633\u0627\u0644\u0629. \u0627\u0646\u0638\u0631 \u0641\u064a \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0628\u0639\u062f \u062f\u0642\u064a\u0642\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062a\u0631\u0633\u0644\u0647\u0627 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0643\u0644 \u0631\u0633\u0627\u0644\u0629 \u062a\u0643\u0644\u0641 \u0645\u0627\u0644\u0627\u064b.',
+  es: 'No lleg\u00f3 respuesta, as\u00ed que no sabemos si el mensaje se envi\u00f3. Mira tus chats dentro de un minuto antes de enviarlo otra vez: cada mensaje cuesta dinero.',
+  fr: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas si le message a \u00e9t\u00e9 envoy\u00e9. Regardez vos discussions dans une minute avant de le renvoyer : chaque message co\u00fbte de l\'argent.',
+  tr: 'Yan\u0131t gelmedi, bu y\u00fczden mesaj\u0131n g\u00f6nderilip g\u00f6nderilmedi\u011fini bilmiyoruz. Tekrar g\u00f6ndermeden \u00f6nce bir dakika sonra sohbetlerinize bak\u0131n: her mesaj \u00fccretlidir.'
+};
+</script>
+<!-- w1-new-chat-lost:js:end -->
 <!-- w1-inbox-cards:js:start -->
 <script>
 // The Inbox cards (Good, Adjust, Got it, the lesson form, starting a lesson) go through the page seller-inbox-cards and never to a table when this
