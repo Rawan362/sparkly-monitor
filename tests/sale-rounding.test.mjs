@@ -63,8 +63,8 @@ test('ON: the three agreed examples; the price of one is never changed; paid in 
   r = await sale(p, { ...B, on: true }); assert.deepEqual([r.lines, r.discount, r.ship, r.total, r.paid], [[[38.97, 3.9, 12.99], [4.35, 2.18, 4.35]], 5.59, 2.5, 34.15, 34.15]);
   r = await sale(p, { ...C, on: true }); assert.deepEqual([r.lines, r.discount, r.total], [[[3750, 263, 1250], [500, 0, 333]], 199, 4788]); await p.close();
 });
-test('ON: the decimals come from the currency (3 for KWD, 0 for JPY, 2 for a label that is no code); a part payment is rounded', { skip }, async () => {
-  const p = await open(); for (const [currency, want] of [['KWD', 1.001], ['JPY', 1], ['Test money', 1], ['', 1]]) assert.equal((await sale(p, { on: true, currency, lines: [[1.0007, 1]] })).total, want, currency); assert.equal((await sale(p, { ...A, on: true, paid: 10.005 })).paid, 10.01); await p.close();
+test('ON: the decimals come from the currency (3 for KWD, 0 for JPY, a label that is no known code or no currency at all is not rounded); a part payment is rounded', { skip }, async () => {
+  const p = await open(); for (const [currency, want] of [['KWD', 1.001], ['JPY', 1], ['Test money', 1.0007], ['', 1.0007]]) assert.equal((await sale(p, { on: true, currency, lines: [[1.0007, 1]] })).total, want, currency); assert.equal((await sale(p, { ...A, on: true, paid: 10.005 })).paid, 10.01); await p.close();
 });
 const OLD = { order: { id: 'o-1', phone: '000', order_total: 37.573, shipping_cost: 2.5, discount_type: null, discount_value: 0, discount_amount: 0, amount_received: 37.573, payment_method: 'Cash', order_status: 'PENDING' }, items: [{ product_id: 'p', product_name: 'Test', unit_price: 12.99, quantity: 3, line_total: 38.97, discount_type: 'percent', discount_value: 10, discount_amount: 3.897 }] };
 test('ON: an old order that is saved again without a change keeps its money; a new shipping price changes only the shipping; a changed line is rounded', { skip }, async () => {

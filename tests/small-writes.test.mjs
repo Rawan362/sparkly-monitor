@@ -115,6 +115,7 @@ test('the debt payment log row: logDebtPayment with the phone and the amount; th
     document.body.insertAdjacentHTML('beforeend', '<input id="debt-payment-amount-input" value="$25"><button id="debt-record-payment-btn">Save Payment</button>');
     await recordDebtPayment();
   });
+  assert.match(door[0].requestId, /^[A-Za-z0-9-]{8,64}$/); delete door[0].requestId;   // the one-time id of W1_DP
   assert.deepEqual(door, [{ token: T, action: 'logDebtPayment', phone: '15550001', amount: 25 }]);
   assert.deepEqual(direct, []);
   await page.close();
