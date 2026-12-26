@@ -1,0 +1,69 @@
+// Run with:  node --test tests/closed-tables.test.mjs
+// Closed tables, behind switch W1_CT (OFF): with it on no table address leaves the app. The server pages are faked; test data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let chromium = null;
+try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) { try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; } }
+const skip = chromium ? false : 'Playwright is not installed';
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+let server; let browser; let base;
+test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const s = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); s.listen(0, '127.0.0.1', () => resolve(s)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
+
+
+const ORDER = { id: 'o1', phone: '100', order_total: 8, amount_received: 0, order_status: 'PENDING', product_name: 'Test A', created_at: '2026-01-01T00:00:00Z', payments: [] };
+const ROWS = { orders: [ORDER], order_items: [{ order_id: 'o1', product_id: 'p1', product_name: 'Test A', quantity: 1, unit_price: 8, line_total: 8 }], customers: [{ id: 'c1', phone: '100', name: 'Test Customer' }], seller_products: [{ id: 'p1', product_name: 'Test A', product_code: 'T1', sell_unit: 'piece', retail_price: 8 }] };
+const CLOSED = /rest\/v1\/(orders|order_items|customers|seller_products|conversations|client_status|call_recordings|media_device_receipts|debt_payments)\b/;
+// o.door(name, body): an answer object, a number (HTTP status), 'lost', or null for the normal answer.
+async function open(on, o) {
+  o = o || {}; const doors = []; const tables = []; const dialogs = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+  await page.route('**/*', (route) => {
+    const q = route.request(); const u = q.url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; const json = (s, x) => route.fulfill({ status: s, contentType: 'application/json', headers: h, body: JSON.stringify(x) });
+    if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); const t = CLOSED.exec(u); if (t) { tables.push(q.method() + ' ' + t[1]); return json(200, ROWS[t[1]] || []); }
+    const d = /\/webhook\/([a-z-]+)$/.exec(u); if (!d || q.method() !== 'POST') return json(200, []); const b = JSON.parse(q.postData() || '{}'); if (!b.action) return json(200, { ok: false, error: 'not_logged_in' }); const a = o.door ? o.door(d[1], b) : null; doors.push([d[1], b]);
+    if (a === 'lost') return route.abort('connectionreset'); if (typeof a === 'number') return json(a, {}); if (a) return json(200, a); const read = (r) => ({ ok: true, table: r.table, count: 1, rows: ROWS[r.table] || [] });
+    if (d[1] === 'seller-orders-reads') return json(200, b.action === 'batch' ? { ok: true, results: b.reads.map(read) } : read(b)); if (['seller-product-writes', 'seller-chat-flags'].includes(d[1])) return json(200, { ok: true, undoId: 'u1' }); return json(404, {});
+  });
+  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(500);
+  await page.evaluate(([f, login]) => { SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => (login ? 'test-token' : null); W1_CT.flag = f; W1_DR.on = {}; W1_RD.pausedUntil = 0; w3ChatsPausedUntil = 0; [W1_OR, W1_CU, W1_CH].forEach((s) => { s.fallback = false; }); }, [on, !o.noLogin]);
+  doors.length = 0; tables.length = 0; const reads = () => doors.filter((x) => x[0] === 'seller-orders-reads').flatMap((x) => (x[1].action === 'batch' ? x[1].reads : [x[1]])); const txt = (s) => page.evaluate((x) => document.querySelector(x).textContent, s); return { page, doors, tables, dialogs, reads, txt };
+}
+test('switch OFF, ASCII, no seller id is sent, every table of the list is known', () => {
+  assert.match(html, /const W1_CT = \{ flag: false,/); const js = html.slice(html.indexOf('w1-closed-tables:js:start'), html.indexOf('w1-closed-tables:js:end')); assert.ok(!/[^\x00-\x7f]/.test(js) && !/SELLER_CHAT_ID|localStorage|innerHTML|SUPABASE_ANON_KEY/.test(js));
+});
+test('OFF: the screens read the tables exactly as before and the new page is never asked', { skip }, async () => {
+  const x = await open(false); await x.page.evaluate(async () => { await loadOrders(); await openOrderDetail('o1'); await loadCustomersList(); await loadProducts(); }); assert.ok(['GET orders', 'GET order_items', 'GET customers', 'GET seller_products'].every((t) => x.tables.includes(t))); assert.equal(x.reads().length, 0); await x.page.close();
+});
+test('ON: orders, order details, customers, products, new sale, edit, invoice and the Orders box work and no table is touched', { skip }, async () => {
+  const x = await open(true); await x.page.evaluate(async () => { await loadOrders(); await openOrderDetail('o1'); }); assert.match(await x.txt('#orders-list'), /Test A/); assert.match(await x.txt('#order-detail-fields'), /Test A/);
+  await x.page.evaluate(async () => { await loadCustomersList(); await loadProducts(); }); assert.match(await x.txt('#products-list'), /Test A/); assert.equal(await x.page.evaluate(() => customersCache.length), 1);
+  await x.page.evaluate(async () => { await openOrderCreateForm(); await openEditOrder('o1'); await openInvoiceView('o1'); await loadOrdersBox(); await loadDebts(); await loadReports(); }); await x.page.waitForTimeout(300); assert.match(await x.txt('#invoice-content'), /Test A/); assert.deepEqual(x.tables, []);
+  assert.ok(x.reads().every((r) => !/seller_id|chat_id/.test(JSON.stringify(r)))); assert.deepEqual(x.reads()[0], { token: 'test-token', action: 'read', table: 'orders', filters: [], order: [{ column: 'created_at', dir: 'desc' }], limit: 200 }); assert.ok(x.doors.some((d) => d[1].action === 'batch')); await x.page.close();
+});
+test('ON: a page that is off, refuses or does not answer: plain words, nothing from the table', { skip }, async () => {
+  for (const a of [503, 502, 'lost', { ok: false, error: 'not_available', message: 'x' }, { ok: false, error: 'read_failed', message: 'Test refusal.' }]) { const x = await open(true, { door: () => a }); await x.page.evaluate(() => loadOrders()); assert.match(await x.txt('#orders-list'), /Could not load orders/); assert.deepEqual(x.tables, []); await x.page.close(); }
+});
+test('ON: no login on this device: nothing is read from a table', { skip }, async () => { const x = await open(true, { noLogin: true }); const m = await x.page.evaluate(async () => { try { await fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.o1&select=*'); return ''; } catch (e) { return e.message; } }); assert.match(m, /sign in again/); assert.deepEqual([x.tables, x.doors], [[], []]); await x.page.close(); });
+test('ON: a product is added, changed and deleted through its page, without the columns the server sets', { skip }, async () => {
+  const x = await open(true); await x.page.evaluate(async () => { const f = (q, m, b) => fetch(SUPABASE_URL + '/rest/v1/seller_products' + q, { method: m, body: b ? JSON.stringify(b) : undefined }); await f('', 'POST', { chat_id: 'web_s1', product_name: 'Test B', created_at: 'x', updated_at: 'x' }); await f('?id=eq.p1', 'PATCH', { product_name: 'Test C', updated_at: 'x' }); await f('?id=eq.p1', 'DELETE'); });
+  assert.deepEqual(x.doors.map((d) => [d[0], d[1]]), [['seller-product-writes', { token: 'test-token', action: 'save', product: { product_name: 'Test B' } }], ['seller-product-writes', { token: 'test-token', action: 'save', productId: 'p1', product: { product_name: 'Test C' } }], ['seller-product-writes', { token: 'test-token', action: 'delete', productId: 'p1' }]]); assert.deepEqual(x.tables, []); await x.page.close();
+});
+test('ON: pin, mute and favorite go to their page; a failure is said', { skip }, async () => {
+  const x = await open(true); await x.page.evaluate(() => { loadConversations = async () => {}; return updateClientStatusField('100', 'pinned', true); }); assert.deepEqual(x.doors[0], ['seller-chat-flags', { token: 'test-token', action: 'setChatFlag', phone: '100', flag: 'pinned', value: true }]); await x.page.close();
+  const y = await open(true, { door: () => 503 }); await y.page.evaluate(() => { loadConversations = async () => {}; return updateClientStatusField('100', 'muted', true); }); assert.match(await y.txt('#w1-ch-note-msg'), /Nothing was changed/); assert.deepEqual(y.tables, []); await y.page.close();
+});
+test('ON: an order change whose page is away is not written to the table; the next tap asks the page again', { skip }, async () => {
+  let away = true; const x = await open(true, { door: (n) => (n === 'seller-orders' ? (away ? 502 : { ok: true, count: 1 }) : null) }); const go = () => x.page.evaluate(async () => { try { await w1OrRun('saveInvoiceNote', { orderId: 'o1', note: 'Test' }, () => fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.o1', { method: 'PATCH', body: '{}' })); return 'saved'; } catch (e) { return e.message; } });
+  assert.match(await go(), /check before you try again/); away = false; assert.equal(await go(), 'saved'); assert.deepEqual(x.tables, []); await x.page.close();
+});
+test('ON: chats: the list and an open chat never fall back to the tables; the messages beside an Inbox question come from the chat page', { skip }, async () => {
+  const x = await open(true, { door: (n, b) => (n === 'seller-chats-read' && b.action === 'thread' ? { ok: true, rows: [{ role: 'user', message: 'Test 1' }, { role: 'assistant', message: 'Test 2' }], calls: [] } : n === 'seller-chats-read' ? 503 : null) });
+  await x.page.evaluate(async () => { try { await loadConversations(); } catch (e) { /* the screen keeps what it shows */ } }); assert.deepEqual(x.tables, []); await x.page.evaluate(() => { w3ChatsPausedUntil = 0; });
+  assert.deepEqual(await x.page.evaluate(() => sb('conversations?phone_number=eq.100&seller_id=eq.web_s1&select=role,message&order=timestamp.desc&limit=1')), [{ role: 'user', message: 'Test 1' }]); assert.deepEqual(x.tables, []); await x.page.close();
+});

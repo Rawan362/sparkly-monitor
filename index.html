@@ -20065,10 +20065,10 @@ const W1_RD_PAUSE_MS = 30000;
 const W1_RD_TABLES = { orders: { owner: 'seller_id', max: 5000 }, customers: { owner: 'seller_id', max: 2000 }, debt_payments: { owner: 'seller_id', max: 5000 }, seller_products: { owner: 'chat_id', max: 2000 } };
 const W1_RD_OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'is'];
 // A PostgREST address -> a door request, or null when this translator does not understand it (the older read then runs).
-function w1RdParse(url) {
+function w1RdParse(url, tables) {
   const m = /\/rest\/v1\/([a-z_]+)\?(.*)$/.exec(String(url));
-  if (!m || !W1_RD_TABLES[m[1]]) return null;
-  const table = m[1]; const spec = W1_RD_TABLES[table];
+  const known = tables || W1_RD_TABLES; if (!m || !known[m[1]]) return null;
+  const table = m[1]; const spec = known[table];
   const req = { action: 'read', table: table, filters: [] };
   let limit = null;
   for (const part of m[2].split('&')) {
@@ -28931,8 +28931,8 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 //  - rest: after a call with no answer the same question tells an off door ("not available") from a broken connection (today's internet text).
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
-  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent'],
-  rest: ['shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
+  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-product-writes', 'seller-chat-flags'],
+  rest: ['seller-orders-reads', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
 };
 const W1_DR_LOST = {
   en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
@@ -29884,5 +29884,69 @@ async function w1OtDecorateDetail(orderId) {
 })();
 </script>
 <!-- w1-order-totals:js:end -->
+<!-- w1-closed-tables:js:start - the app reads and changes customers, orders, products and chats only through the server's own pages, never straight in the database tables -->
+<script>
+// Switch OFF: every address goes out exactly as before. ON: an address of one of these tables never leaves the app. A read or a change that a server page can do goes to that page with the person's own login; for everything
+// else, and when the page does not answer, the app says so and nothing is read or changed the older way.
+const W1_CT = { flag: false, queue: [], timer: null };
+const W1_CT_AT = 'https://sparklly.site/webhook/';
+const W1_CT_READS = { orders: { owner: 'seller_id', max: 2000 }, order_items: { owner: 'seller_id', max: 5000 }, customers: { owner: 'seller_id', max: 2000 }, seller_products: { owner: 'chat_id', max: 2000 } };
+const W1_CT_TABLES = Object.keys(W1_CT_READS).concat(['conversations', 'client_status', 'call_recordings', 'media_device_receipts', 'debt_payments']);
+const W1_CT_BATCH = 8;
+const W1_CT_TEXT = {
+  relogin: 'Please sign out and sign in again, then try once more.', read: 'This could not be loaded right now. Please try again in a moment.', off: 'This cannot be saved right now. Nothing was changed. Please try again in a moment.', write: 'We could not confirm the change. Reload and check before you try again.',
+  unsure: 'No answer came back, so we do not know yet if it was saved. Reload and check before you try again.', noConnection: 'Could not reach the server. Check your internet connection and try again.'
+};
+function w1CtError(text) { const e = new Error(text); e.w1Door = true; return e; }
+function w1CtTable(url) { const m = typeof url === 'string' && url.indexOf(SUPABASE_URL + '/rest/v1/') === 0 ? /^([a-z_]+)(?:\?|$)/.exec(url.slice((SUPABASE_URL + '/rest/v1/').length)) : null; return m && W1_CT_TABLES.indexOf(m[1]) >= 0 ? m[1] : null; }
+function w1CtRows(rows) { return new Response(JSON.stringify(rows), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+// One question to a server page: its answer, or an Error with plain words.
+async function w1CtCall(page, body, write) {
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; } if (!token) throw w1CtError(W1_CT_TEXT.relogin);
+  let r; try { r = await fetch(W1_CT_AT + page, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) }); } catch (e) { throw w1CtError(write ? W1_CT_TEXT.unsure : W1_CT_TEXT.noConnection); }
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (j && j.ok === true) return j; if (j && (j.error || j.code) === 'not_logged_in') throw w1CtError(W1_CT_TEXT.relogin);
+  if (r.status === 200 && j && j.error !== 'not_available' && typeof j.message === 'string' && j.message) throw w1CtError(j.message.slice(0, 300));
+  throw w1CtError(!write ? W1_CT_TEXT.read : r.status === 503 || r.status === 404 || (j && j.error === 'not_available') ? W1_CT_TEXT.off : W1_CT_TEXT.write);
+}
+// Reads that are asked at the same moment go together, up to eight in one question (one screen often needs several).
+function w1CtRead(req) { return new Promise(function (ok, no) { W1_CT.queue.push({ req: req, ok: ok, no: no }); if (!W1_CT.timer) W1_CT.timer = setTimeout(w1CtSend, 0); }); }
+function w1CtSend() {
+  W1_CT.timer = null; const all = W1_CT.queue.splice(0);
+  while (all.length) {
+    const part = all.splice(0, W1_CT_BATCH); const one = part.length === 1;
+    w1CtCall('seller-orders-reads', one ? part[0].req : { action: 'batch', reads: part.map(function (p) { const q = Object.assign({}, p.req); delete q.action; return q; }) }, false).then(function (j) {
+      const list = one ? [j] : Array.isArray(j.results) ? j.results : [];
+      part.forEach(function (p, i) { const a = list[i]; if (a && a.ok !== false && Array.isArray(a.rows)) p.ok(a.rows); else p.no(w1CtError(W1_CT_TEXT.read)); });
+    }, function (e) { part.forEach(function (p) { p.no(e); }); });
+  }
+}
+function w1CtArg(url, key) { const m = new RegExp('[?&]' + key + '=eq\\.([^&]*)').exec(url); return m ? decodeURIComponent(m[1]) : ''; }
+async function w1CtGet(table, url) {
+  if (W1_CT_READS[table]) { const req = w1RdParse(url, W1_CT_READS); if (!req) throw w1CtError(W1_CT_TEXT.read); return w1CtRows(await w1CtRead(req)); }
+  const phone = table === 'conversations' && /[?&]select=role,message(&|$)/.test(url) ? w1CtArg(url, 'phone_number') : '';   // the last messages beside an Inbox question
+  if (phone) { const n = Number((/[?&]limit=(\d+)/.exec(url) || [])[1]) || 100; const j = await w1CtCall('seller-chats-read', { action: 'thread', phone: phone }, false); return w1CtRows((Array.isArray(j.rows) ? j.rows : []).slice(0, n)); }
+  throw w1CtError(W1_CT_TEXT.read);
+}
+async function w1CtWrite(table, url, method, init) {
+  // The screens stop asking a page after it was away once; without the older way they must ask it again at the next tap.
+  [W1_OR, W1_CU, W1_CH].forEach(function (s) { s.fallback = false; });
+  let body = {}; try { body = JSON.parse(init.body); } catch (e) { body = {}; } const id = w1CtArg(url, 'id'); const done = function () { return new Response(null, { status: 204 }); };
+  if (table === 'seller_products') {
+    if (method === 'DELETE' && id) { await w1CtCall('seller-product-writes', { action: 'delete', productId: id }, true); return done(); }
+    const product = Object.assign({}, body); ['chat_id', 'created_at', 'updated_at'].forEach(function (k) { delete product[k]; });   // the server page sets these itself
+    if (method === 'PATCH' && id) { await w1CtCall('seller-product-writes', { action: 'save', productId: id, product: product }, true); return done(); }
+    if (method === 'POST') { await w1CtCall('seller-product-writes', { action: 'save', product: product }, true); return done(); }
+  }
+  if (table === 'client_status' && method === 'POST') { const flag = ['pinned', 'muted', 'favorite'].find(function (k) { return typeof body[k] === 'boolean'; }); if (flag && body.phone_number) { try { await w1CtCall('seller-chat-flags', { action: 'setChatFlag', phone: body.phone_number, flag: flag, value: body[flag] }, true); } catch (e) { w1ChNote(e.message, true); throw e; } return done(); } }
+  throw w1CtError(W1_CT_TEXT.write);
+}
+const w1CtFetch = window.fetch;
+window.fetch = async function (url, init) {
+  const table = W1_CT.flag ? w1CtTable(url) : null; if (!table) return w1CtFetch.apply(window, arguments);
+  const method = String((init && init.method) || 'GET').toUpperCase(); return method === 'GET' ? w1CtGet(table, url) : w1CtWrite(table, url, method, init || {});
+};
+</script>
+<!-- w1-closed-tables:js:end -->
 </body>
 </html>
