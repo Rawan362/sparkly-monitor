@@ -68,3 +68,10 @@ test('cancelled just now in the app: the order opens again with the box; without
 test('a device without a login shows nothing; the words follow the language of the app', { skip }, async () => {
   const { page, show, txt, tap } = await open(true, { first: 'T-2' }); await page.evaluate(() => { currentLang = 'es'; }); await show('T-1'); assert.match(await txt(), /en la aplicaci\u00f3n de la empresa/); await tap('deleted'); assert.match(await txt(), /^Guardado/); await page.evaluate(() => { currentLang = 'en'; getValidAuthToken = async () => null; }); await show('T-2'); await show('T-1'); assert.equal(await txt(), null); await page.close();
 });
+test('a tap on the notice opens its order with the box; a notice about more than one opens the cancelled orders; OFF: as before', { skip }, async () => {
+  const { page, txt } = await open(true, { first: 'T-2' }); const r = await page.evaluate(async () => {
+    window.loadOrders = loadOrders = async () => { allLoadedOrders = [{ id: 'T-1', order_status: 'CANCELLED', order_total: 5 }, { id: 'T-2', order_status: 'CONFIRMED', order_total: 5 }]; renderOrdersList(); }; const n = (o) => w1NoticeTap(Object.assign({ id: 7, type: 'cancelled_parcel_open' }, o)); const out = { one: n({ order_id: "T-1');x('" }), many: n({}), other: w1NoticeTap({ id: 7, type: 'overdue_orders' }) };
+    await w1CxpNotice(7, 'T-1'); await new Promise((ok) => setTimeout(ok, 400)); out.at = currentOrderId; out.chat = document.getElementById('business-chat-tab-content').style.display; W1_CXP.flag = false; out.off = n({}); W1_CXP.flag = true; return out; });
+  assert.equal(r.one, "w1CxpNotice(7, 'T-1x')"); assert.equal(r.many, "w1CxpNotice(7, '')"); assert.equal(r.other, ''); assert.equal(r.off, ''); assert.equal(r.at, 'T-1'); assert.equal(r.chat, 'none'); assert.match(await txt(), /delete the parcel/);
+  await page.evaluate(() => w1CxpNotice(7, '')); await page.waitForTimeout(200); assert.deepEqual(await page.evaluate(() => [currentOrderId, currentOrderStatusFilter, document.querySelectorAll('#orders-list > .order-card').length]), ['T-1', 'CANCELLED', 1]); await page.close();
+});
