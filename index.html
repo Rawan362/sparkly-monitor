@@ -30252,7 +30252,7 @@ async function w1OcwCall(body) {
 function w1OcwMoney(v, cur) { if (v === null || v === undefined || v === '' || !isFinite(Number(v))) return W1_OCW_TEXT.noPrice; const i = w1CurInfo(cur); return (Number(v).toLocaleString(undefined, { minimumFractionDigits: i ? i.digits : 0, maximumFractionDigits: 6 }) + ' ' + w1OcwStr(cur)).trim(); }   // never rounded
 // The sentence for one answer, from its fields, in the language of the app; the English words of the door only when there is no field for it.
 function w1OcwSay(j, w) {
-  const T = W1_OCW_TEXT; const msg = w1OcwStr(j.message); const told = j.otherAnswer === true ? T.other : j.customerTold === true ? T.told : j.customerTold === false ? T.notTold : ''; const a = j.amounts && typeof j.amounts === 'object' ? j.amounts : {}; const cur = a.currency || w.currency; const has = function (v) { return v !== null && v !== undefined && v !== '' && isFinite(Number(v)); };
+  const T = W1_OCW_TEXT; const msg = w1OcwStr(j.message); const told = j.otherAnswer === true ? T.other : j.customerTold === true ? T.told : j.customerTold === false ? T.notTold : ''; const a = j.amounts && typeof j.amounts === 'object' ? j.amounts : {}; const cur = a.currency || j.currency || w.currency; const has = function (v) { return v !== null && v !== undefined && v !== '' && isFinite(Number(v)); };
   if (j.ok === true) {
     if (j.done === true) { const c = j.cancelled === true || (j.cancelled === undefined && w.cancel === true); const paid = has(a.paid) && Number(a.paid) > (c ? 0 : has(a.new_total) ? Number(a.new_total) : Infinity); return [c ? T.cancelled : T.done, !c && has(a.new_total) ? T.doneTotal.replace('{p}', w1OcwMoney(a.new_total, cur)) : '', told, paid ? T.paid.replace('{p}', w1OcwMoney(a.paid, cur)) : ''].filter(Boolean).join(' '); }
     const known = { declined: T.declined, too_late: T.tooLate, ask_customer: T.askCustomer }[j.outcome]; return known ? [known, j.outcome === 'ask_customer' && j.customerTold !== false ? '' : told].filter(Boolean).join(' ') : (msg || T.notDone);
@@ -30265,7 +30265,7 @@ function w1OcwSay(j, w) {
 }
 function w1OcwLines(v) { return Array.isArray(v) ? v.map(w1OcwStr).filter(Boolean).join(', ') : w1OcwStr(v); }
 // The total that stands on the card, or null: a Yes takes it back to the page, so a price that changed meanwhile is never agreed to.
-function w1OcwTotal(w, v) { return w.cancel || v === null || v === undefined || v === '' || !isFinite(Number(v)) ? null : v; }
+function w1OcwTotal(w, v) { return w.cancel || v === null || v === undefined || v === '' || !isFinite(Number(v)) ? null : Number(v); }
 // What the app keeps about a card (prices asked, only Yes) belongs to this wish on this state of the order; when either changes, it is gone.
 function w1OcwId(w) { return [w.orderId, w.changeId, w1OcwStr(w.seen)].join('|'); }
 // The two shipping prices of one change, each with the total it gives; the same words on the card and after a Yes.
