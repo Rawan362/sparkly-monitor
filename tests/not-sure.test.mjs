@@ -125,3 +125,8 @@ test('Edit order sends what the form was opened with; another order by now is no
   await load(o, { message: 'Test: could not be read' }); await x.page.evaluate(() => saveManualOrder()); assert.equal(saves()[2], undefined);   // lines that were not read are never sent as "no lines"
   await x.page.evaluate(() => openOrderCreateForm()); await sell(x, 1); assert.equal(saves()[3], undefined); await x.page.close();
 });
+test('Edit order: a first save without an answer, then "changed": never said that nothing was saved', { skip }, async () => {
+  let answer = LOST; const x = await open({ 'seller-orders': () => answer }); await x.page.evaluate(() => openOrderCreateForm()); assert.deepEqual(await sell(x, 1, 'o1'), []); answer = { ok: false, error: 'changed', changedSince: true, message: 'x' }; await sell(x, 1, 'o1');
+  assert.match(x.dialogs[1], /That may be your own first save/); assert.ok(!/Nothing of yours/.test(x.dialogs[1])); await x.page.evaluate(async () => { w1SfAsk = async (a, b) => { window.__help = b; return ''; }; await saveManualOrder(); }); assert.match(await x.page.evaluate(() => window.__help), /That may be your own first save/);
+  await x.page.evaluate(() => openOrderCreateForm()); await sell(x, 1, 'o2'); assert.match(x.dialogs[2], /Nothing of yours was saved/); await x.page.close();
+});
