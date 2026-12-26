@@ -11,6 +11,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -20,7 +21,7 @@ try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch 
 const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
-test('this test file and the new block are ASCII; the door call sends no seller id and not the public key; the block reads nothing directly; the 12 reads use the helper', () => {
+test('this test file and the new block are ASCII; the door call sends no seller id and not the public key; the block reads nothing directly; the 13 reads use the helper', () => {
   assert.equal([...fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')].filter((c) => c.charCodeAt(0) > 127).length, 0);
   const a = html.indexOf('w1-debts-reads:js:start'); const b = html.indexOf('w1-debts-reads:js:end');
   assert.ok(a > 0 && b > a);
@@ -29,7 +30,7 @@ test('this test file and the new block are ASCII; the door call sends no seller 
   assert.ok(!/fetch\(SUPABASE_URL|apikey/.test(block), 'the block makes no direct read of its own');
   const call = block.slice(block.indexOf('async function w1RdTry'), block.indexOf('// A drop-in'));
   assert.ok(!/seller/i.test(call.replace(/Seller Debts Reads|SELLER_DEBTS_READS_URL|seller-debts-reads|no_seller/g, '')) && !/SUPABASE_ANON_KEY/.test(call));
-  assert.equal((html.match(/w1RdFetch\(SUPABASE_URL/g) || []).length, 12);
+  assert.equal((html.match(/w1RdFetch\(SUPABASE_URL/g) || []).length, 13);
 });
 
 function makeServer() {
@@ -45,7 +46,7 @@ function makeServer() {
   });
 }
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 async function open(ctl, token) {

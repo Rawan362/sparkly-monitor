@@ -22,7 +22,7 @@ test('this test file has only ASCII; the door address is unchanged; both calls g
   assert.equal([...fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')].filter((c) => c.charCodeAt(0) > 127).length, 0);
   assert.ok(html.includes("const ANSWER_INBOX_WEBHOOK_URL = 'https://sparklly.site/webhook/answer-inbox-question';"));
   assert.equal((html.match(/fetch\(ANSWER_INBOX_WEBHOOK_URL/g) || []).length, 2, 'still exactly two calls');
-  assert.equal((html.match(/w1InboxToken\(\)/g) || []).length, 3, 'the helper and its two uses');
+  assert.equal((html.match(/w1InboxToken\(\)/g) || []).length, 4, 'the helper and its three uses (two answers, one draft)');
   const h = html.slice(html.indexOf('async function w1InboxToken'), html.indexOf('async function w1InboxToken') + 200);
   assert.ok(!/[^\x00-\x7f]/.test(h) && !/console\./.test(h) && !/localStorage|sessionStorage/.test(h));
 });

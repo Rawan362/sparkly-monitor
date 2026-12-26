@@ -8476,9 +8476,11 @@ window.deleteMessage = function(id, table) {
     },
     {
       icon: '<path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/>',
-      label: 'Delete for everyone',
+      label: 'Delete from Sparkly',
       danger: true,
       action: async () => {
+        // Only a message of a customer chat exists on WhatsApp; the assistant chat (seller_web_chat_log) does not.
+        if (table === 'conversations' && !confirm('The customer can still see this message on WhatsApp.')) return;
         try {
           await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
             method: 'DELETE',
@@ -12734,7 +12736,7 @@ async function recordOrderPayment(orderId, mode, value) {
   const delta = Math.round((newTotal - old) * 100) / 100;
   if (Math.abs(delta) < 0.005) return { changed: false, newTotal };
   const payments = (Array.isArray(cur.payments) ? cur.payments : []).concat([{ date: new Date().toISOString(), amount: delta, tz: (function(){ try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ''; } })() }]);
-  const r = await w1OrRun('recordPayment', { orderId: orderId, amountReceived: newTotal, tz: payments[payments.length - 1].tz || '' }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + orderId, { method: 'PATCH', headers: H, body: JSON.stringify({ amount_received: newTotal, payments }) }); });
+  const r = await w1OrRun('recordPayment', { orderId: orderId, amountReceived: newTotal, tz: payments[payments.length - 1].tz || undefined }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + orderId, { method: 'PATCH', headers: H, body: JSON.stringify({ amount_received: newTotal, payments }) }); });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return { changed: true, newTotal, tot };
 }
@@ -13096,7 +13098,7 @@ window.submitBoxShipping = async function(orderId, input, free, btn) {
     await loadOrdersBox();
   } catch (e) {
     debugLog('submitBoxShipping failed: ' + (e && e.message));
-    alert(obT('Could not save the shipping price: ', 'تعذر حفظ سعر الشحن: ') + (e && e.message ? e.message : 'unknown error'));
+    alert(e && e.w1Whole ? e.message : obT('Could not save the shipping price: ', 'تعذر حفظ سعر الشحن: ') + (e && e.message ? e.message : 'unknown error'));
     if (btn) btn.disabled = false;
   }
 };
@@ -14042,7 +14044,7 @@ window.submitShippingPrice = async function(notifId, orderId, free) {
   try {
     const headers = { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' };
     // Only an order that is still waiting can be completed, so a double tap or a stale screen changes nothing.
-    const r = await w1OrRun('submitShipping', { orderId: orderId, shippingCost: amount, notificationId: notifId }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING', {
+    const r = await w1OrRun('submitShipping', { orderId: orderId, shippingCost: amount, notificationId: String(notifId) }, function() { return fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING', {
       method: 'PATCH', headers, body: JSON.stringify({ shipping_cost: amount, shipping_confirmed: true })
     }); }, ['not_waiting']);
     const rows = r.ok ? await r.json() : null;
@@ -14055,7 +14057,7 @@ window.submitShippingPrice = async function(notifId, orderId, free) {
     showBizSaveHint && showBizSaveHint();
   } catch (e) {
     debugLog('submitShippingPrice failed: ' + (e && e.message));
-    alert('Could not save the shipping price: ' + (e && e.message ? e.message : 'unknown error'));
+    alert(e && e.w1Whole ? e.message : 'Could not save the shipping price: ' + (e && e.message ? e.message : 'unknown error'));
   }
 };
 
@@ -14462,8 +14464,11 @@ window.agentSaveAdjust = async function() {
     const m = q.meta || {};
     if (wantSend && !agentDraftReady) {
       btn.textContent = 'Writing the message...';
-      const res = await fetch(BUSINESS_CHAT_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: SELLER_CHAT_ID, action: 'compose_correction', customerText: m.customer_text || '', wrongText: m.wrong_text || '', instruction, sentWrong: !!m.sent_wrong, chatHistory: [] }) });
+      const draftBody = { chatId: SELLER_CHAT_ID, action: 'compose_correction', customerText: m.customer_text || '', wrongText: m.wrong_text || '', instruction, sentWrong: !!m.sent_wrong, chatHistory: [] };
+      const draftToken = await w1InboxToken(); if (draftToken) draftBody.token = draftToken;
+      const res = await fetch(BUSINESS_CHAT_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draftBody) });
       const data = await res.json();
+      if (data && data.error) throw new Error(typeof data.reply === 'string' && data.reply ? data.reply : 'The agent could not write the message. Untick "send" to only save your adjustment.');   // a refusal is never a message for the customer
       if (!data || !data.reply) throw new Error('The agent could not write the message. Untick "send" to only save your adjustment.');
       document.getElementById('inbox-agent-draft').value = data.reply;
       document.getElementById('inbox-agent-draft-wrap').style.display = 'block';
@@ -20170,7 +20175,7 @@ async function w1BcTry(door, action, extra) {
   if (!j || j.ok !== true) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') { W1_BC.paused[door] = Date.now() + W1_BC_PAUSE_MS; return null; }
-    throw new Error(code === 'not_logged_in' ? W1_BC_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_BC_TEXT.failed));
+    const err = new Error(code === 'not_logged_in' ? W1_BC_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_BC_TEXT.failed)); err.code = code; err.undoId = j && j.undoId; throw err;
   }
   return j;
 }
@@ -23053,7 +23058,7 @@ async function w1OrCall(action, extra) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1OrNotAvailable();
     const err = new Error(code === 'not_logged_in' ? W1_OR_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_OR_TEXT.failed));
-    err.code = code; throw err;
+    err.code = code; err.body = j; throw err;
   }
   return j;
 }
@@ -24272,7 +24277,7 @@ async function w1ChCall(action, extra) {
     const code = j && (j.error || j.code);
     if (code === 'not_available') throw w1ChNotAvailable();
     const err = new Error(code === 'not_logged_in' ? W1_CH_TEXT.relogin : (j && typeof j.message === 'string' && j.message ? j.message : W1_CH_TEXT.failed));
-    err.code = code; throw err;
+    err.code = code; err.undoId = j && j.undoId; throw err;
   }
   return j;
 }
@@ -27345,7 +27350,7 @@ async function w1AsCall(action, extra) {
     if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1AsSafe(j.message, 400) };
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: w1AsSafe(j.message, 400), retryAfterSeconds: j.retryAfterSeconds };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -28838,5 +28843,701 @@ window.w1MdOpen = w1MdOpen;
 })();
 </script>
 <!-- w1-market-defaults:js:end -->
+<!-- w1-shipping-lost:js:start - A shipping price whose answer was lost: the order is read again first, so it is never saved (and the invoice never sent) twice -->
+<script>
+// When the answer to a shipping price does not come back, the price may or may not be saved. Switch ON: the order is read (twice, a moment apart) and the seller is told which it is. Nothing is sent a
+// second time by itself. If it is not saved, the seller's own next tap reads the order again and then saves it the older way, only while the order still waits AND has no confirmed price.
+const W1_SL = { waitMs: 3000, lost: {} };   // switched together with the door answers below (W1_DR.flag)
+const W1_SL_TEXT = {
+  notSaved: 'The shipping price is not saved, and nothing was sent to the customer. Tap the button again to save it.',
+  unsure: 'No answer came back, so we do not know yet if the shipping price was saved. Check your internet connection and tap the button again: the order is checked first, so the invoice cannot go out twice.',
+  other: 'This order already has a shipping price: '
+};
+function w1SlError(text) { const e = new Error(text); e.w1Whole = true; return e; }
+function w1SlRows(rows) { return { ok: true, status: 200, json: async function() { return rows; } }; }
+// 'saved' (this price), 'other' (another price), 'waiting', 'closed' (no longer waiting) or 'unknown' (could not be read).
+async function w1SlRead(orderId, cost) {
+  let o = null; try { const rows = await sb('orders?id=eq.' + encodeURIComponent(orderId) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=order_status,shipping_cost,shipping_confirmed&limit=1'); o = rows && rows[0]; } catch (e) { o = null; }
+  if (!o || typeof o.order_status !== 'string') return { state: 'unknown' };
+  if (o.shipping_confirmed === true) return { state: Number(o.shipping_cost) === Number(cost) ? 'saved' : 'other', cost: o.shipping_cost };
+  return { state: o.order_status === 'AWAITING_SHIPPING' ? 'waiting' : 'closed' };
+}
+function w1SlAnswer(orderId, s) {
+  if (s.state === 'unknown') throw w1SlError(W1_SL_TEXT.unsure);
+  if (s.state === 'waiting') throw w1SlError(W1_SL_TEXT.notSaved);
+  delete W1_SL.lost[orderId];
+  if (s.state === 'other') throw w1SlError(W1_SL_TEXT.other + s.cost);
+  return w1SlRows(s.state === 'saved' ? [{}] : []);
+}
+async function w1SlRun(before, action, extra, direct, emptyCodes) {
+  const id = String(extra.orderId); const cost = extra.shippingCost;
+  if (!W1_SL.lost[id]) {
+    try { return await before(action, extra, direct, emptyCodes); } catch (e) {
+      if (e && e.code && e.code !== 'save_failed' && e.code !== 'unsure') throw e;   // a clear refusal: nothing was saved
+      W1_SL.lost[id] = true;
+    }
+    let s = await w1SlRead(id, cost);
+    if (s.state === 'waiting') { await new Promise(function(ok) { setTimeout(ok, W1_SL.waitMs); }); s = await w1SlRead(id, cost); }
+    return w1SlAnswer(id, s);
+  }
+  const s = await w1SlRead(id, cost); if (s.state !== 'waiting') return w1SlAnswer(id, s);
+  let r; let rows;
+  try {
+    r = await fetch(SUPABASE_URL + '/rest/v1/orders?id=eq.' + encodeURIComponent(id) + '&seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&order_status=eq.AWAITING_SHIPPING&or=(shipping_confirmed.is.null,shipping_confirmed.is.false)', {
+      method: 'PATCH', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ shipping_cost: cost, shipping_confirmed: true })
+    });
+    if (!r.ok) return r;
+    rows = await r.json();
+  } catch (e) { throw w1SlError(W1_SL_TEXT.unsure); }
+  if (!rows || !rows.length) return w1SlAnswer(id, await w1SlRead(id, cost));   // saved by the first try in the meantime
+  delete W1_SL.lost[id]; return w1SlRows([{}]);
+}
+const w1SlBefore = w1OrRun;
+w1OrRun = async function(action, extra, direct, emptyCodes) {
+  if (!W1_DR.flag || action !== 'submitShipping' || !extra || !extra.orderId) return w1SlBefore(action, extra, direct, emptyCodes);
+  return w1SlRun(w1SlBefore, action, extra, direct, emptyCodes);
+};
+</script>
+<!-- w1-shipping-lost:js:end -->
+<!-- w1-door-answers:js:start - When a server page is off or gives no answer: the older way only when it is certain that nothing was sent, else the real reason -->
+<script>
+// A server page ("door") that is switched off can answer in a way the browser does not let the app read, which looked like "no internet". Switch ON, for every door in the two lists:
+//  - ask: these save things and have an older way. Before the first call (and again after onMs) the door gets an empty question with no login, which changes nothing. Off = nothing was sent, so the caller
+//    gets "not available" and uses its older way. On, but the answer of the real call is lost = it may be saved: the caller gets a plain refusal, so it never saves a second time by itself.
+//  - rest: after a call with no answer the same question tells an off door ("not available") from a broken connection (today's internet text).
+const W1_DR = {
+  flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
+  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent'],
+  rest: ['seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
+};
+const W1_DR_LOST = {
+  en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
+  ar: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0628\u0639\u062f \u0625\u0646 \u062a\u0645 \u0627\u0644\u062d\u0641\u0638. \u0623\u0639\u062f \u0627\u0644\u062a\u062d\u0645\u064a\u0644 \u0648\u062a\u062d\u0642\u0642 \u0642\u0628\u0644 \u0623\u0646 \u062a\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.',
+  es: 'No lleg\u00f3 respuesta, as\u00ed que a\u00fan no sabemos si se guard\u00f3. Recarga y comprueba antes de volver a intentarlo.',
+  fr: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas encore si c\u2019est enregistr\u00e9. Rechargez et v\u00e9rifiez avant de r\u00e9essayer.',
+  tr: 'Yan\u0131t gelmedi, bu y\u00fczden kaydedilip kaydedilmedi\u011fini hen\u00fcz bilmiyoruz. Tekrar denemeden \u00f6nce sayfay\u0131 yenileyip kontrol edin.'
+};
+const w1DrFetch = window.fetch.bind(window);
+function w1DrJson(status, body) { return new Response(JSON.stringify(body), { status: status, headers: { 'Content-Type': 'application/json' } }); }
+function w1DrOff() { return w1DrJson(503, { code: 'not_ready' }); }
+async function w1DrTimed(url, init) { const c = new AbortController(); const t = setTimeout(function() { c.abort(); }, W1_DR.waitMs); try { return await w1DrFetch(url, Object.assign({ signal: c.signal, cache: 'no-store' }, init)); } finally { clearTimeout(t); } }
+// 'on', 'off' (the server answers but this door does not) or 'offline' (the server does not answer at all).
+async function w1DrDoor(url) {
+  try { const r = await w1DrTimed(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); return r.status === 503 || r.status === 404 || r.status === 502 ? 'off' : 'on'; } catch (e) { /* asked below */ }
+  try { await w1DrTimed(W1_DR.site, { method: 'HEAD', mode: 'no-cors' }); return 'off'; } catch (e) { return 'offline'; }
+}
+async function w1DrSend(url, init, name) {
+  let action = ''; try { action = String(JSON.parse(init.body).action || ''); } catch (e) { action = ''; }
+  const ask = W1_DR.ask.indexOf(name) >= 0 && action !== 'mediaLinks';   // mediaLinks only reads: its older read may always run
+  if (ask && !(Date.now() - (W1_DR.on[name] || 0) < W1_DR.onMs)) {
+    const s = await w1DrDoor(url); if (s === 'off') return w1DrOff(); if (s === 'offline') throw new TypeError('Failed to fetch');   // nothing was sent
+    W1_DR.on[name] = Date.now();
+  }
+  try { const r = await w1DrFetch(url, init); if (r.status === 503 || r.status === 404 || r.status === 502) delete W1_DR.on[name]; return r; } catch (e) {
+    delete W1_DR.on[name]; if (name === 'seller-agent' || (e && e.name === 'AbortError')) throw e;   // the Agent chat has its own words for a lost answer and never repeats
+    if (ask) return w1DrJson(200, { ok: false, error: 'unsure', message: W1_DR_LOST[currentLang] || W1_DR_LOST.en });
+    if (await w1DrDoor(url) === 'off') return w1DrOff(); throw e;
+  }
+}
+window.fetch = function(url, init) {
+  const at = W1_DR.site + 'webhook/';
+  if (W1_DR.flag && typeof url === 'string' && url.indexOf(at) === 0 && init && init.method === 'POST' && !init.keepalive && typeof init.body === 'string') { const name = url.slice(at.length); if (W1_DR.ask.indexOf(name) >= 0 || W1_DR.rest.indexOf(name) >= 0) return w1DrSend(url, init, name); }
+  return w1DrFetch(url, init);
+};
+</script>
+<!-- w1-door-answers:js:end -->
+<!-- w1-debt-once:js:start - A debt payment is logged once: a one-time id, the payments are read before and after a lost answer, and a second tap never logs the same payment again -->
+<script>
+// Works only with the door answers switch (W1_DR.flag) ON too, because that one says for certain when nothing was sent. The door gets requestId, the same for every try of one payment, so it can ignore a repeat.
+const W1_DP = { flag: false, waitMs: 3000, tries: {}, now: null };
+const W1_DP_TEXT = {
+  en: { no: 'The payment is not saved. Tap the button again to save it.', unsure: 'We do not know yet if the payment was saved. Check your internet connection and tap the button again: the payments are checked first, so it is never saved twice.' },
+  ar: { no: '\u0644\u0645 \u062a\u064f\u062d\u0641\u0638 \u0627\u0644\u062f\u0641\u0639\u0629. \u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0644\u062d\u0641\u0638\u0647\u0627.', unsure: '\u0644\u0627 \u0646\u0639\u0631\u0641 \u0628\u0639\u062f \u0625\u0646 \u062d\u064f\u0641\u0638\u062a \u0627\u0644\u062f\u0641\u0639\u0629. \u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u062a\u0635\u0627\u0644 \u0627\u0644\u0625\u0646\u062a\u0631\u0646\u062a \u0648\u0627\u0636\u063a\u0637 \u0627\u0644\u0632\u0631 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649: \u0646\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u062f\u0641\u0639\u0627\u062a \u0623\u0648\u0644\u0627\u064b\u060c \u0644\u0630\u0644\u0643 \u0644\u0646 \u062a\u064f\u062d\u0641\u0638 \u0645\u0631\u062a\u064a\u0646.' },
+  es: { no: 'El pago no se guard\u00f3. Toca el bot\u00f3n otra vez para guardarlo.', unsure: 'A\u00fan no sabemos si el pago se guard\u00f3. Comprueba tu conexi\u00f3n y toca el bot\u00f3n otra vez: primero se revisan los pagos, as\u00ed que nunca se guarda dos veces.' },
+  fr: { no: 'Le paiement n\u2019est pas enregistr\u00e9. Appuyez \u00e0 nouveau sur le bouton pour l\u2019enregistrer.', unsure: 'Nous ne savons pas encore si le paiement est enregistr\u00e9. V\u00e9rifiez votre connexion et appuyez \u00e0 nouveau : les paiements sont v\u00e9rifi\u00e9s d\u2019abord, il n\u2019est donc jamais enregistr\u00e9 deux fois.' },
+  tr: { no: '\u00d6deme kaydedilmedi. Kaydetmek i\u00e7in d\u00fc\u011fmeye tekrar dokunun.', unsure: '\u00d6demenin kaydedilip kaydedilmedi\u011fini hen\u00fcz bilmiyoruz. \u0130nternet ba\u011flant\u0131n\u0131z\u0131 kontrol edip d\u00fc\u011fmeye tekrar dokunun: \u00f6nce \u00f6demeler kontrol edilir, bu y\u00fczden iki kez kaydedilmez.' }
+};
+function w1DpError(key) { return w1SwErr((W1_DP_TEXT[currentLang] || W1_DP_TEXT.en)[key]); }
+function w1DpId() { return window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); }
+// How many payments of this amount this customer has; null when that cannot be read.
+async function w1DpCount(phone, amount) {
+  try {
+    const r = await w1RdFetch(SUPABASE_URL + '/rest/v1/debt_payments?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&phone=eq.' + encodeURIComponent(phone) + '&select=amount,payment_date&order=payment_date.desc', { headers: { apikey: SUPABASE_ANON_KEY } });
+    if (!r.ok) return null; const rows = await r.json(); return Array.isArray(rows) ? rows.filter(function(x) { return Number(x.amount) === Number(amount); }).length : null;
+  } catch (e) { return null; }
+}
+async function w1DpSaved(t, phone, amount) { const n = await w1DpCount(phone, amount); return n === null ? null : n > t.before; }
+async function w1DpAfterLoss(t, phone, amount, text) {
+  let s = await w1DpSaved(t, phone, amount); if (s === false) { await new Promise(function(ok) { setTimeout(ok, W1_DP.waitMs); }); s = await w1DpSaved(t, phone, amount); }
+  if (s === true) { t.saved = true; return { ok: true }; }
+  if (s === false && text) throw w1SwErr(text); throw w1DpError(s === false ? 'no' : 'unsure');
+}
+async function w1DpLog(before, extra) {
+  const phone = extra.phone; const amount = extra.amount; const key = phone + '|' + amount; let t = W1_DP.tries[key];
+  if (!t || t.screen !== currentDebtDetailOrders) {   // a new payment: the debt screen was loaded again since the last try
+    const n = await w1DpCount(phone, amount); if (n === null) throw w1DpError('no');
+    t = W1_DP.tries[key] = { id: w1DpId(), before: n, screen: currentDebtDetailOrders, saved: false, sent: false };
+  } else if (!t.saved && t.sent) { const s = await w1DpSaved(t, phone, amount); if (s === null) throw w1DpError('unsure'); t.saved = s; }
+  W1_DP.now = key; if (t.saved) return { ok: true, undoId: t.undoId };
+  t.sent = true; let r;
+  try { r = await before('logDebtPayment', { phone: phone, amount: amount, requestId: t.id }); } catch (e) {
+    const lost = Object.keys(W1_DR_LOST).some(function(k) { return W1_DR_LOST[k] === e.message; }); return w1DpAfterLoss(t, phone, amount, lost ? '' : e.message);
+  }
+  if (r === null) {   // the door is off and nothing was sent: the older way, once
+    let d; try { d = await fetch(SUPABASE_URL + '/rest/v1/debt_payments', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' }, body: JSON.stringify({ seller_id: SELLER_CHAT_ID, phone: phone, amount: amount, payment_date: new Date().toISOString() }) }); } catch (e) { return w1DpAfterLoss(t, phone, amount, ''); }
+    if (!d.ok) throw w1DpError('no');
+  }
+  t.saved = true; t.undoId = r && r.undoId; return { ok: true, undoId: t.undoId };
+}
+const w1DpBefore = w1SwTry;
+w1SwTry = async function(action, extra) { return W1_DP.flag && W1_DR.flag && action === 'logDebtPayment' ? w1DpLog(w1DpBefore, extra) : w1DpBefore(action, extra); };
+// The payment is finished when the orders were updated too. If that part failed, the next tap goes on with the orders and does not log the payment again.
+const w1DpOrder = recordOrderPayment;
+recordOrderPayment = async function() { try { return await w1DpOrder.apply(this, arguments); } catch (e) { if (W1_DP.now && W1_DP.tries[W1_DP.now]) W1_DP.tries[W1_DP.now].stopped = true; throw e; } };
+const w1DpRecord = window.recordDebtPayment;
+window.recordDebtPayment = async function() {
+  W1_DP.now = null; const r = await w1DpRecord.apply(this, arguments); const t = W1_DP.now && W1_DP.tries[W1_DP.now];
+  if (t && t.saved && !t.stopped) delete W1_DP.tries[W1_DP.now]; if (t) t.stopped = false; W1_DP.now = null; return r;
+};
+</script>
+<!-- w1-debt-once:js:end -->
+<!-- w1-meta-busy:js:start - Ads setup and Ads changes: show the "Meta is busy" words of the door and hold the buttons until the wait is over -->
+<script>
+// The doors seller-ads-setup and seller-ads-changes (F2, switch ADS_META_READ_REUSE) may answer { ok:false, code:'meta_busy', message, retryAfterSeconds }.
+// Then the message is shown as it is, the steps and ticks stay as they were, and the buttons that ask Meta again are held until the wait is over.
+// Nothing is ever sent again by itself. Confirm and Cancel of an open change are not held. With the switch off both screens work exactly as before.
+const W1_MB = { flag: false, code: 'meta_busy', maxWait: 3600, as: { until: 0, answer: null, timer: 0 }, acg: { until: 0, answer: null, timer: 0 } };
+const W1_MB_TEXT = { again: 'Try again', busy: 'Facebook is busy with too many requests right now. Nothing was changed. Try again in a moment.' };
+function w1MbWaiting(k) { return W1_MB.flag && Date.now() < W1_MB[k].until; }
+function w1MbWords(r) { return r && typeof r.message === 'string' && r.message ? r.message.slice(0, 400) : W1_MB_TEXT.busy; }
+function w1MbButtons(k) {
+  if (k === 'as') return Array.from(document.querySelectorAll('#w1-as-card button'));
+  const keep = [W1_ACG_TEXT.cancel, W1_ACG_TEXT.refresh]; const panel = document.getElementById('w1-acg-panel');
+  return Array.from(document.querySelectorAll('[data-w1-acg]')).filter(function (b) { return keep.indexOf(b.getAttribute('data-w1-acg')) < 0 && !(panel && panel.contains(b)); });
+}
+// Holds the buttons that are on the screen now; only a button held here is freed again.
+function w1MbHold(k) { if (w1MbWaiting(k)) w1MbButtons(k).forEach(function (b) { if (!b.disabled) { b.disabled = true; b.setAttribute('data-w1-mb', k); } }); }
+function w1MbFree(k) { document.querySelectorAll('[data-w1-mb="' + k + '"]').forEach(function (b) { b.disabled = false; b.removeAttribute('data-w1-mb'); }); }
+function w1MbNote(k, r) {
+  const s = Number(r.retryAfterSeconds); const wait = Math.min(isFinite(s) && s > 0 ? s : 1, W1_MB.maxWait) * 1000; const st = W1_MB[k];
+  st.until = Date.now() + wait; st.answer = r; clearTimeout(st.timer); st.timer = setTimeout(function () { st.until = 0; w1MbFree(k); }, wait);
+}
+(function () {
+  const asCall = window.w1AsCall; const asLoad = window.w1AsLoad; const asMsg = window.w1AsMsg; const asPage = window.w1AsPageNote;
+  if ([asCall, asLoad, asMsg, asPage].every(function (f) { return typeof f === 'function'; })) {
+    window.w1AsCall = async function () {
+      if (w1MbWaiting('as')) return W1_MB.as.answer;
+      const r = await asCall.apply(this, arguments); if (W1_MB.flag && r && r.code === W1_MB.code) w1MbNote('as', r); return r;
+    };
+    // A busy Meta is not a wrong step: the words are not red.
+    window.w1AsMsg = function (text, isError) { const out = asMsg.call(this, text, isError && !w1MbWaiting('as')); w1MbHold('as'); return out; };
+    window.w1AsPageNote = function (text, isError, more) { const busy = w1MbWaiting('as') && text === W1_AS_TEXT.pagesFail; const out = asPage.call(this, busy ? w1MbWords(W1_MB.as.answer) : text, isError && !busy, more); w1MbHold('as'); return out; };
+    // The first check was busy: the older code hides the whole card. Here the card says why, with Try again.
+    window.w1AsLoad = async function () {
+      const out = await asLoad.apply(this, arguments); const card = document.getElementById('w1-as-card');
+      if (!w1MbWaiting('as') || W1_AS.off || !card || card.style.display !== 'none') return out;
+      card.textContent = ''; card.style.display = ''; card.setAttribute('data-state', 'busy'); card.appendChild(w1AsEl('div', W1_AS_TEXT.title, 'font-weight:600;font-size:15px;'));
+      const msg = w1AsEl('div', '', 'font-size:13px;margin:6px 0;min-height:18px;'); msg.id = 'w1-as-msg'; msg.setAttribute('role', 'status'); card.appendChild(msg);
+      card.appendChild(w1AsBtn(W1_MB_TEXT.again, function () { w1AsRun({}); })); window.w1AsMsg(w1MbWords(W1_MB.as.answer), false); return out;
+    };
+  }
+  const cgCall = window.w1AcgCall; const cgText = window.w1AcgErrorText; const cgMsg = window.w1AcgMsg;
+  if ([cgCall, cgText, cgMsg].every(function (f) { return typeof f === 'function'; })) {
+    window.w1AcgCall = async function (action) {
+      if (action === 'prepare' && w1MbWaiting('acg')) return W1_MB.acg.answer;
+      const r = await cgCall.apply(this, arguments); if (W1_MB.flag && r && r.code === W1_MB.code) w1MbNote('acg', r); return r;
+    };
+    window.w1AcgErrorText = function (r) { return W1_MB.flag && r && r.code === W1_MB.code ? w1MbWords(r) : cgText.apply(this, arguments); };
+    window.w1AcgMsg = function () { const out = cgMsg.apply(this, arguments); w1MbHold('acg'); return out; };
+  }
+})();
+</script>
+<!-- w1-meta-busy:js:end -->
+<!-- w1-order-shipping:js:start - Order shipping window: orders by shipping status, label and invoice in one print, help with a problem parcel (F3a's doors) -->
+<style>
+/* w1-order-shipping:css:start */
+#w1os-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1os-overlay.open { display: flex; }
+#w1os-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+#w1os-head { display: flex; align-items: center; gap: 8px; }
+#w1os-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1os-tabs, .w1os-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.w1os-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; padding: 8px 14px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.w1os-btn:disabled { opacity: 0.5; cursor: default; }
+.w1os-btn[aria-pressed="true"], .w1os-btn.main { border: 2px solid var(--accent, var(--text)); }
+#w1os-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+#w1os-note.err { color: var(--danger, var(--text)); }
+#w1os-body { display: flex; flex-direction: column; gap: 8px; }
+.w1os-card { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.w1os-sub { font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
+.w1os-bad { color: var(--danger, var(--text)); overflow-wrap: anywhere; }
+.w1os-pick { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.w1os-pick input { width: 22px; height: 22px; }
+.w1os-in { width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line, var(--border)); border-radius: 10px; background: transparent; color: var(--text); font: inherit; }
+/* w1-order-shipping:css:end */
+</style>
+<script>
+// Doors (F3a, branch claude/shipping-finish, all off): shipping-order-flow { action:'list', filter, limit } -> { counts, orders }; shipping-carrier-api { action:'printPack', connectionId, orderIds } and
+// { action:'parcelHelp', connectionId, trackingNumber } -> { status, problem, fixes, notes, contact }. A fix is started with the body the door gave; it answers with a preview and a one-use token, and only the
+// seller's Confirm on that preview does it, once. No seller id is sent. Nothing is saved on this device.
+const W1_OS = { flag: false, seq: 0, tab: 'all', busy: false, picked: {}, urls: [] };
+const W1_OS_DOOR = {
+  base: 'https://sparklly.site/webhook/', flow: 'shipping-order-flow', carrier: 'shipping-carrier-api', actions: 'shipping-actions', limit: 50, maxPrint: 20,
+  tabs: ['all', 'waiting', 'sent', 'on_the_way', 'problem', 'delivered'], asks: { addressText: { area: true, max: 400 }, date: { type: 'date', max: 10 } }
+};
+const W1_OS_TEXT = {
+  title: 'Order shipping', open: 'Order shipping...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...',
+  tabs: { all: 'All', waiting: 'Waiting', sent: 'Sent', on_the_way: 'On the way', problem: 'Problem', delivered: 'Delivered' },
+  none: 'No orders here.', more: 'Only the newest are shown.', order: 'Order: ', tracking: 'Parcel number: ', updated: 'Last update: ', cash: 'Cash to collect: ', fee: 'The shipping company charges: ', carrierCash: 'Cash at the shipping company: ', notFinal: ' (can still change)',
+  problems: { refused: 'The customer refused the parcel.', not_reachable: 'The customer could not be reached.', wrong_address: 'The address is wrong or not found.', returned: 'The parcel came back.', failed_attempt: 'The delivery was tried and did not work.', on_hold: 'The shipping company is holding the parcel.', stuck: 'No news for a long time.', delayed: 'Later than expected.', needs_adjustment: 'The shipping company needs something from you.', unknown: 'The shipping company sent a status we do not know yet.' },
+  says: 'The shipping company says: ', help: 'Help with this parcel', print: 'Print label and invoice', printMany: 'Print the ticked orders', pickMax: 'Tick at most 20 orders at a time.', pick: 'Tick to print',
+  printTitle: 'Print', openBoth: 'Open label and invoice', openLabel: 'Open label', openInvoice: 'Open invoice', ownLabel: 'Label of the shipping company', noPrint: 'There is nothing to print for this order yet.',
+  canDo: 'What you can do', contact: 'Contact the shipping company', next: 'Continue', confirm: 'Confirm', cancel: 'Go back', check: 'Check before you confirm', carrierSends: 'This is sent to the shipping company when you confirm.', closes: 'This closes the parcel as returned. Nothing is sent to the shipping company.',
+  asks: { addressText: 'New address', date: 'New delivery date' }, choose: 'Choose...', fillAll: 'Fill in every box first.', editHelp: 'Fill in only what should change. Empty boxes stay as they are.', editNone: 'Change at least one box first.', needed: ' (needed)', needFill: 'Fill in every box marked as needed.', cityFirst: 'Choose the city first',
+  outcomes: { marked: 'Done. The parcel is marked as returned.', unchanged: 'Nothing changed: the parcel was already marked.' },
+  unsure: 'We do not know if it worked. Check the parcel before you try again.', off: 'This is not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'That did not work. Nothing was changed. Try again.'
+};
+function w1OsEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1OsBtn(text, fn, name) { const b = w1OsEl('button', text, 'w1os-btn'); b.type = 'button'; if (name) b.setAttribute('data-w1os', name); b.addEventListener('click', fn); return b; }
+function w1OsStr(v, n) { return typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n || 400) : ''; }
+function w1OsNote(t, bad) { const n = document.getElementById('w1os-note'); if (n) { n.textContent = t || ''; n.className = bad ? 'err' : ''; } }
+function w1OsDate(v) { const d = new Date(v); return !v || isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
+function w1OsLink(href, text, name) { const ok = /^(https:\/\/|tel:|mailto:)/i.test(w1OsStr(href, 2000)); if (!ok) return null; const a = w1OsEl('a', text, 'w1os-btn'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('data-w1os', name); return a; }
+// The door's answer, or an Error with plain words. sent:true on the error means that the request may have arrived.
+async function w1OsCall(door, body) {
+  const fail = function (m, sent) { const e = new Error(m); e.sent = sent === true; return e; };
+  const token = await getValidAuthToken(); if (!token) throw fail(W1_OS_TEXT.relogin);
+  let r; try { r = await fetch(W1_OS_DOOR.base + door, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: token })) }); } catch (e) { throw fail(W1_OS_TEXT.noConnection, true); }
+  if (r.status === 404 || r.status === 503) throw fail(W1_OS_TEXT.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object') throw fail(r.status === 502 ? W1_OS_TEXT.off : W1_OS_TEXT.failed, true);
+  if (j.ok === true) return j;
+  if (j.error === 'bad_action' || j.error === 'not_enabled') throw fail(W1_OS_TEXT.off);
+  const no = fail(j.error === 'not_logged_in' ? W1_OS_TEXT.relogin : w1OsStr(j.message) || W1_OS_TEXT.failed, j.error === 'failed'); no.body = j; throw no;
+}
+// One view at a time: an answer that comes after the seller went somewhere else is not drawn.
+async function w1OsView(load, draw, back) {
+  const body = document.getElementById('w1os-body'); if (!body) return; const seq = ++W1_OS.seq;
+  body.textContent = ''; w1OsNote(W1_OS_TEXT.loading, false); W1_OS.urls.splice(0).forEach(function (u) { URL.revokeObjectURL(u); });
+  document.getElementById('w1os-back').style.display = back ? '' : 'none'; document.getElementById('w1os-tabs').style.display = back ? 'none' : '';
+  try { const j = await load(); if (seq !== W1_OS.seq) return; w1OsNote('', false); draw(j, body); } catch (e) { if (seq === W1_OS.seq) w1OsNote(e.message || W1_OS_TEXT.failed, true); }
+}
+function w1OsDrawTabs(counts) {
+  const box = document.getElementById('w1os-tabs'); box.textContent = '';
+  W1_OS_DOOR.tabs.forEach(function (t) { const n = counts && typeof counts[t] === 'number' ? ' (' + counts[t] + ')' : ''; const b = w1OsBtn(W1_OS_TEXT.tabs[t] + n, function () { w1OsList(t); }, 'tab-' + t); b.setAttribute('aria-pressed', t === W1_OS.tab ? 'true' : 'false'); box.appendChild(b); });
+}
+function w1OsList(tab) {
+  W1_OS.tab = tab; W1_OS.picked = {}; w1OsDrawTabs(null);
+  return w1OsView(function () { return w1OsCall(W1_OS_DOOR.flow, { action: 'list', filter: tab, limit: W1_OS_DOOR.limit }); }, function (j, body) {
+    w1OsDrawTabs(j.counts); const rows = Array.isArray(j.orders) ? j.orders.filter(function (o) { return o && w1OsStr(o.orderId); }) : [];
+    if (!rows.length) { body.appendChild(w1OsEl('p', W1_OS_TEXT.none, 'w1os-sub')); return; }
+    if (rows.some(function (o) { return o.connectionId && o.trackingNumber; })) { const p = w1OsBtn(W1_OS_TEXT.printMany, function () { w1OsPrint(Object.keys(W1_OS.picked).map(function (k) { return W1_OS.picked[k]; })); }, 'print-many'); p.disabled = true; body.appendChild(p); }
+    rows.forEach(function (o) { body.appendChild(w1OsRow(o)); });
+    if (j.truncated === true) body.appendChild(w1OsEl('p', W1_OS_TEXT.more, 'w1os-sub'));
+  }, false);
+}
+function w1OsRow(o) {
+  const T = W1_OS_TEXT; const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); const id = w1OsStr(o.orderId, 80); const line = function (t, cls) { if (t) c.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
+  line(T.order + id + ' | ' + (T.tabs[o.status] || w1OsStr(o.status, 40)), 'w1os-main'); if (o.trackingNumber) line(T.tracking + w1OsStr(o.trackingNumber, 128)); if (o.updatedAt) line(T.updated + w1OsDate(o.updatedAt));
+  if (o.cod && typeof o.cod === 'object') line(T.cash + w1OsStr(o.cod.amount, 40) + ' ' + w1OsStr(o.cod.currency, 10));
+  const m = o.carrierMoney; if (m && typeof m === 'object') { const cur = ' ' + w1OsStr(m.currency, 10); line(T.fee + w1OsStr(m.fee, 40) + cur + (m.final === true ? '' : T.notFinal)); if (m.cash !== undefined) line(T.carrierCash + w1OsStr(m.cash, 40) + cur); (Array.isArray(m.notes) ? m.notes : []).slice(0, 5).forEach(function (n) { line(w1OsStr(n)); }); }
+  const p = o.problem; if (p && typeof p === 'object') { line(w1OsStr(p.notice) || T.problems[p.code] || T.problems.unknown, 'w1os-bad'); if (p.reason) line(T.says + w1OsStr(p.reason, 200)); }
+  (Array.isArray(o.warnings) ? o.warnings : []).slice(0, 5).forEach(function (w) { line(w1OsStr(w), 'w1os-bad'); });
+  if (!o.connectionId || !o.trackingNumber) return c;
+  const lab = w1OsEl('label', '', 'w1os-pick'); const tick = document.createElement('input'); tick.type = 'checkbox';
+  tick.addEventListener('change', function () {
+    if (tick.checked && Object.keys(W1_OS.picked).length >= W1_OS_DOOR.maxPrint) { tick.checked = false; w1OsNote(T.pickMax, true); return; }
+    if (tick.checked) W1_OS.picked[id] = o; else delete W1_OS.picked[id]; w1OsNote('', false); const b = document.querySelector('[data-w1os="print-many"]'); if (b) b.disabled = !Object.keys(W1_OS.picked).length;
+  });
+  lab.appendChild(tick); lab.appendChild(w1OsEl('span', T.pick)); c.appendChild(lab);
+  const bar = w1OsEl('div', '', 'w1os-bar'); bar.appendChild(w1OsBtn(T.print, function () { w1OsPrint([o]); }, 'print')); bar.appendChild(w1OsBtn(T.help, function () { w1OsHelp(o); }, 'help')); c.appendChild(bar); return c;
+}
+// Printing: one call per shipping company. Every order says what is there, what is missing and why.
+function w1OsPrint(list) {
+  if (!list.length) return; const T = W1_OS_TEXT; const groups = {}; list.forEach(function (o) { (groups[o.connectionId] = groups[o.connectionId] || []).push(String(o.orderId)); });
+  return w1OsView(async function () {
+    const all = []; for (const c of Object.keys(groups)) { try { all.push(await w1OsCall(W1_OS_DOOR.carrier, { action: 'printPack', connectionId: c, orderIds: groups[c] })); } catch (e) { all.push({ message: e.message, bad: true }); } } return all;
+  }, function (all, body) {
+    body.appendChild(w1OsEl('h3', T.printTitle));
+    all.forEach(function (j) {
+      if (j.message) body.appendChild(w1OsEl('p', w1OsStr(j.message), j.bad ? 'w1os-bad' : 'w1os-sub'));
+      (Array.isArray(j.orders) ? j.orders : []).forEach(function (o) {
+        const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); c.appendChild(w1OsEl('div', T.order + w1OsStr(o.orderId, 80))); const bar = w1OsEl('div', '', 'w1os-bar'); const pages = Array.isArray(o.pages) ? o.pages : [];
+        const url = w1OsPdf(o.pdfBase64); if (url) { const a = w1OsEl('a', pages.indexOf('invoice') >= 0 ? T.openBoth : T.openLabel, 'w1os-btn main'); a.href = url; a.target = '_blank'; a.setAttribute('data-w1os', 'pdf'); bar.appendChild(a); }
+        if (pages.indexOf('invoice') < 0 || !url) { const i = w1OsLink(o.invoiceUrl, T.openInvoice, 'invoice'); if (i) bar.appendChild(i); }
+        const own = w1OsLink(o.link, T.ownLabel, 'own-label'); if (own) bar.insertBefore(own, bar.firstChild);
+        (Array.isArray(o.problems) ? o.problems : []).forEach(function (p) { if (p && p.message) c.appendChild(w1OsEl('div', w1OsStr(p.message), 'w1os-bad')); }); (Array.isArray(o.notes) ? o.notes : []).forEach(function (n) { c.appendChild(w1OsEl('div', w1OsStr(n), 'w1os-sub')); });
+        if (bar.firstChild) c.appendChild(bar); else c.appendChild(w1OsEl('div', T.noPrint, 'w1os-sub')); body.appendChild(c);
+      });
+    });
+  }, true);
+}
+function w1OsPdf(b64) {
+  if (typeof b64 !== 'string' || !b64) return ''; try { const s = atob(b64); if (s.slice(0, 5) !== '%PDF-') return ''; const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); W1_OS.urls.push(url); return url; } catch (e) { return ''; }
+}
+function w1OsHelp(o, after) {
+  const T = W1_OS_TEXT;
+  return w1OsView(function () { return w1OsCall(W1_OS_DOOR.carrier, { action: 'parcelHelp', connectionId: o.connectionId, trackingNumber: o.trackingNumber }); }, function (j, body) {
+    if (after) w1OsNote(after.text, after.bad); const add = function (t, cls) { if (t) body.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
+    add(T.tracking + w1OsStr(j.trackingNumber, 128), 'w1os-main'); const st = j.status || {}; const p = j.problem;
+    add(p ? w1OsStr(p.text) : w1OsStr(st.text), p ? 'w1os-bad' : ''); const said = w1OsStr(p && p.reason) || w1OsStr(st.carrierWords); if (said) add(T.says + said);
+    const fixes = (Array.isArray(j.fixes) ? j.fixes : []).filter(w1OsCanFix); if (fixes.length) add(T.canDo, 'w1os-main');
+    fixes.forEach(function (f) { const b = w1OsBtn(w1OsStr(f.text), function () { w1OsFix(o, f); }, 'fix-' + w1OsStr(f.id, 40)); body.appendChild(b); });
+    (Array.isArray(j.notes) ? j.notes : []).forEach(function (n) { add(w1OsStr(n)); });
+    const c = j.contact || {}; add(T.contact, 'w1os-main'); add(w1OsStr(c.text)); const bar = w1OsEl('div', '', 'w1os-bar');
+    (Array.isArray(c.ways) ? c.ways : []).forEach(function (w) { const a = w ? w1OsLink(w.href, w1OsStr(w.kind, 20) + ': ' + w1OsStr(w.value, 200), 'way') : null; if (a) bar.appendChild(a); }); if (bar.firstChild) body.appendChild(bar);
+  }, true);
+}
+// Only a fix whose door and boxes this screen knows gets a button (an edit needs the list of its fields).
+function w1OsCanFix(f) { return !!f && !!f.body && typeof f.body === 'object' && !!w1OsStr(f.text) && [W1_OS_DOOR.carrier, W1_OS_DOOR.actions].indexOf(f.door) >= 0 && (Array.isArray(f.asks) ? f.asks : []).every(function (a) { return a === 'changes' ? Array.isArray(f.fields) && f.fields.length > 0 : Object.prototype.hasOwnProperty.call(W1_OS_DOOR.asks, a); }); }
+function w1OsFix(o, f) {
+  const asks = Array.isArray(f.asks) ? f.asks : []; if (!asks.length) return w1OsPrepare(o, f, {}, {}); if (asks.indexOf('changes') >= 0) return w1OsEdit(o, f, {}, [], '');
+  w1OsForm(o, f.text, asks.map(function (a) { return { id: a, text: W1_OS_TEXT.asks[a], kind: W1_OS_DOOR.asks[a] }; }), function (v) { w1OsPrepare(o, f, v, v); });
+}
+function w1OsForm(o, title, items, go) {
+  const T = W1_OS_TEXT; W1_OS.seq++; const body = document.getElementById('w1os-body'); body.textContent = ''; w1OsNote('', false); body.appendChild(w1OsEl('div', w1OsStr(title), 'w1os-main')); const boxes = [];
+  items.forEach(function (it, i) {
+    const k = it.kind || {}; const lab = w1OsEl('label', it.text, 'w1os-sub'); const id = 'w1os-in-' + i; lab.htmlFor = id; const e = document.createElement(it.options ? 'select' : (k.area ? 'textarea' : 'input')); e.id = id; e.className = 'w1os-in';
+    if (it.options) { e.appendChild(new Option(T.choose, '')); it.options.forEach(function (x) { e.appendChild(new Option(w1OsStr(x.name, 120) || w1OsStr(x.id, 40), w1OsStr(x.id, 40))); }); } else { if (k.type) e.type = k.type; e.maxLength = k.max || 200; }
+    boxes.push([it.id, e]); body.appendChild(lab); body.appendChild(e);
+  });
+  const bar = w1OsEl('div', '', 'w1os-bar'); bar.appendChild(w1OsBtn(T.next, function () { const v = {}; let ok = true; boxes.forEach(function (b) { const s = b[1].value.trim(); if (!s) ok = false; v[b[0]] = s; }); if (!ok) { w1OsNote(T.fillAll, true); return; } go(v); }, 'next')); bar.appendChild(w1OsBtn(T.cancel, function () { w1OsHelp(o); }, 'cancel')); body.appendChild(bar);
+}
+// Change a parcel: the boxes come from the door; a box with a list gets the shipping company's own choices, and the areas are those of the chosen city.
+function w1OsEdit(o, f, values, must, say) {
+  const T = W1_OS_TEXT; const fields = f.fields.filter(function (x) { return x && w1OsStr(x.id); }); const list = function (kind, more) { return w1OsCall(W1_OS_DOOR.carrier, Object.assign({ action: 'reference', connectionId: o.connectionId, kind: kind }, more)).then(function (r) { return Array.isArray(r.items) ? r.items : []; }); };
+  f.names = f.names || {};
+  return w1OsView(async function () { const out = {}; await Promise.all(fields.map(async function (x) { if (!x.optionsFrom || x.optionsFrom === 'regions') return; try { out[x.id] = await list(x.optionsFrom); } catch (e) { out[x.id] = e.message; } })); return out; }, function (lists, body) {
+    if (say) w1OsNote(say, true); body.appendChild(w1OsEl('div', w1OsStr(f.text), 'w1os-main')); body.appendChild(w1OsEl('div', T.editHelp, 'w1os-sub')); const boxes = {}; let city = null; let area = null;
+    const fill = function (id, e, items, first) { e.textContent = ''; e.appendChild(new Option(first || T.choose, '')); f.names[id] = f.names[id] || {}; items.forEach(function (x) { const v = w1OsStr(x.id, 40); const n = w1OsStr(x.name, 120) || v; f.names[id][v] = n; e.appendChild(new Option(n, v)); }); };
+    fields.forEach(function (x, i) {
+      const lab = w1OsEl('label', w1OsStr(x.label, 60) + (must.indexOf(x.id) >= 0 ? T.needed : ''), 'w1os-sub'); lab.htmlFor = 'w1os-in-' + i; body.appendChild(lab); if (typeof lists[x.id] === 'string') { body.appendChild(w1OsEl('div', lists[x.id], 'w1os-bad')); return; }
+      const e = document.createElement(x.optionsFrom ? 'select' : 'input'); e.id = 'w1os-in-' + i; e.className = 'w1os-in'; if (!x.optionsFrom) { e.maxLength = 400; if (x.format === 'phone') e.type = 'tel'; if (x.format === 'integer') e.inputMode = 'numeric'; }
+      if (x.optionsFrom === 'regions') { area = { id: x.id, e: e }; fill(x.id, e, [], T.cityFirst); e.disabled = true; } else if (x.optionsFrom) fill(x.id, e, lists[x.id]); if (x.optionsFrom === 'cities') city = e; if (values[x.id]) e.value = values[x.id]; boxes[x.id] = e; body.appendChild(e);
+    });
+    const areas = async function (keep) { if (!area || !city) return; const c = city.value; area.e.disabled = true; fill(area.id, area.e, [], c ? T.loading : T.cityFirst); if (!c) return; try { const items = await list('regions', { values: { city_id: c } }); if (city.value !== c) return; fill(area.id, area.e, items); area.e.disabled = false; if (keep) area.e.value = keep; } catch (e) { if (city.value === c) { fill(area.id, area.e, []); w1OsNote(e.message, true); } } };
+    if (city) { city.addEventListener('change', function () { areas(''); }); if (city.value) areas(values[area && area.id]); }
+    const bar = w1OsEl('div', '', 'w1os-bar'); bar.appendChild(w1OsBtn(T.next, function () {
+      const v = {}; Object.keys(boxes).forEach(function (id) { const t = boxes[id].value.trim(); if (t) v[id] = t; }); if (!Object.keys(v).length) { w1OsNote(T.editNone, true); return; }
+      const need = must.slice(); if (city && city.value && area) need.push(area.id);   // the old area belongs to the old city
+      if (need.some(function (id) { return !v[id]; })) { w1OsNote(T.needFill + ' ' + fields.filter(function (x) { return need.indexOf(x.id) >= 0 && !v[x.id]; }).map(function (x) { return w1OsStr(x.label, 60); }).join(', '), true); return; }
+      w1OsPrepare(o, f, { changes: v }, {});
+    }, 'next')); bar.appendChild(w1OsBtn(T.cancel, function () { w1OsHelp(o); }, 'cancel')); body.appendChild(bar);
+  }, true);
+}
+// Step 1: the door only describes the change. extra = the seller's own answers, sent again in the same words with Confirm.
+function w1OsPrepare(o, f, extra, shown) {
+  const T = W1_OS_TEXT;
+  return w1OsView(async function () {
+    try { return await w1OsCall(f.door, Object.assign({}, f.body, extra)); } catch (e) {
+      const b = e.body || {}; if (Array.isArray(f.fields) && (b.error === 'details_unreadable' || b.error === 'bad_changes') && Array.isArray(b.fields)) return { again: b.error === 'details_unreadable' ? b.fields.map(String) : [], message: e.message };   // the form again, with what was typed
+      if (b.supportNumber) e.message += ' ' + w1OsStr(b.supportNumber, 40); throw e;
+    }
+  }, function (j, body) {
+    if (j.again) { w1OsEdit(o, f, extra.changes || {}, j.again, j.message); return; }
+    const token = w1OsStr(j.confirmToken || j.token, 2000); if (!token) { w1OsNote(T.failed, true); return; } const p = j.preview || {}; const add = function (t, cls) { if (t) body.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
+    add(T.check, 'w1os-main'); add(w1OsStr(f.text)); add(T.tracking + w1OsStr(o.trackingNumber, 128)); Object.keys(shown).forEach(function (k) { if (typeof shown[k] === 'string') add((T.asks[k] || k) + ': ' + shown[k]); });
+    (Array.isArray(p.changes) ? p.changes : []).forEach(function (c) { const names = (f.names || {})[c.field] || {}; const say = function (v) { return names[v] || w1OsStr(v); }; const fld = (f.fields || []).find(function (x) { return x.id === c.field; }); add((fld ? w1OsStr(fld.label, 60) : w1OsStr(c.field, 60)) + ': ' + (c.old !== undefined && c.old !== '' ? say(c.old) + ' \u2192 ' : '') + say(c.new)); });
+    [].concat(p.lines || [], p.feeLines || [], p.costNotice || []).forEach(function (t) { add(w1OsStr(t)); }); add(p.closes === true ? T.closes : T.carrierSends, 'w1os-bad');
+    const bar = w1OsEl('div', '', 'w1os-bar'); const yes = w1OsBtn(T.confirm, function () { yes.disabled = true; w1OsConfirm(o, f, extra, token); }, 'confirm'); yes.classList.add('main'); bar.appendChild(yes); bar.appendChild(w1OsBtn(T.cancel, function () { w1OsHelp(o); }, 'cancel')); body.appendChild(bar);
+  }, true);
+}
+// Step 2: sent once, never again by itself. An answer that is lost or not clear is said as such; then the parcel is read again.
+async function w1OsConfirm(o, f, extra, token) {
+  if (W1_OS.busy) return; W1_OS.busy = true; const T = W1_OS_TEXT; w1OsNote(T.loading, false); let text = ''; let bad = false; const seq = W1_OS.seq;
+  const step = f.body.op ? { op: 'confirm' } : { action: String(f.body.action || '').replace(/Prepare$/, 'Confirm') };
+  try { const j = await w1OsCall(f.door, Object.assign({}, f.body, extra, step, { confirmToken: token })); text = w1OsStr(j.message) || T.outcomes[j.outcome] || T.unsure; bad = ['done', 'marked', 'edited', 'unchanged', 'not_sent'].indexOf(j.outcome) < 0; }
+  catch (e) { text = e.sent ? T.unsure : e.message; bad = true; } finally { W1_OS.busy = false; }
+  if (seq === W1_OS.seq) await w1OsHelp(o, { text: text, bad: bad }); const n = document.getElementById('w1os-note'); if (n && seq + 1 === W1_OS.seq && n.textContent !== text) w1OsNote(text + ' ' + n.textContent, true);
+}
+function w1OsClose() { const o = document.getElementById('w1os-overlay'); if (o) o.classList.remove('open'); W1_OS.seq++; W1_OS.urls.splice(0).forEach(function (u) { URL.revokeObjectURL(u); }); }
+function w1OsBuild() {
+  if (document.getElementById('w1os-overlay')) return; const T = W1_OS_TEXT;
+  const o = w1OsEl('div', '', '', 'w1os-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1os-title'); const box = w1OsEl('div', '', '', 'w1os-box'); const head = w1OsEl('div', '', '', 'w1os-head'); head.appendChild(w1OsEl('h2', T.title, '', 'w1os-title'));
+  const x = w1OsBtn('\u00d7', w1OsClose, 'close'); x.id = 'w1os-close'; x.setAttribute('aria-label', T.close); head.appendChild(x); box.appendChild(head); box.appendChild(w1OsEl('div', '', '', 'w1os-tabs'));
+  const back = w1OsBtn(T.back, function () { w1OsList(W1_OS.tab); }, 'back'); back.id = 'w1os-back'; back.style.display = 'none'; box.appendChild(back); const note = w1OsEl('p', '', '', 'w1os-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1OsEl('div', '', '', 'w1os-body'));
+  const d = w1OsBtn(T.done, w1OsClose, 'done'); box.appendChild(d); o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1OsClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1OsClose(); }); document.body.appendChild(o);
+}
+function w1OsOpen() { if (!W1_OS.flag) return; w1OsBuild(); document.getElementById('w1os-overlay').classList.add('open'); document.getElementById('w1os-close').focus(); w1OsList(W1_OS.tab); }
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_OS.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1OsEl('div', '', 'settings-row', 'w1os-entry'); b.appendChild(w1OsEl('span', W1_OS_TEXT.open)); b.addEventListener('click', w1OsOpen); row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-order-shipping:js:end -->
+<!-- w1-customer-price:js:start - Customer profile: a price the seller promised this customer, confirmed with one tap (seller-customers door: priceGet, priceSave, priceSkip, priceRemove) -->
+<style>
+/* w1-customer-price:css:start */
+#w1cp { display: flex; flex-direction: column; gap: 8px; }
+#w1cp p { margin: 0; overflow-wrap: anywhere; }
+#w1cp .w1cp-note { font-size: 13px; color: var(--text-muted); }
+#w1cp .w1cp-note.err { color: var(--danger, var(--text)); }
+#w1cp .w1cp-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#w1cp button, #w1cp input, #w1cp select { min-height: 44px; min-width: 44px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; }
+#w1cp input, #w1cp select { width: 100%; }
+#w1cp button { cursor: pointer; }
+#w1cp button.main { border: 2px solid var(--accent, var(--text)); }
+#w1cp button:disabled { opacity: 0.5; cursor: default; }
+/* w1-customer-price:css:end */
+</style>
+<script>
+// Nothing is shown while the door says price_off (or does not know the action) and when there is nothing to say. Nothing is guessed: what the door is not sure of is left empty for the seller to choose.
+const W1_CP = { flag: false, turn: 0 };
+const W1_CP_TEXT = {
+  title: 'Special price for this customer', one: ' for one ', of: ' of ', piece: 'piece', next: 'For the next order only.', remove: 'Remove', sure: 'Remove this special price? Your list price counts again.',
+  yes: 'Yes, use this price', skip: 'No special price', save: 'Save this price', wrote: 'You wrote: ', product: 'Product', price: 'Price for one', currency: 'Currency', choose: 'Choose...', fill: 'Choose the product, the price and the currency first.', noProducts: 'Your products could not be loaded. Close the customer and open it again.'
+};
+function w1CpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1CpBtn(text, name, fn, main) { const b = w1CpEl('button', text, main ? 'main' : ''); b.type = 'button'; b.setAttribute('data-w1cp', name); b.addEventListener('click', fn); return b; }
+async function w1CpLoad(phone, turn, say, bad) {
+  let j; try { j = await w1CuCall('priceGet', { phone: phone }); } catch (e) { if (e && e.code === 'read_failed') { j = { prices: [] }; say = say || e.message; bad = true; } else if (say) { j = { prices: [] }; } else return; }
+  const s = j.suggestion && typeof j.suggestion === 'object' ? j.suggestion : null; let all = null;
+  if (s && s.ready !== true) { try { all = await sb('seller_products?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&is_active=eq.true&select=id,product_name&order=product_name.asc&limit=1000'); } catch (e) { all = null; } }
+  const host = document.getElementById('profile-content'); if (turn !== W1_CP.turn || !host) return; const old = document.getElementById('w1cp'); if (old) old.remove();
+  const prices = Array.isArray(j.prices) ? j.prices : []; if (!prices.length && !s && !say) return;
+  const T = W1_CP_TEXT; const box = w1CpEl('div', '', 'profile-section'); box.id = 'w1cp'; box.appendChild(w1CpEl('h3', T.title)); const note = w1CpEl('p', say || '', 'w1cp-note' + (bad ? ' err' : '')); note.setAttribute('role', 'status');
+  // One change at a time; afterwards the card is read again, so it always shows what is really saved.
+  const act = async function(action, extra) { box.querySelectorAll('button').forEach(function(b) { b.disabled = true; }); let m; let err = false; try { m = (await w1CuCall(action, Object.assign({ phone: phone }, extra))).message; } catch (e) { m = e.message; err = true; } if (turn === W1_CP.turn) await w1CpLoad(phone, turn, m, err); };
+  prices.forEach(function(p) { const r = w1CpEl('div', '', 'w1cp-row'); r.appendChild(w1CpEl('span', String(p.text || '') + T.one + (p.unit || T.piece) + T.of + String(p.product || '') + '. ' + T.next)); r.appendChild(w1CpBtn(T.remove, 'remove', function() { if (confirm(T.sure)) act('priceRemove', { priceId: p.id }); })); box.appendChild(r); });
+  if (s) {
+    const amounts = Array.isArray(s.amounts) ? s.amounts : []; const products = Array.isArray(s.products) ? s.products : []; box.appendChild(w1CpEl('p', String(s.text || ''))); const bar = w1CpEl('div', '', 'w1cp-row');
+    if (s.ready === true && products[0] && amounts[0]) bar.appendChild(w1CpBtn(T.yes, 'yes', function() { act('priceSave', { productId: String(products[0].id), price: String(amounts[0].price), currency: amounts[0].currency }); }, true));
+    else {
+      const words = amounts.map(function(a) { return a && a.text; }).filter(Boolean).join(', '); if (words) box.appendChild(w1CpEl('p', T.wrote + words, 'w1cp-note'));
+      const field = function(name, e) { const l = w1CpEl('label', T[name], 'w1cp-note'); e.id = 'w1cp-' + name; l.htmlFor = e.id; box.appendChild(l); box.appendChild(e); return e; };
+      const known = products.map(function(p) { return { id: String(p.id), name: String(p.name) }; }); const rest = (all || []).filter(function(p) { return !known.some(function(k) { return k.id === String(p.id); }); }).map(function(p) { return { id: String(p.id), name: String(p.product_name || '') }; });
+      const pr = field('product', document.createElement('select')); pr.appendChild(new Option(T.choose, '')); known.concat(rest).forEach(function(p) { pr.appendChild(new Option(p.name, p.id)); }); if (known.length === 1) pr.value = known[0].id; if (!known.length && !all) box.appendChild(w1CpEl('p', T.noProducts, 'w1cp-note err'));
+      const am = field('price', document.createElement('input')); am.inputMode = 'decimal'; am.maxLength = 20; const only = amounts.length === 1 ? amounts[0] : null; if (only && only.price) am.value = String(only.price);
+      const cu = field('currency', document.createElement('select')); cu.appendChild(new Option(T.choose, '')); const list = Array.isArray(j.currencies) ? j.currencies : []; list.forEach(function(c) { cu.appendChild(new Option(c, c)); }); if (only && only.currency) cu.value = only.currency; else if (list.length === 1) cu.value = list[0];
+      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } act('priceSave', { productId: pr.value, price: am.value.trim(), currency: cu.value }); }, true));
+    }
+    bar.appendChild(w1CpBtn(T.skip, 'skip', function() { act('priceSkip', {}); })); box.appendChild(bar);
+  }
+  box.appendChild(note); host.appendChild(box);
+}
+(function() {
+  const open = window.openProfile; const close = window.closeProfile;
+  window.openProfile = async function(phone) { const turn = ++W1_CP.turn; const out = await open.apply(this, arguments); if (W1_CP.flag && turn === W1_CP.turn) w1CpLoad(phone, turn); return out; };
+  window.closeProfile = function() { W1_CP.turn++; return close.apply(this, arguments); };
+})();
+</script>
+<!-- w1-customer-price:js:end -->
+<!-- w1-waiting-customers:js:start - After the AI is turned on: who is still waiting, and one tap lets the AI answer them (seller-customers door: waitingList, waitingAnswer) -->
+<style>
+/* w1-waiting-customers:css:start */
+#w1wl-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1wl-overlay.open { display: flex; }
+#w1wl-box { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+#w1wl-head { display: flex; align-items: center; gap: 8px; }
+#w1wl-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1wl-box p { margin: 0; }
+#w1wl-list { display: flex; flex-direction: column; gap: 6px; }
+.w1wl-row { display: flex; gap: 10px; align-items: center; min-height: 44px; border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 8px 10px; overflow-wrap: anywhere; }
+.w1wl-row input { width: 22px; height: 22px; flex: none; }
+.w1wl-sub { display: block; font-size: 13px; color: var(--text-muted); }
+#w1wl-note.err { color: var(--danger, var(--text)); }
+.w1wl-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; padding: 8px 14px; border: 1px solid var(--line, var(--border)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.w1wl-btn.main { border: 2px solid var(--accent, var(--text)); }
+.w1wl-btn:disabled { opacity: 0.5; cursor: default; }
+/* w1-waiting-customers:css:end */
+</style>
+<script>
+// Asked only after the seller turned the AI on (for everybody: the whole list; for one chat: that customer only). The AI answers nobody before the seller's own tap here. Off at the door = nothing is shown.
+const W1_WL = { flag: false, turn: 0, only: null, atOnce: 10 };
+const W1_WL_TEXT = {
+  title: 'Customers waiting for an answer', intro: 'These customers wrote while the AI was off. Choose who the AI answers now.', close: 'Close', done: 'Done', again: 'Refresh', go: 'Let the AI answer', one: ' message, since ', many: ' messages, since ', started: 'The AI is answering.', most: 'One tap can start at most this many answers: ', sending: 'Starting...', none: 'Nobody is waiting for an answer.', noTap: 'The AI cannot answer these customers now. The reason is next to each name.'
+};
+function w1WlEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1WlBtn(text, id, fn, main) { const b = w1WlEl('button', text, 'w1wl-btn' + (main ? ' main' : ''), id); b.type = 'button'; b.addEventListener('click', fn); return b; }
+function w1WlNote(t, bad) { const n = document.getElementById('w1wl-note'); if (n) { n.textContent = t || ''; n.className = bad ? 'err' : ''; } }
+function w1WlClose() { W1_WL.turn++; const o = document.getElementById('w1wl-overlay'); if (o) o.remove(); }
+function w1WlPicked() { return Array.from(document.querySelectorAll('#w1wl-list input:checked')); }
+function w1WlCount() { const n = w1WlPicked().length; const b = document.getElementById('w1wl-go'); if (b) { b.disabled = n === 0; b.textContent = W1_WL_TEXT.go + (n ? ' (' + n + ')' : ''); } }
+// only: one phone number, or null for everybody. byHand: the seller tapped Refresh, so an empty list is said too.
+async function w1WlAsk(only, byHand) {
+  if (!W1_WL.flag) return; const turn = ++W1_WL.turn; W1_WL.only = only; let j; let bad = '';
+  try { j = await w1CuCall('waitingList', {}); } catch (e) { if (!byHand && !(e && e.code === 'read_failed')) return; j = { customers: [] }; bad = e.message; }
+  if (turn !== W1_WL.turn) return; const digits = function(v) { return String(v || '').replace(/\D/g, ''); };
+  const rows = (Array.isArray(j.customers) ? j.customers : []).filter(function(c) { return c && typeof c.phone === 'string' && (!only || (digits(c.phone) === digits(only) && c.reason !== 'ai_off')); });
+  if (!rows.length && !bad && !byHand) return; if (Number(j.atOnce) > 0) W1_WL.atOnce = Number(j.atOnce); w1WlDraw(rows, bad || (rows.length ? (j.incomplete === true ? String(j.message || '') : '') : W1_WL_TEXT.none), !!bad);
+}
+function w1WlDraw(rows, note, bad) {
+  const T = W1_WL_TEXT; const old = document.getElementById('w1wl-overlay'); if (old) old.remove(); const o = w1WlEl('div', '', 'open', 'w1wl-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1wl-title');
+  const box = w1WlEl('div', '', '', 'w1wl-box'); const head = w1WlEl('div', '', '', 'w1wl-head'); head.appendChild(w1WlEl('h2', T.title, '', 'w1wl-title')); const x = w1WlBtn('\u00d7', 'w1wl-close', w1WlClose); x.setAttribute('aria-label', T.close); head.appendChild(x); box.appendChild(head);
+  if (rows.length) box.appendChild(w1WlEl('p', T.intro)); const list = w1WlEl('div', '', '', 'w1wl-list'); let ticked = 0;
+  rows.forEach(function(c) {
+    const l = w1WlEl('label', '', 'w1wl-row'); l.setAttribute('data-phone', c.phone); const i = document.createElement('input'); i.type = 'checkbox'; i.value = c.phone; i.disabled = c.canAnswer !== true; if (!i.disabled && ticked < W1_WL.atOnce) { i.checked = true; ticked++; }
+    i.addEventListener('change', function() { if (w1WlPicked().length > W1_WL.atOnce) { i.checked = false; w1WlNote(T.most + W1_WL.atOnce, true); } else w1WlNote(''); w1WlCount(); });
+    const t = w1WlEl('span', String(c.name || c.phone)); const n = Number(c.messages) || 1; const d = new Date(c.waitingSince); t.appendChild(w1WlEl('span', n + (n === 1 ? T.one : T.many) + (isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })), 'w1wl-sub')); t.appendChild(w1WlEl('span', c.canAnswer === true ? '' : String(c.message || ''), 'w1wl-sub w1wl-why')); l.appendChild(i); l.appendChild(t); list.appendChild(l);
+  });
+  box.appendChild(list); const p = w1WlEl('p', '', '', 'w1wl-note'); p.setAttribute('role', 'status'); box.appendChild(p);
+  if (ticked) box.appendChild(w1WlBtn(T.go, 'w1wl-go', w1WlGo, true)); box.appendChild(w1WlBtn(T.again, 'w1wl-again', function() { w1WlAsk(W1_WL.only, true); })); box.appendChild(w1WlBtn(T.done, 'w1wl-done', w1WlClose));
+  o.appendChild(box); o.addEventListener('click', function(ev) { if (ev.target === o) w1WlClose(); }); o.addEventListener('keydown', function(ev) { if (ev.key === 'Escape') w1WlClose(); }); document.body.appendChild(o); w1WlNote(note || (rows.length && !ticked ? T.noTap : ''), bad); w1WlCount(); x.focus();
+}
+async function w1WlGo() {
+  const picked = w1WlPicked(); if (!picked.length) return; const turn = W1_WL.turn; const go = document.getElementById('w1wl-go'); go.disabled = true; w1WlNote(W1_WL_TEXT.sending); let j;
+  try { j = await w1CuCall('waitingAnswer', { phones: picked.map(function(i) { return i.value; }) }); } catch (e) { if (turn === W1_WL.turn) { w1WlNote(e.message, true); w1WlCount(); } return; }
+  if (turn !== W1_WL.turn) return; const rows = Array.from(document.querySelectorAll('.w1wl-row'));
+  (Array.isArray(j.results) ? j.results : []).forEach(function(r) { const row = rows.find(function(e) { return e.getAttribute('data-phone') === r.phone; }); if (!row) return; const i = row.querySelector('input'); i.checked = false; i.disabled = r.started === true || r.reason !== 'failed'; row.querySelector('.w1wl-why').textContent = r.started === true ? W1_WL_TEXT.started : String(r.message || ''); });
+  w1WlNote(String(j.message || ''), false); w1WlCount();
+}
+(function() {
+  const resume = window.resumeAI; window.resumeAI = async function(phone) { const out = await resume.apply(this, arguments); if (W1_WL.flag) w1WlAsk(phone, false); return out; };
+  const save = saveBotSetting; saveBotSetting = async function(key, value) { const out = await save.apply(this, arguments); if (W1_WL.flag && key === 'global_ai_active' && String(value) === 'true') w1WlAsk(null, false); return out; };
+})();
+</script>
+<!-- w1-waiting-customers:js:end -->
+<!-- w1-server-answers:js:start - what a server page says besides yes or no: older ones were left out of a list; a change without a confirmation can still be undone -->
+<script>
+// OFF: every screen is exactly as before. ON: `more: true` of the chat list and of a business chat shows one short line, and the note of an
+// answer that was not confirmed gets the same Undo button as a saved change, when the server gives an undoId.
+const W1_SV = { flag: false, errors: { chats: null, business: null }, moreMessages: false };
+const W1_SV_TEXT = { chats: 'Older chats are not shown.', messages: 'Older messages are not shown.' };
+function w1SvLine(id, text) { const d = document.createElement('div'); d.id = id; d.textContent = text; d.style.cssText = 'text-align:center;color:var(--text-muted);font-size:12.5px;padding:10px;'; return d; }
+function w1SvKeep(kind, e, door) { W1_SV.errors[kind] = W1_SV.flag && e && e.code === 'unconfirmed' && typeof e.undoId === 'string' && e.undoId ? { text: e.message, id: e.undoId, door: door || '' } : null; }
+function w1SvBusy(kind, e, extra, door) { if (W1_SV.flag && e && e.code === 'busy' && extra && extra.undoId) W1_SV.errors[kind] = { text: e.message, id: extra.undoId, door: door || '' }; }   // the first change is still running: the same Undo can be tried again
+function w1SvTake(kind, text, isError, undoId) { const k = W1_SV.errors[kind]; W1_SV.errors[kind] = null; return isError && !undoId && k && k.text === text ? k : null; }
+(function() {
+  const read = window.w3ChatsRead; const draw = window.renderConvoList; let more = false;
+  window.w3ChatsRead = async function(action) {
+    const j = await read.apply(this, arguments);
+    if (action === 'chatList' && !(j && (j.ok === false || j.changed === false))) more = !!(W1_SV.flag && j && j.more === true);   // a refusal or "nothing changed" keeps the line as it is
+    return j;
+  };
+  window.renderConvoList = function() {
+    const r = draw.apply(this, arguments); const old = document.getElementById('w1-sv-chats'); if (old) old.remove();
+    const list = document.getElementById('convo-list'); if (more && list) list.appendChild(w1SvLine('w1-sv-chats', W1_SV_TEXT.chats)); return r;
+  };
+  const biz = window.w3BizRead; const openChat = window.openExistingBusinessConversation; let last = { id: '', more: false };
+  window.w3BizRead = async function(action, extra) { const j = await biz.apply(this, arguments); if (action === 'messages') last = { id: String(extra && extra.conversationId), more: !!(W1_SV.flag && j && j.more === true) }; return j; };
+  window.openExistingBusinessConversation = async function(id) {
+    const r = await openChat.apply(this, arguments); const box = document.getElementById('bc-messages');
+    if (last.more && last.id === String(id) && activeConversationId === id && box && !document.getElementById('w1-sv-messages')) box.insertBefore(w1SvLine('w1-sv-messages', W1_SV_TEXT.messages), box.firstChild);
+    return r;
+  };
+  // The note with an Undo on something not confirmed stays two minutes (the server may ask to try again in a minute), and the list is read again.
+  function stay(state, id) { clearTimeout(state.timer); state.timer = setTimeout(function() { const bar = document.getElementById(id); if (bar) bar.style.display = 'none'; state.undoId = ''; }, 120000); }
+  function again(load) { if (typeof load === 'function') Promise.resolve().then(load).catch(function() {}); }
+  const chat = window.w1ChCall; const chatNote = window.w1ChNote;
+  window.w1ChCall = async function(action, extra) {
+    W1_SV.errors.chats = null;
+    try { return await chat.apply(this, arguments); } catch (e) {
+      if (action === 'undo') w1SvBusy('chats', e, extra); else w1SvKeep('chats', e);
+      if (action === 'setAi' && W1_SV.errors.chats) window.w1ChNote(e.message, true);   // this screen says it in an alert, which has no Undo
+      throw e;
+    }
+  };
+  window.w1ChNote = function(text, isError, undoId) {
+    const k = w1SvTake('chats', text, isError, undoId); const r = chatNote.call(this, text, isError, k ? k.id : undoId);
+    if (k) { stay(W1_CH, 'w1-ch-note'); again(window.loadConversations); } return r;
+  };
+  const bc = window.w1BcTry; const bcNote = window.w1BcNote;
+  window.w1BcTry = async function(door, action, extra) { W1_SV.errors.business = null; try { return await bc.apply(this, arguments); } catch (e) { if (action === 'undo') w1SvBusy('business', e, extra, door); else w1SvKeep('business', e, door); throw e; } };
+  window.w1BcNote = function(text, isError, undoId, door) {
+    const k = w1SvTake('business', text, isError, undoId); const r = bcNote.call(this, text, isError, k ? k.id : undoId, k ? k.door : door);
+    if (k) { stay(W1_BC, 'w1-bc-note'); again(window.loadBusinessChatConversationList); } return r;
+  };
+  const bcUndo = window.w1BcUndo;
+  window.w1BcUndo = async function() { const r = await bcUndo.apply(this, arguments); const k = W1_SV.errors.business; if (k) window.w1BcNote(k.text, true); return r; };
+})();
+</script>
+<!-- w1-server-answers:js:end -->
+<!-- w1-shipping-first:js:start - order window: an order that waits for its shipping price shows that price first, and an unusual payment is asked about before it is saved -->
+<script>
+// OFF: the order window is exactly as before. ON: (1) an AWAITING_SHIPPING order shows "Shipping price" at the top; it is saved by the same function as in the
+// Orders box. (2) A payment is asked about when the order has no shipping price yet, or when it is more than what is still open. Nothing is saved before the answer.
+const W1_SF = { flag: true, busy: false, told: null, debt: null };
+const W1_SF_TEXT = {
+  title: 'This order waits for its shipping price', help: 'The customer gets the invoice on WhatsApp as soon as you save it.', price: 'Shipping price', send: 'Send invoice', free: 'Free shipping',
+  saved: 'The shipping price is saved. The invoice is being made.', payHint: 'Only for money you received from the customer. The shipping price goes in the box at the top.',
+  askWaiting: 'Is {n} a payment you received, or the shipping price?', askWaitingHelp: 'This order has no shipping price yet. If it is the shipping price, the customer gets the invoice on WhatsApp.',
+  askMore: 'Did you really receive {n}?', askMoreHelp: 'Only {open} is still open on this order.', isPayment: 'A payment I received', isShipping: 'The shipping price', yes: 'Yes, save the payment', cancel: 'Cancel', close: 'Close', no: 'No', goPrice: 'No, it is the shipping price', notSaved: 'You did not confirm it, so nothing was saved.', askDebtHelp: 'Only {open} is still open for this customer.', orderNot: 'You did not confirm it, so this order was not changed.',
+  half: 'The debt payment is logged, but this order was not changed.', halfHelp: 'Undo takes the debt payment out of the list again. Then nothing is saved.', halfSome: 'The debt payment is logged and {n} of the orders were updated. The last one was not changed.', undoDebt: 'Undo the debt payment', keep: 'Keep it', undone: 'The debt payment was taken out again.'
+};
+function w1SfOrder(id) { return (typeof allLoadedOrders !== 'undefined' && allLoadedOrders || []).find(function (x) { return x.id === id; }) || null; }
+function w1SfWaits(o) { return !!o && o.order_status === 'AWAITING_SHIPPING' && o.shipping_confirmed !== true; }
+function w1SfEl(tag, text, css, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; if (cls) e.className = cls; return e; }
+async function w1SfSave(id, input, free, btn) {
+  if (W1_SF.busy) return; W1_SF.busy = true;
+  try { await window.submitBoxShipping(id, input, free, btn); await refreshLoadedOrder(id); } finally { W1_SF.busy = false; }
+  if (currentOrderId === id && !w1SfWaits(w1SfOrder(id))) await openOrderDetail(id); else if (btn) btn.disabled = false;   // still waiting: the typed price stays
+}
+function w1SfShow(id) {
+  const o = w1SfOrder(id); const box = document.getElementById('order-detail-fields'); if (!o || !box || currentOrderId !== id || o.order_status !== 'AWAITING_SHIPPING' || document.getElementById('w1sf-box')) return; const T = W1_SF_TEXT;
+  const c = w1SfEl('div', '', 'border:2px solid var(--accent, #2563eb);border-radius:12px;padding:12px;margin-bottom:14px;'); c.id = 'w1sf-box';
+  if (o.shipping_confirmed === true) { c.appendChild(w1SfEl('div', T.saved)); box.insertBefore(c, box.firstChild); return; }
+  c.appendChild(w1SfEl('div', T.title, 'font-weight:700;')); c.appendChild(w1SfEl('div', T.help, 'font-size:13px;color:var(--text-muted);margin:4px 0 8px;'));
+  const lab = w1SfEl('label', T.price, 'display:block;font-size:13px;margin-bottom:4px;'); lab.htmlFor = 'w1sf-price'; c.appendChild(lab);
+  const inp = w1SfEl('input', '', 'width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--panel);color:var(--text);font-size:16px;margin-bottom:8px;'); inp.id = 'w1sf-price'; inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal'; c.appendChild(inp);
+  [[T.send, false, ' primary'], [T.free, true, '']].forEach(function (x) { const b = w1SfEl('button', x[0], '', 'order-action-btn' + x[2]); b.type = 'button'; b.dataset.w1sf = x[1] ? 'free' : 'send'; b.addEventListener('click', function () { w1SfSave(id, inp, x[1], b); }); c.appendChild(b); });
+  box.insertBefore(c, box.firstChild);
+  const pay = document.getElementById('order-amount-received-field'); if (pay) pay.appendChild(w1SfEl('div', T.payHint, 'font-size:12.5px;color:var(--text-muted);margin-top:6px;'));
+}
+// One question, answered by a tap: 'payment', 'shipping' or '' (closed).
+function w1SfAsk(title, help, buttons, no) {
+  return new Promise(function (done) {
+    const T = W1_SF_TEXT; const back = w1SfEl('div', '', 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;'); back.id = 'w1sf-ask'; back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-labelledby', 'w1sf-q');
+    const end = function (v) { back.remove(); done(v); }; const box = w1SfEl('div', '', 'background:var(--panel);color:var(--text);border-radius:16px;padding:16px;max-width:380px;width:100%;position:relative;');
+    const x = w1SfEl('button', '\u00d7', 'position:absolute;top:8px;right:10px;border:0;background:transparent;color:var(--text);font-size:22px;cursor:pointer;'); x.type = 'button'; x.setAttribute('aria-label', T.close); x.addEventListener('click', function () { end(''); }); box.appendChild(x);
+    const q = w1SfEl('div', title, 'font-weight:700;padding-right:28px;'); q.id = 'w1sf-q'; box.appendChild(q); box.appendChild(w1SfEl('div', help, 'font-size:13.5px;color:var(--text-muted);margin:6px 0 12px;'));
+    buttons.concat([['', no || T.cancel]]).forEach(function (b) { const e = w1SfEl('button', b[1], '', 'order-action-btn'); e.type = 'button'; e.dataset.w1sfAnswer = b[0] || 'cancel'; e.addEventListener('click', function () { end(b[0]); }); box.appendChild(e); });
+    back.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') end(''); }); back.appendChild(box); document.body.appendChild(back); x.focus();
+  });
+}
+// 'go': save it as a payment, as before. 'stop': closed, or it was the shipping price (then that is what is saved).
+async function w1SfCheck(id) {
+  const inp = document.getElementById('order-amount-received-input'); const raw = inp ? inp.value.trim() : ''; const n = Number(raw.replace(/[^\d.-]/g, '')); if (!raw || isNaN(n) || n <= 0) return 'go';   // empty, not a number, or a correction: as before
+  await refreshLoadedOrder(id); const o = w1SfOrder(id); if (!o) return 'go'; const T = W1_SF_TEXT; const open = Math.round(Math.max(0, (Number(o.order_total) || 0) - (Number(o.amount_received) || 0)) * 1e6) / 1e6; let a = 'payment'; const over = n > open + 0.005; const more = T.askMoreHelp.replace('{open}', open.toLocaleString());
+  if (w1SfWaits(o)) a = await w1SfAsk(T.askWaiting.replace('{n}', n.toLocaleString()), T.askWaitingHelp + (over ? ' ' + more : ''), [['payment', T.isPayment], ['shipping', T.isShipping]]);
+  else if (over) a = await w1SfAsk(T.askMore.replace('{n}', n.toLocaleString()), more, [['payment', T.yes]]);
+  W1_SF.told = a === 'payment' && document.getElementById('order-amount-received-input') ? { over: over, total: Number(o.order_total) || 0, waiting: w1SfWaits(o) } : null;
+  if (a === 'shipping' && currentOrderId === id) await w1SfSave(id, { value: String(n) }, false, null);
+  return a === 'payment' && currentOrderId === id ? 'go' : 'stop';
+}
+(function () {
+  const show = window.openOrderDetail; window.openOrderDetail = async function (id) { const r = await show.apply(this, arguments); if (W1_SF.flag) w1SfShow(id); return r; };
+  ['saveAmountReceived', 'updateOrderStatus'].forEach(function (name) {   // a status button also saves an amount that is still in the payment box
+    const f = window[name]; let asking = false;
+    window[name] = async function () {
+      if (!W1_SF.flag || !currentOrderId) return f.apply(this, arguments); if (asking) return; asking = true; let a;
+      try { a = await w1SfCheck(currentOrderId); } finally { asking = false; }
+      if (a === 'go') { try { return await f.apply(this, arguments); } finally { W1_SF.told = null; } }
+    };
+  });
+  // The server can ask too (confirm_payment, with what it saw). Yes sends the same payment again with exactly that; a new question is shown again.
+  // A question the seller has just answered here, about the same numbers, is not asked twice.
+  // Debts: more than what is open is asked about before anything is saved. If the server still asks later (something changed in between) and the answer is No,
+  // the debt payment is already in the list: that is said plainly, with an Undo when no order was updated yet.
+  const debtPay = window.recordDebtPayment; const small = window.w1SwTry;
+  window.w1SwTry = async function (action) { const r = await small.apply(this, arguments); if (W1_SF.debt && action === 'logDebtPayment' && r) W1_SF.debt.undoId = r.undoId || ''; return r; };
+  window.recordDebtPayment = async function () {
+    if (!W1_SF.flag) return debtPay.apply(this, arguments); if (W1_SF.debt) return; const T = W1_SF_TEXT; const d = W1_SF.debt = { undoId: '', orders: 0, stopped: false };
+    try {
+      const inp = document.getElementById('debt-payment-amount-input'); const n = Number(String(inp ? inp.value : '').trim().replace(/[^\d.-]/g, '')); const open = Math.round((currentDebtDetailOrders || []).reduce(function (a, o) { return a + (Number(o.remaining) || 0); }, 0) * 1e6) / 1e6;
+      if (n > open + 0.005 && await w1SfAsk(T.askMore.replace('{n}', n.toLocaleString()), T.askDebtHelp.replace('{open}', open.toLocaleString()), [['payment', T.yes]]) !== 'payment') return;
+      const r = await debtPay.apply(this, arguments); if (!d.stopped) return r;
+      const undo = !d.orders && d.undoId; const a = await w1SfAsk(d.orders ? T.halfSome.replace('{n}', d.orders) : T.half, undo ? T.halfHelp : '', undo ? [['undo', T.undoDebt]] : [], undo ? T.keep : T.close);
+      if (a !== 'undo') return r; try { if (!await small('undo', { undoId: d.undoId })) throw new Error(W1_SW_TEXT.failed); if (typeof W1_DP !== 'undefined') W1_DP.tries = {}; alert(T.undone); } catch (e) { alert(e.message); } return r;
+    } finally { W1_SF.debt = null; }
+  };
+  const run = window.w1OrRun;
+  window.w1OrRun = async function (action, extra, direct, emptyCodes) {
+    if (!W1_SF.flag || action !== 'recordPayment') return run.apply(this, arguments); let send = extra;
+    for (;;) {
+      try { const r = await run.call(this, action, send, direct, emptyCodes); if (W1_SF.debt) W1_SF.debt.orders++; return r; } catch (e) {
+        const seen = e && e.code === 'confirm_payment' && e.body ? e.body.seen : null; if (!seen || typeof seen !== 'object') throw e;
+        const T = W1_SF_TEXT; const t = W1_SF.told; W1_SF.told = null; const price = seen.waiting === true && document.getElementById('w1sf-price');
+        const same = !!t && t.waiting === (seen.waiting === true) && t.total === Number(seen.total) && Number(seen.amount) === Number(extra.amountReceived) && t.over === (Number(seen.amount) > Number(seen.total) + 0.005);   // amount: the new total received; every fact the server saw was in the question here
+        const debt = !!W1_SF.debt && Number(seen.amount) <= Number(seen.total) + 0.005;   // Debts: already said to be a payment and already in the payment list, so a No here would leave it half saved
+        const a = same || debt ? 'payment' : await w1SfAsk(e.message, '', [['payment', T.yes]].concat(price ? [['price', T.goPrice]] : []), T.no);
+        if (a === 'payment') { send = Object.assign({}, extra, { confirmPayment: seen }); continue; }
+        if (a === 'price') { const inp = document.getElementById('w1sf-price'); if (inp) { inp.scrollIntoView({ block: 'center' }); inp.focus(); } }
+        if (W1_SF.debt) W1_SF.debt.stopped = true; const stop = new Error(W1_SF.debt ? T.orderNot : T.notSaved); stop.code = 'not_confirmed'; throw stop;
+      }
+    }
+  };
+})();
+</script>
+<!-- w1-shipping-first:js:end -->
 </body>
 </html>

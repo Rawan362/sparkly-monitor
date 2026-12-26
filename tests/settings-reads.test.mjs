@@ -12,6 +12,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -46,7 +47,7 @@ function makeServer() {
   });
 }
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 const ROWS = { bot_settings: [{ key: 'broadcast_message', value: 'Hello' }], seller_sales_config: [{ ai_name: 'Ana', currency_label: 'USD', reply_delay_seconds: 60, default_language: 'English' }], pos_settings: [{ invoice_prefix: 'INV' }], seller_ad_config: [{ ad_account_id: 'act_1' }] };
