@@ -37,7 +37,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 async function open(on, order, answer) {
-  const calls = []; const alerts = []; const page = await browser.newPage({ viewport: { width: 390, height: 844 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
+  const calls = []; const alerts = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
   const o = Object.assign({ id: 'o1', order_status: 'AWAITING_SHIPPING', shipping_confirmed: null, order_total: 8, amount_received: 0, payments: [] }, order || {});
   await page.route('**/*', (route) => {
     const u = route.request().url(); const m = route.request().method(); if (u.startsWith(base)) return route.continue();

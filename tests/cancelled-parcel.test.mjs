@@ -19,7 +19,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 const DEL = 'Test: delete the parcel in the own app.'; const TOOK = 'Test: the driver has it, call them.';
 async function open(flag, o = {}) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const calls = []; const st = { state: 'delete_it', said: null, ...o };
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const calls = []; const st = { state: 'delete_it', said: null, ...o };
   await page.route('**/*', async (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     const m = u.match(/webhook\/(shipping-reads|shipping-carrier-api)$/); if (!m) return route.fulfill({ status: u.includes('/webhook/') ? 404 : 200, contentType: 'application/json', headers: h, body: '[]' });
     const b = JSON.parse(route.request().postData()); calls.push([m[1], b]); let a = o.answer ? o.answer(b, st, calls) : null; if (a === 'lost') return route.abort('connectionreset'); if (typeof a === 'number') return route.fulfill({ status: a, headers: h, body: 'x' });

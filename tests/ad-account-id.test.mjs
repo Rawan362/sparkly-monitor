@@ -63,7 +63,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 const PREPARED = (summary, ms) => ({ ok: true, needsConfirm: true, confirmToken: 'tok-1', expiresAt: new Date(Date.now() + (ms || 300000)).toISOString(), preview: { summary: summary || 'Save the Meta Ad Account ID act_123456789 (none is saved now).' } });
 
 async function openApp(answer, calls, direct, token) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();
@@ -257,7 +257,7 @@ test('Undo prepares undo_last, needs its own Confirm, and puts the earlier id on
 
 test('every other field of Business settings still saves the way it did', { skip }, async () => {
   const calls = []; const posts = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

@@ -39,7 +39,7 @@ const ORDERS = [{ orderId: 'T-1', status: 'waiting' }, { orderId: 'T-2', status:
 const ONE = [{ id: 'c-1', label: 'Test company', route: 'api', state: 'connected' }, { id: 'c-8', label: 'Other way', route: 'file', state: 'connected' }, { id: 'c-9', label: 'Not ready', route: 'api', state: 'draft' }];
 const READY = { ok: true, step: 'ready', token: 'tok-1', preview: { order: { items: [{ name: 'Test item', quantity: '2' }, { name: null, quantity: '1' }] }, shown: [{ what: 'customer_name', label: 'Name', value: 'Test name' }, { label: 'Address', value: 'Test street' }], cash: { amount: '10.500', currency: 'KWD' }, lines: ['Test rate line.'], costNotice: 'Test cost notice.', feeLines: ['Test fee line.'] } };
 async function open(on, answer, companies) {
-  const calls = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const calls = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     const json = (x, status) => route.fulfill({ status: status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(x) }); const m = /\/webhook\/(shipping-(?:order-flow|reads|carrier-api))$/.exec(u); if (!m) return json([]);

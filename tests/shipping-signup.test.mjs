@@ -60,7 +60,7 @@ const base_answers = (over) => (b) => {
   }[b.action]) || { ok: false, error: 'bad_action', message: 'x' } };
 };
 async function openApp(answer, calls, flag) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

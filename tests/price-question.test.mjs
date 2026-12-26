@@ -17,7 +17,7 @@ test.before(async () => { if (!chromium) return; server = await new Promise((res
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 async function open(on, currency = 'IQD') {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const alerts = []; page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const alerts = []; page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
   await page.route('**/*', async (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: '[]' }); });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(300);
   await page.evaluate(([f, c]) => { SELLER_CHAT_ID = 'web_s1'; cachedSellerCurrency = c; W1_PQ.flag = f; const l = document.getElementById('landing'); if (l) l.remove(); document.getElementById('app').style.display = 'flex'; }, [on, currency]);

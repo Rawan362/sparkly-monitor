@@ -36,7 +36,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 async function open(on, door) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); const calls = []; const dialogs = []; page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const calls = []; const dialogs = []; page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
   await page.route('**/*', (route) => { const q = route.request(); const u = q.url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; const json = (s, o) => route.fulfill({ status: s, contentType: 'application/json', headers: h, body: JSON.stringify(o) }); if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     if (u.endsWith('/webhook/seller-customers')) { const b = JSON.parse(q.postData()); calls.push(b); const a = door(b, calls); return a ? json(200, a) : json(503, {}); } if (/rest\/v1\/seller_products/.test(u)) return json(200, [{ id: 'p1', product_name: 'Test A' }, { id: 'p2', product_name: 'Test B' }]); return json(u.includes('/webhook/') ? 404 : 200, []); });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(500);

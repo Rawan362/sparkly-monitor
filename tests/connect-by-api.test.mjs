@@ -61,7 +61,7 @@ const answers = (over) => (b) => {
   }[b.action]) || { success: false, error: 'x', code: 'bad_request' } };
 };
 async function open(answer, calls, flag, size) {
-  const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

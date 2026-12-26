@@ -74,7 +74,7 @@ const ME = (o) => Object.assign({ ok: true, hasSeller: true, chatId: 'seller-tes
 
 // `door(body)` answers the own-row door. `direct` collects every call to the sellers table; `statusUrls` collects message_status reads.
 async function openApp(door, calls, direct, statusUrls) {
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

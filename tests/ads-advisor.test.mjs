@@ -58,7 +58,7 @@ const PROPOSAL = { type: 'set_budget', targetId: 'camp-1', newBudget: 7 };
 
 // adv(body) answers the advisor door, chg(body) the changes door (/webhook/seller-ads).
 async function openApp(theme, adv, chg, size, calls) {
-  const page = await browser.newPage({ viewport: size || { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();

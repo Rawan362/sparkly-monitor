@@ -31,7 +31,7 @@ function makeServer() { return new Promise((resolve) => { const srv = http.creat
 test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 async function open(flag, handler) {
-  on = flag; const page = await browser.newPage({ viewport: { width: 900, height: 900 } }); const seen = { bodies: [] };
+  on = flag; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 900, height: 900 } }); const seen = { bodies: [] };
   await page.route('**/*', (route) => { const u = route.request().url(); if (u.startsWith(base)) return route.continue(); const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h }); if (u.includes('/webhook/admin-market-defaults')) { const b = JSON.parse(route.request().postData()); seen.bodies.push(b); const a = handler ? handler(b) : { status: 503, json: { ok: false, error: 'not_available' } }; return route.fulfill({ status: a.status || 200, contentType: 'application/json', headers: h, body: JSON.stringify(a.json) }); } return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: '[]' }); });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(500);
   await page.evaluate(() => { getValidAuthToken = async function() { return 'test-token'; }; }); return { page, seen };

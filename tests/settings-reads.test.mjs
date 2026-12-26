@@ -54,7 +54,7 @@ const ROWS = { bot_settings: [{ key: 'broadcast_message', value: 'Hello' }], sel
 async function open(ctl, token) {
   ctl = Object.assign({ door: (b) => ({ status: 200, json: { ok: true, table: b.table, count: 1, truncated: false, rows: ROWS[b.table] || [] } }) }, ctl || {});
   const door = []; const direct = [];
-  const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   page.on('dialog', (d) => d.accept());
   await page.route('**/*', (route) => {
     const u = route.request().url(); const m = route.request().method();

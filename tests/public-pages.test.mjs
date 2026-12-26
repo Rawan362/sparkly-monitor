@@ -77,7 +77,7 @@ test('a visitor with no login and no storage can open each page, read its headin
   const server = await makeServer(); const base = 'http://127.0.0.1:' + server.address().port; const browser = await chromium.launch();
   try {
     for (const size of [{ width: 360, height: 800 }, { width: 1280, height: 800 }]) {
-      const page = await browser.newPage({ viewport: size });
+      const page = await browser.newPage({ serviceWorkers: 'block', viewport: size });
       const bad = []; page.on('pageerror', (e) => bad.push(String(e))); page.on('response', (r) => { if (r.status() >= 400) bad.push(r.status() + ' ' + r.url()); });
       for (const [p, h1] of [['privacy.html', 'Privacy Policy'], ['terms.html', 'Terms of Service'], ['data-deletion.html', 'Data deletion instructions']]) {
         const r = await page.goto(base + '/' + p); assert.equal(r.status(), 200, p);

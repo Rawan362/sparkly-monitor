@@ -30642,7 +30642,7 @@ function w1RlNew(first) { if (first || W1_RL.due) return; W1_RL.due = true; W1_R
 // Older server pages were called with the shop's id only. Each page below gets the login of the person too (field "token"), once its own
 // switch is ON. A switch goes ON only when that page is served by our own server, so a login never lands in the older system's records.
 // No login on this device, or a login of another shop: the call goes out as before and the server decides.
-const W1_LT = { onboarding: false, newConversation: false, testMode: false, adminChat: false, signupCallback: false };
+const W1_LT = { onboarding: false, newConversation: false, testMode: false, adminChat: false, signupCallback: true };
 const W1_LT_URLS = { onboarding: ONBOARDING_WEBHOOK_URL, newConversation: START_NEW_CONVERSATION_URL, testMode: TEST_MODE_WEBHOOK_URL, adminChat: ADMIN_CHAT_WEBHOOK_URL, signupCallback: WHATSAPP_SIGNUP_CALLBACK_URL };
 // Connect WhatsApp: the number and the account the seller finished with in Meta's window (its finish message), so the right one is connected.
 const W1_LT_PICK = { value: null, waitMs: 2000 };
