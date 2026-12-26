@@ -65,6 +65,7 @@ async function openApp(handler, calls) {
     }
     return route.fulfill({ status: 200, contentType: 'application/json', headers: H, body: '[]' });
   });
+  page.openCalls = 0; const door = (r) => r.url().includes('/webhook/'); page.on('request', (r) => { if (door(r)) page.openCalls++; }); for (const e of ['requestfinished', 'requestfailed']) page.on(e, (r) => { if (door(r)) page.openCalls--; });
   const errors = []; page.on('pageerror', (e) => errors.push(String(e.message)));
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(800);
   for (let i = 0; i < 6; i++) {
@@ -73,7 +74,8 @@ async function openApp(handler, calls) {
   return { page, errors };
 }
 const tap = (page, label) => page.evaluate((l) => { const b = [...document.querySelectorAll('#w1-cc-panel button')].find((x) => x.textContent === l && !x.disabled); if (!b) throw new Error('no button ' + l); b.click(); }, label);
-const settle = (page) => page.waitForTimeout(250);
+// Not only a fixed time (on a slow machine an answer can take longer): until no question to a server page is open and the chat is not busy, twice in a row.
+const settle = async (page) => { await page.waitForTimeout(250); for (let calm = 0, n = 0; calm < 2 && n < 200; n++) { calm = page.openCalls === 0 && await page.evaluate(() => !W1_CC.busy) ? calm + 1 : 0; await page.waitForTimeout(50); } };
 const opened = async (handler, calls) => { const r = await openApp(handler, calls); await r.page.evaluate(async () => { W1_CC.flag = true; await w1CcProbe(); w1CcOpenPanel(); }); return r; };
 const area = (page) => page.$eval('#w1-cc-body', (e) => e.textContent);
 const STATUS = (b) => (b.action === 'checklist' ? { json: { fields: [] } } : null);
@@ -227,7 +229,7 @@ test('a failed or unverified step is never resent and never called done; the cha
   assert.match(await page.$eval('[data-w1-cc-step="adset"]', (e) => e.textContent), /Not done/);
   assert.match(await page.$eval('#w1-cc-exists', (e) => e.textContent), /What exists now: campaign\./);
   assert.match(await area(page), /the check did not show it/);
-  await page.waitForTimeout(500); assert.equal(state.confirms, 2);
+  await page.waitForTimeout(500); await settle(page); assert.equal(state.confirms, 2);
   assert.equal(await page.$eval('[data-w1-cc-step="ad"] button', (b) => b.disabled), true);
   await tap(page, 'Try this step again'); await settle(page); await tap(page, 'Confirm'); await settle(page);
   assert.equal(state.confirms, 3);
@@ -257,7 +259,7 @@ test('media is picked in the app and uploaded by the app (its own action); only 
   assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /Choose a JPG or PNG/);
   assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
   await page.setInputFiles('#w1-cc-file', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('x') });
-  await tap(page, 'Choose a file'); await page.waitForTimeout(500);
+  await tap(page, 'Choose a file'); await page.waitForTimeout(500); await settle(page);
   const up = calls.filter((c) => c.action === 'upload_media'); assert.equal(up.length, 1);
   assert.equal(up[0].fileName, 'a.png'); assert.equal(up[0].mime, 'image/png'); assert.equal(up[0].dataBase64, 'eA==');
   const ans = calls.filter((c) => c.action === 'answer'); assert.equal(ans.length, 1); assert.equal(ans[0].key, 'media'); assert.deepEqual(ans[0].value, { id: 'm-1', kind: 'image' });
@@ -313,7 +315,7 @@ test('a video that is processing is polled with media_status until ready; failed
     await page.evaluate(() => { W1_CC_DOOR.media.pollMs = 50; window.w1FdUpload = async () => ({ publicUrl: 'https://files.example.test/public/chat-media/s/v.mp4' }); });
     await page.click('text=New campaign'); await settle(page);
     await page.setInputFiles('#w1-cc-file', { name: 'a.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
-    await tap(page, 'Choose a file'); await page.waitForTimeout(700);
+    await tap(page, 'Choose a file'); await page.waitForTimeout(700); await settle(page);
     assert.equal(calls.filter((c) => c.action === 'media_status').length, 2);
     assert.equal(calls.find((c) => c.action === 'media_status').mediaId, 'v-1');
     assert.equal(calls.filter((c) => c.action === 'answer').length, end === 'ready' ? 1 : 0);
@@ -336,7 +338,7 @@ test('a video goes through the Seller Files door and only its https address reac
   await tap(page, 'Choose a file'); await settle(page);
   assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /Video upload is not available yet/); assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
   await page.evaluate(() => { window.__fd = []; window.w1FdUpload = async (kind, blob, ct, name) => { window.__fd.push([kind, ct, name, blob.size]); return { publicUrl: 'https://files.example.test/public/chat-media/s/inbox-answers/1-a.mp4' }; }; });
-  await tap(page, 'Choose a file'); await page.waitForTimeout(400);
+  await tap(page, 'Choose a file'); await page.waitForTimeout(400); await settle(page);
   assert.deepEqual(await page.evaluate(() => window.__fd), [['inboxAnswer', 'video/mp4', 'a.mp4', 1]]);
   const up = calls.filter((c) => c.action === 'upload_media'); assert.equal(up.length, 1);
   assert.equal(up[0].kind, 'video'); assert.equal(up[0].fileUrl, 'https://files.example.test/public/chat-media/s/inbox-answers/1-a.mp4'); assert.ok(!('dataBase64' in up[0]) && !('mime' in up[0]));
@@ -490,7 +492,7 @@ test('the "Choose a file" button opens the file chooser and uploads the chosen p
   await page.click('text=New campaign'); await settle(page);
   assert.equal(await page.$eval('#w1-cc-file', (e) => getComputedStyle(e).display), 'none');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap(page, 'Choose a file')]);
-  await chooser.setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from('x') }); await page.waitForTimeout(600);
+  await chooser.setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from('x') }); await page.waitForTimeout(600); await settle(page);
   const up = calls.filter((c) => c.action === 'upload_media'); assert.equal(up.length, 1); assert.equal(up[0].fileName, 'p.png');
   await page.close();
 });
