@@ -30562,7 +30562,14 @@ async function w1CxpSend(orderId, body) {
     });
     return r;
   };
+  // A notice about such a parcel: one tap opens its order; a notice about more than one opens the cancelled orders.
+  const tap = w1NoticeTap; w1NoticeTap = function (n) { return W1_CXP.flag && n && /^cancelled_parcel_/.test(String(n.type)) ? "w1CxpNotice(" + Number(n.id) + ", '" + String(n.order_id || '').replace(/[^\w-]/g, '') + "')" : tap.apply(this, arguments); };
 })();
+window.w1CxpNotice = async function (id, orderId) {
+  Promise.resolve(window.toggleNotificationRead(id, true)).catch(function () {});   // marked as read as everywhere else; the order opens anyway
+  closeNotificationsPanel(); hideAllSidebarPanels(); await window.openOrdersPanel(); if (orderId && allLoadedOrders.some(function (o) { return String(o.id) === orderId; })) { await window.openOrderDetail(orderId); return; }
+  window.filterOrders('CANCELLED', document.querySelector('.order-filter-pill[data-status="CANCELLED"]'));
+};
 </script>
 <!-- w1-cancelled-parcel:js:end -->
 </body>
