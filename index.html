@@ -29843,5 +29843,55 @@ async function w1OtDecorateDetail(orderId) {
 })();
 </script>
 <!-- w1-order-totals:js:end -->
+<!-- w1-cancelled-parcel:js:start - a cancelled order whose parcel is still at the shipping company: a box on the order until the seller says "Deleted" -->
+<style>
+/* w1-cancelled-parcel:css:start */
+#w1cxp-box { border: 2px solid var(--danger, var(--border)); border-radius: 12px; padding: 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+#w1cxp-box.calm { border: 1px solid var(--line, var(--border)); }
+#w1cxp-box .w1cxp-sub { font-size: 13px; color: var(--text-muted); }
+#w1cxp-box button { min-height: 44px; align-self: flex-start; padding: 8px 16px; border: 2px solid var(--accent, var(--text)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+#w1cxp-box button:disabled { opacity: 0.5; cursor: default; }
+/* w1-cancelled-parcel:css:end */
+</style>
+<script>
+// Doors (F3a, switch SHIPPING_CANCELLED_PARCEL_ALERT, off): shipping-reads { action:'connections' }; shipping-carrier-api { action:'cancelledParcels', connectionId } -> { parcels: [{ orderId, trackingNumber, state: delete_it | picked_up, message }] };
+// { action:'parcelDeleted', connectionId, orderId, called? } -> { message, undoId? }; { action:'undo', undoId }. This button only records what the seller did in the company's own app: it deletes nothing. Every answer's message is shown as it is.
+// Read only when a cancelled order is opened. No seller id is sent. A door that is off shows nothing.
+const W1_CXP = { flag: false, seq: 0, busy: false };
+const W1_CXP_TEXT = { parcel: 'Parcel number: ', deleted: 'Deleted', called: 'I called the company', undo: 'Undo', again: 'Try again', saving: 'Saving...', unread: 'We could not check if this cancelled order still has a parcel at the shipping company.', unsure: 'No answer came back, so we do not know if this was saved.' };
+function w1CxpBox(calm) {
+  const host = document.getElementById('order-detail-fields'); if (!host) return null; let b = document.getElementById('w1cxp-box'); if (!b) { b = w1OsEl('div', '', '', 'w1cxp-box'); b.setAttribute('role', 'status'); host.insertBefore(b, host.firstChild); }
+  b.textContent = ''; b.className = calm ? 'calm' : ''; return b;
+}
+function w1CxpBtn(box, text, name, fn) { const b = w1OsEl('button', text); b.type = 'button'; b.setAttribute('data-w1cxp', name); b.addEventListener('click', function () { if (!W1_CXP.busy) fn(b); }); box.appendChild(b); }
+// extra: what the last tap answered, shown above what is still open now.
+async function w1CxpShow(orderId, extra) {
+  const seq = ++W1_CXP.seq; const T = W1_CXP_TEXT; const live = function () { return seq === W1_CXP.seq && String(currentOrderId) === String(orderId); }; let found = null; let at = ''; let failed = false; let off = false;
+  try {
+    const j = await w1OsCall('shipping-reads', { action: 'connections' }); const ids = (Array.isArray(j.connections) ? j.connections : []).map(function (c) { return w1OsStr(c && c.id, 80); }).filter(Boolean);   // every connection: a parcel can be at a company that is disconnected now
+    const all = await Promise.all(ids.map(function (id) { return w1OsCall('shipping-carrier-api', { action: 'cancelledParcels', connectionId: id }).then(function (r) { return { id: id, rows: Array.isArray(r.parcels) ? r.parcels : [] }; }, function (e) { if (e.message === W1_OS_TEXT.off) off = true; else failed = true; return { id: id, rows: [] }; }); }));
+    all.forEach(function (c) { const p = c.rows.filter(function (x) { return x && String(x.orderId) === String(orderId); })[0]; if (p && !found) { found = p; at = c.id; } });
+  } catch (e) { if (e.message === W1_OS_TEXT.off) off = true; else failed = true; }
+  if (!live()) return; const old = document.getElementById('w1cxp-box');
+  if (!found && !failed && !extra) { if (old) old.remove(); return; }
+  const box = w1CxpBox(!found); if (!box) return; if (extra) box.appendChild(w1OsEl('div', extra));
+  if (!found) { if (failed) { box.appendChild(w1OsEl('div', T.unread)); w1CxpBtn(box, T.again, 'again', function () { w1CxpShow(orderId); }); } return; }
+  const msg = w1OsStr(found.message); if (msg && msg !== extra) box.appendChild(w1OsEl('div', msg)); if (found.trackingNumber) box.appendChild(w1OsEl('div', T.parcel + w1OsStr(found.trackingNumber, 128), 'w1cxp-sub')); const took = found.state === 'picked_up';
+  w1CxpBtn(box, took ? T.called : T.deleted, took ? 'called' : 'deleted', function (b) { b.disabled = true; w1CxpSend(orderId, Object.assign({ action: 'parcelDeleted', connectionId: at, orderId: found.orderId }, took ? { called: true } : {})); });
+}
+// Sent once. A refusal or a lost answer: its words, then what is open now is read again.
+async function w1CxpSend(orderId, body) {
+  if (W1_CXP.busy) return; W1_CXP.busy = true; let j = null; let text = '';
+  try { j = await w1OsCall('shipping-carrier-api', body); text = w1OsStr(j.message); } catch (e) { text = e.sent && !(e.body && e.body.message) ? W1_CXP_TEXT.unsure : e.message; } finally { W1_CXP.busy = false; }
+  if (String(currentOrderId) !== String(orderId)) { if (!j) alert(text); return; }   // the seller opened another order meanwhile: a failure is still said
+  if (!j || body.action === 'undo') { await w1CxpShow(orderId, text); return; }
+  W1_CXP.seq++; const box = w1CxpBox(true); if (!box) return; box.appendChild(w1OsEl('div', text)); const undo = w1OsStr(j.undoId, 200); if (undo) w1CxpBtn(box, W1_CXP_TEXT.undo, 'undo', function (b) { b.disabled = true; w1CxpSend(orderId, { action: 'undo', undoId: undo }); });
+}
+(function () {
+  if (typeof window.openOrderDetail !== 'function') return; const before = window.openOrderDetail;
+  window.openOrderDetail = async function (orderId) { const r = await before.apply(this, arguments); if (W1_CXP.flag && String(currentOrderId) === String(orderId)) { const o = allLoadedOrders.find(function (x) { return x.id === orderId; }); if (o && o.order_status === 'CANCELLED') w1CxpShow(orderId); } return r; };
+})();
+</script>
+<!-- w1-cancelled-parcel:js:end -->
 </body>
 </html>
