@@ -77,3 +77,10 @@ test('download: nothing is asked before the tap; the file is saved on the device
   r = await open(true, [{ type: 'download_request', what: 'customers' }], { off: true }); await r.tap(); assert.match(await r.text(), /not available yet/); assert.equal((await r.saved()).length, 0); await r.page.close();
 });
 test('a card with an unknown purpose or an unknown download shows nothing', { skip }, async () => { const r = await open(true, [...attach('other', 'picture'), ...attach('constructor', 'picture'), { type: 'download_request', what: 'orders' }]); assert.equal(await r.text(), ''); await r.page.close(); });
+test('a card for "a file" takes every kind the Agent asks for', { skip }, async () => {
+  for (const [name, mime] of [['a.png', 'image/png'], ['a.mp4', 'video/mp4'], ['a.ogg', 'audio/ogg'], ['a.m4a', 'audio/x-m4a'], ['a.pdf', 'application/pdf']]) { const r = await open(true, attach('inbox_answer', 'file')); await r.pick({ name, mimeType: mime, buffer: PNG }); assert.deepEqual(await r.said(), ['media ref web_s1/test/file-1 (file)\nfile name: ' + name]); await r.page.close(); }
+});
+test('the file waits for an answer that is being written; it never goes into another chat', { skip }, async () => {
+  const r = await open(true, attach('inbox_answer', 'file')); await r.page.evaluate(() => { W1_AT.busy = true; }); await r.pick({ name: 'a.png', mimeType: 'image/png', buffer: PNG }); assert.deepEqual(await r.said(), []); assert.match(await r.text(), /after the answer/); await r.page.evaluate(() => { W1_AT.busy = false; }); await r.page.waitForTimeout(500); assert.equal((await r.said()).length, 1); await r.page.close();
+  const y = await open(true, attach('inbox_answer', 'file')); await y.page.evaluate(() => { W1_AT.busy = true; }); await y.pick({ name: 'a.png', mimeType: 'image/png', buffer: PNG }); await y.page.evaluate(() => { activeConversationId = 'other'; W1_AT.busy = false; }); await y.page.waitForTimeout(500); assert.deepEqual(await y.said(), []); assert.match(await y.page.evaluate(() => document.getElementById('bc-messages').textContent), /the chat was changed or opened again/); await y.page.close();
+});

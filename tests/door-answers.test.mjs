@@ -35,6 +35,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 
 
 
+// The debt payment stands here for any save with an older way, so its own switch W1_DP is off in this file (tests/debt-payment-once.test.mjs has it on).
 // mode: 'nocors' (no readable answer, but the server is there), 'cors503', 'na' (not_available), 'lost' (the door is on, the answer of a real call is lost), 'offline' (nothing answers), 'ok'.
 async function open(flag, mode) {
   const real = []; const asked = []; const direct = []; const alerts = []; const page = await browser.newPage({ viewport: { width: 420, height: 900 } }); page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
@@ -49,7 +50,7 @@ async function open(flag, mode) {
     }
     if (st.watch && m === 'PATCH' && /rest\/v1\/orders/.test(u)) { direct.push(u); return json(200, [{ id: 1 }]); } return json(200, []); });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(500);
-  await page.evaluate((f) => { SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => 'made-up-token'; window.loadOrdersBox = async () => {}; W1_DR.flag = f; W1_DR.on = {}; W1_SL.waitMs = 50; W1_SW.pausedUntil = 0; W1_OR.fallback = false; }, flag); st.watch = true;
+  await page.evaluate((f) => { SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => 'made-up-token'; window.loadOrdersBox = async () => {}; W1_DR.flag = f; W1_DP.flag = false; W1_DR.on = {}; W1_SL.waitMs = 50; W1_SW.pausedUntil = 0; W1_OR.fallback = false; }, flag); st.watch = true;
   const run = () => page.evaluate(async () => {
     const t = async (f) => { try { return await f(); } catch (e) { return e.message; } };
     return { order: await t(async () => (await w1OrRun('setStatus', { orderId: 'o1', status: 'SHIPPED' }, async () => 'older')) === 'older' ? 'older' : 'door'), debt: await t(async () => (await w1SwTry('logDebtPayment', { phone: '100', amount: 5 })) === null ? 'older' : 'door'), report: await t(async () => { const r = await callSellerReports('list', {}); return r.ok ? 'door' : r.error; }) };
