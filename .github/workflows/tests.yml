@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+# A newer push to the same pull request stops the older run. A run on main is never stopped.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -17,4 +21,5 @@ jobs:
           node-version: 22
       - run: npm install --no-save playwright@1.63.0
       - run: npx playwright install --with-deps chromium
-      - run: node --test --test-concurrency=1 tests/*.test.mjs
+      # Every test file, as before; as many files at the same time as the machine has processors.
+      - run: node --test --test-concurrency=$(nproc) tests/*.test.mjs

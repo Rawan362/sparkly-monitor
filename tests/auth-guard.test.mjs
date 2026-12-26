@@ -210,9 +210,11 @@ test('every send and settings call gets its token from getValidAuthToken, right 
 // ---------- the page still parses (JS and CSS syntax) ----------
 
 test('every inline script in index.html is valid JavaScript', () => {
-  const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const all = [...html.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/g)]; const isData = (m) => /type="application\/json"/.test(m[1]);
+  const scripts = all.filter((m) => !isData(m)).map((m) => m[2]);
   assert.ok(scripts.length > 0);
   for (const s of scripts) assert.doesNotThrow(() => new vm.Script(s));
+  for (const m of all.filter(isData)) assert.doesNotThrow(() => JSON.parse(m[2]));   // a data block holds data, not code
 });
 
 test('every style block in index.html has balanced braces and no unterminated comment', () => {

@@ -5224,7 +5224,7 @@
           <input type="file" id="bc-photo-input" accept="image/*" style="display:none;" onchange="handleBcAttachFile(this, 'image')">
           <input type="file" id="bc-video-input" accept="video/*" style="display:none;" onchange="handleBcAttachFile(this, 'video')">
           <input type="file" id="bc-file-input" style="display:none;" onchange="handleBcAttachFile(this, 'document')">
-          <input type="text" id="bc-input" placeholder="e.g. raise the price of X to $12..." onkeydown="if(event.key==='Enter') sendBusinessChatMessage();">
+          <input type="text" id="bc-input" placeholder="e.g. raise the price of X to 12..." onkeydown="if(event.key==='Enter') sendBusinessChatMessage();">
           <button id="bc-send-btn" onclick="sendBusinessChatMessage()">Send</button>
         </div>
         <div id="bc-attach-menu"></div>
@@ -5747,15 +5747,15 @@
 
       <div class="settings-section-label">Shipping offers</div>
       <div class="biz-fields">
-        <div class="biz-field" style="color:var(--text-muted);font-size:13px;line-height:1.5;">Shipping prices are set per product by talking to your AI in the chat (for example "shipping for this product is 5 dollars per carton"). Here you only set free-shipping offers that apply to a whole order.</div>
+        <div class="biz-field" style="color:var(--text-muted);font-size:13px;line-height:1.5;">Shipping prices are set per product by talking to your AI in the chat (for example "shipping for this product is 5 per carton"). Here you only set free-shipping offers that apply to a whole order.</div>
         <div class="biz-field"><label>Free shipping from this quantity (optional)</label><input type="text" id="biz-shipping-free-qty" data-key="shipping_free_over_qty" data-table="seller_sales_config" data-numeric="true" placeholder="e.g. 100 units" onchange="saveBizField(this)"></div>
         <div class="biz-field"><label>Free shipping from this order total (optional)</label><input type="text" id="biz-shipping-free-amount" data-key="shipping_free_over_amount" data-table="seller_sales_config" data-numeric="true" placeholder="e.g. 500" onchange="saveBizField(this)"></div>
       </div>
 
       <div class="settings-section-label">Currency</div>
       <div class="biz-fields">
-        <div class="biz-field"><label>Currency you sell in</label><input type="text" id="biz-currency-label" data-key="currency_label" data-table="seller_sales_config" placeholder="e.g. USD, EUR, GBP" onchange="saveBizField(this)"></div>
-        <div class="biz-field"><label>Alternate currency customers might ask for</label><input type="text" id="biz-alt-currency-label" data-key="alt_currency_label" data-table="seller_sales_config" placeholder="e.g. USD" onchange="saveBizField(this)"></div>
+        <div class="biz-field"><label>Currency you sell in</label><input type="text" id="biz-currency-label" data-key="currency_label" data-table="seller_sales_config" placeholder="3-letter currency code" onchange="saveBizField(this)"></div>
+        <div class="biz-field"><label>Alternate currency customers might ask for</label><input type="text" id="biz-alt-currency-label" data-key="alt_currency_label" data-table="seller_sales_config" placeholder="3-letter currency code" onchange="saveBizField(this)"></div>
         <div class="biz-field"><label>Conversion rate</label><input type="text" id="biz-alt-currency-rate" data-key="alt_currency_rate" data-table="seller_sales_config" data-numeric="true" placeholder="e.g. 1310" onchange="saveBizField(this)"></div>
         <div class="biz-row" style="padding-left:0;padding-right:0;">
           <div class="biz-row-label"><span class="biz-title" id="biz-alt-currency-op-label">Multiply main currency by rate</span><span class="biz-sub">Toggle to switch between multiply and divide</span></div>
@@ -8885,7 +8885,8 @@ window.openProfile = async function(phone) {
 
     const fmt = (v) => v ? v : '—';
     const fmtDate = (v) => v ? new Date(v).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
-    const fmtMoney = (v) => (v || v === 0) ? '$' + Number(v).toLocaleString() : '—';
+    const ownCurrency = cust ? await ensureSellerCurrency() : '';
+    const fmtMoney = (v) => (v || v === 0) ? escapeHtml(w1CurOwn(v, ownCurrency)) : '—';
 
     content.innerHTML = `
       <div id="profile-body">
@@ -11919,11 +11920,11 @@ function getEffectivePrice(product) {
 }
 
 function getCurrentInvoiceTotal() {
-  const subtotal = currentOrderCart.reduce((sum, item) => sum + ((item.unit_price * item.quantity) - getItemDiscountAmount(item)), 0);
+  const subtotal = currentOrderCart.reduce((sum, item) => sum + (w1LrGross(item) - getItemDiscountAmount(item)), 0);
   const invoiceDiscountAmount = getInvoiceDiscountAmount(subtotal);
   const shippingRaw = document.getElementById('oc-shipping-cost').value.trim().replace(/[^\d.-]/g, '');
   const shipping = shippingRaw === '' ? 0 : (Number(shippingRaw) || 0);
-  return (subtotal - invoiceDiscountAmount) + shipping;
+  return W1_LR.flag ? w1LrTotal(subtotal, invoiceDiscountAmount, shipping) : (subtotal - invoiceDiscountAmount) + shipping;
 }
 const POS_TILE_COLORS = ['#2E4A87', '#A64B5C', '#D2483F', '#C98A2E', '#6B4FA0', '#2E8A9E'];
 let currentEditingOrderId = null;
@@ -11979,6 +11980,7 @@ window.openEditOrder = async function(orderId) {
         discount_value: 0
       }];
     }
+    w1LrOpened(o, items);
 
     renderOrderCart();
     renderProductGrid();
@@ -12017,7 +12019,7 @@ window.openOrderCreateForm = async function() {
   confirmedCardDetails = null;
   confirmedAmountPaid = null;
   currentInvoiceDiscount = { type: null, value: 0 };
-  currentEditingOrderId = null;
+  currentEditingOrderId = null; W1_LR.old = null;
   document.getElementById('order-create-save-btn').textContent = currentLang === 'ar' ? 'إتمام البيع' : 'Complete Sale';
   document.querySelectorAll('.pos-payment-pill').forEach(p => p.classList.remove('active'));
   renderOrderCart();
@@ -12036,7 +12038,7 @@ window.openOrderCreateForm = async function() {
   }
 
   const _currency = await ensureSellerCurrency();
-  posCurrencySymbol = _currency ? currencyCodeToSymbol(_currency) : '';
+  posCurrencySymbol = _currency ? currencyCodeToSymbol(_currency) : ''; W1_LR.digits = w1LrDigits(_currency);
 
   try {
     const sellingRes = await w1SrFetch(SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=selling_type,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation', {
@@ -12300,11 +12302,26 @@ window.removeCartItem = function(index) {
   renderProductGrid();
 };
 
+/* w1-line-rounding:js:start - the sale form rounds each line, each discount and the total to the decimals of the seller's own currency */
+// Switch OFF: every amount is exactly as before. ON: only rounded amounts are added, so the total is always the sum of what is shown. The price of one is never changed.
+// An order that is opened and saved with the same products, prices, quantities and discounts keeps the money it was saved with.
+const W1_LR = { flag: false, digits: 2, old: null };
+function w1LrDigits(label) { const i = w1CurInfo(label); return i ? i.digits : 2; }   // from the shared currency table; a label that is no code: 2
+function w1LrRound(v) { if (!W1_LR.flag) return v; const f = Math.pow(10, W1_LR.digits); return (v < 0 ? -1 : 1) * Math.round(Math.abs(v) * f + 1e-9) / f; }   // halves go away from zero
+function w1LrSig() { return JSON.stringify([currentInvoiceDiscount.type || null, Number(currentInvoiceDiscount.value) || 0, currentOrderCart.map(function (i) { return [i.product_id, i.product_name, Number(i.unit_price), Number(i.quantity), i.discount_type || null, Number(i.discount_value) || 0]; })]); }
+function w1LrOpened(order, items) { W1_LR.old = { id: order.id, total: Number(order.order_total) || 0, shipping: Number(order.shipping_cost) || 0, discount: Number(order.discount_amount) || 0, sig: w1LrSig(), lines: currentOrderCart.map(function (c, i) { const it = items[i]; return it && it.line_total != null ? { item: c, total: Number(it.line_total), discount: Number(it.discount_amount) || 0 } : null; }) }; }
+function w1LrKept() { const k = W1_LR.old; return W1_LR.flag && k && currentEditingOrderId === k.id && k.sig === w1LrSig() ? k : null; }
+function w1LrLine(item) { const k = w1LrKept(); return (k && k.lines.find(function (l) { return l && l.item === item; })) || null; }
+function w1LrGross(item) { const raw = item.unit_price * item.quantity; if (!W1_LR.flag) return raw; const k = w1LrLine(item); return k ? k.total : w1LrRound(raw); }
+function w1LrTotal(subtotal, discount, shipping) { const k = w1LrKept(); if (k) return shipping === k.shipping ? k.total : w1LrRound(k.total - k.shipping + w1LrRound(shipping)); return w1LrRound(w1LrRound(subtotal) - discount + w1LrRound(shipping)); }
+/* w1-line-rounding:js:end */
+
 function getItemDiscountAmount(item) {
-  const gross = item.unit_price * item.quantity;
+  const gross = w1LrGross(item);
   if (!item.discount_type || !item.discount_value) return 0;
+  const kept = W1_LR.flag ? w1LrLine(item) : null; if (kept) return kept.discount;
   const amount = item.discount_type === 'percent' ? gross * (item.discount_value / 100) : item.discount_value;
-  return Math.min(amount, gross); // never let a discount make a line negative
+  return w1LrRound(Math.min(amount, gross)); // never let a discount make a line negative
 }
 
 function renderOrderCart() {
@@ -12326,9 +12343,9 @@ function renderOrderCart() {
   let subtotal = 0;
   let totalUnits = 0;
   listEl.innerHTML = currentOrderCart.map((item, i) => {
-    const gross = item.unit_price * item.quantity;
+    const gross = w1LrGross(item);
     const itemDiscount = getItemDiscountAmount(item);
-    const lineTotal = gross - itemDiscount;
+    const lineTotal = w1LrRound(gross - itemDiscount);
     subtotal += lineTotal;
     totalUnits += item.quantity;
     const discountLabel = item.discount_type
@@ -12364,13 +12381,16 @@ let currentInvoiceDiscount = { type: null, value: 0 };
 
 function getInvoiceDiscountAmount(subtotal) {
   if (!currentInvoiceDiscount.type || !currentInvoiceDiscount.value) return 0;
+  const kept = w1LrKept(); if (kept) return kept.discount;
+  subtotal = w1LrRound(subtotal);
   const amount = currentInvoiceDiscount.type === 'percent' ? subtotal * (currentInvoiceDiscount.value / 100) : currentInvoiceDiscount.value;
-  return Math.min(amount, subtotal);
+  return w1LrRound(Math.min(amount, subtotal));
 }
 
 function updateCostBreakdown(subtotal, shipping) {
   const invoiceDiscountAmount = getInvoiceDiscountAmount(subtotal);
-  const grandTotal = (subtotal - invoiceDiscountAmount) + shipping;
+  const grandTotal = W1_LR.flag ? w1LrTotal(subtotal, invoiceDiscountAmount, shipping) : (subtotal - invoiceDiscountAmount) + shipping;
+  subtotal = w1LrRound(subtotal);
   document.getElementById('pos-products-subtotal').textContent = posCurrencySymbol + subtotal.toLocaleString();
   document.getElementById('pos-shipping-value').textContent = posCurrencySymbol + shipping.toLocaleString();
   document.getElementById('pos-grand-total').textContent = posCurrencySymbol + grandTotal.toLocaleString();
@@ -12483,7 +12503,7 @@ window.confirmPayment = function() {
     confirmedCardDetails = null;
   }
 
-  confirmedAmountPaid = paid;
+  confirmedAmountPaid = paid === total ? paid : w1LrRound(paid);
   currentPaymentMethod = pendingPaymentMethod;
   document.querySelectorAll('.pos-payment-pill').forEach(p => p.classList.remove('active'));
   document.querySelector('.pos-payment-pill[data-method="' + pendingPaymentMethod + '"]').classList.add('active');
@@ -12520,13 +12540,13 @@ window.updateDiscountPreview = function() {
 
   let base;
   if (discountModalTarget === 'invoice') {
-    base = currentOrderCart.reduce((sum, item) => sum + ((item.unit_price * item.quantity) - getItemDiscountAmount(item)), 0);
+    base = currentOrderCart.reduce((sum, item) => sum + (w1LrGross(item) - getItemDiscountAmount(item)), 0);
   } else {
     const item = currentOrderCart[discountModalTarget];
-    base = item ? item.unit_price * item.quantity : 0;
+    base = item ? w1LrGross(item) : 0;
   }
   const amount = type === 'percent' ? base * (value / 100) : value;
-  document.getElementById('pd-discount-preview-value').textContent = '−' + posCurrencySymbol + Math.min(Math.max(amount, 0), base).toLocaleString();
+  document.getElementById('pd-discount-preview-value').textContent = '−' + posCurrencySymbol + w1LrRound(Math.min(Math.max(amount, 0), base)).toLocaleString();
   document.getElementById('pd-discount-value-label').textContent = type === 'percent' ? 'Discount percentage' : 'Discount amount';
 };
 
@@ -12598,7 +12618,7 @@ window.saveManualOrder = async function() {
   try {
     const shippingRaw = document.getElementById('oc-shipping-cost').value.trim().replace(/[^\d.-]/g, '');
     const shippingCost = shippingRaw === '' ? 0 : (Number(shippingRaw) || 0);
-    const productsSubtotalAfterItemDiscounts = currentOrderCart.reduce((sum, item) => sum + ((item.unit_price * item.quantity) - getItemDiscountAmount(item)), 0);
+    const productsSubtotalAfterItemDiscounts = currentOrderCart.reduce((sum, item) => sum + (w1LrGross(item) - getItemDiscountAmount(item)), 0);
     const invoiceDiscountAmount = getInvoiceDiscountAmount(productsSubtotalAfterItemDiscounts);
     const orderTotal = getCurrentInvoiceTotal(); // products subtotal - discounts + shipping
     const totalQuantity = currentOrderCart.reduce((sum, item) => sum + item.quantity, 0);
@@ -12617,7 +12637,7 @@ window.saveManualOrder = async function() {
       product_name: productSummary,
       quantity: totalQuantity,
       order_total: orderTotal,
-      shipping_cost: shippingCost,
+      shipping_cost: w1LrKept() && w1LrKept().shipping === shippingCost ? shippingCost : w1LrRound(shippingCost),
       discount_type: currentInvoiceDiscount.type,
       discount_value: currentInvoiceDiscount.value || 0,
       discount_amount: invoiceDiscountAmount,
@@ -12689,7 +12709,7 @@ window.saveManualOrder = async function() {
         // this field has always meant for the existing WhatsApp-AI-created
         // orders that also write here — discount is a separate, additive
         // field, not a change to this one's meaning.
-        line_total: item.unit_price * item.quantity,
+        line_total: w1LrGross(item),
         discount_type: item.discount_type || null,
         discount_value: item.discount_value || 0,
         discount_amount: getItemDiscountAmount(item)
@@ -16437,6 +16457,7 @@ window.saveBizField = async function(el) {
     } else {
       await saveBotSetting(key, value);
     }
+    if (key === 'currency_label') cachedSellerCurrency = null;   // the next screen reads the new currency
     // Keep the referral toggle in sync if the reward field was edited directly
     if (key === 'referral_reward') {
       const referralToggle = document.getElementById('biz-toggle-referral');
@@ -23093,7 +23114,7 @@ async function w1OrSave(payload, cart) {
   const order = Object.assign({}, payload);
   ['seller_id', 'created_at', 'shipped_at', 'delivered_at'].forEach(function(k) { delete order[k]; });
   const items = cart.map(function(i) {
-    return { product_id: i.product_id, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, line_total: i.unit_price * i.quantity,
+    return { product_id: i.product_id, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, line_total: w1LrGross(i),
       discount_type: i.discount_type || null, discount_value: i.discount_value || 0, discount_amount: getItemDiscountAmount(i) };
   });
   const extra = currentEditingOrderId ? { orderId: currentEditingOrderId } : { createdAt: payload.created_at };
@@ -28908,7 +28929,7 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
   ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent'],
-  rest: ['seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
+  rest: ['shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api']
 };
 const W1_DR_LOST = {
   en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
@@ -29539,5 +29560,288 @@ async function w1SfCheck(id) {
 })();
 </script>
 <!-- w1-shipping-first:js:end -->
+<!-- w1-agent-files:js:start - Agent chat: a file for an Inbox answer, the invoice logo, the WhatsApp profile photo; and a download of the seller's own data -->
+<script>
+// Cards from the Agent (switch W1_AF; OFF: nothing is shown and nothing is called):
+//   { type: 'attach_request', purpose: 'inbox_answer' | 'invoice_logo' | 'whatsapp_profile_photo', kind, note? }: the file goes to storage through the Seller Files door
+//   (signUpload, then PUT), then ONE normal message "media ref <path> (<kind>)". The Agent shows a Confirm card; nothing is sent or saved before the seller's tap there.
+//   { type: 'download_request', what: 'business_data' | 'customers', note? }: the seller's tap asks the door with the own login and saves the file on this device. It never goes through the chat.
+const W1_AF = { flag: false, busy: false };
+const W1_AF_DOOR = { files: 'https://sparklly.site/webhook/seller-files', customers: 'https://sparklly.site/webhook/seller-customers-export' };
+const W1_AF_MB = 1024 * 1024;
+const W1_AF_DOCS = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', txt: 'text/plain' };
+const W1_AF_KINDS = {   // what the Seller Files door takes for an Inbox answer
+  picture: { accept: 'image/*', types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] }, video: { accept: 'video/*', types: ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp'] },
+  voice: { accept: 'audio/*', types: ['audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/webm'] }, file: { accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt', types: Object.keys(W1_AF_DOCS).map(function (k) { return W1_AF_DOCS[k]; }) }
+};
+const W1_AF_PURPOSES = { inbox_answer: { folder: 'inboxAnswer', max: 30 }, invoice_logo: { folder: 'invoiceLogo', max: 5, side: 800, as: 'image/png' }, whatsapp_profile_photo: { folder: 'inboxAnswer', max: 5, side: 1000, as: 'image/jpeg' } };
+const W1_AF_TEXT = {
+  picture: 'Attach a picture', video: 'Attach a video', voice: 'Attach a voice note', file: 'Attach a file', invoice_logo: 'Choose the logo', whatsapp_profile_photo: 'Choose the photo', business_data: 'Download my business data', customers: 'Download my customers',
+  bad: 'That file type does not fit here. Please choose another one.', unread: 'This picture cannot be read on this device. Please choose another one.', big: 'That file is too big ({n} MB at most).', uploading: 'Uploading...', ready: 'File ready: ', loading: 'Getting your data...', saved: 'The file is saved on this device.', part: 'The list is longer than one file, so only the first part is in it.',
+  failed: 'The file could not be uploaded. Nothing was sent or changed.', noData: 'The data could not be read. Please try again.', off: 'This is not available yet.', relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.', phoneNote: 'Your data stays on this device. It is not sent into this chat.'
+};
+function w1AfOn() { return !!(W1_AF.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
+async function w1AfPost(url, body) {
+  const T = W1_AF_TEXT; let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; } if (!token) throw new Error(T.relogin);
+  let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) }); } catch (e) { throw new Error(T.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(T.off); let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) throw new Error(j && (j.error || j.code) === 'not_logged_in' ? T.relogin : j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : ''); return j;
+}
+// The logo and the profile photo are drawn again, smaller, in the format the page needs (as the two settings screens do).
+async function w1AfRedraw(file, P) {
+  let src; try { src = await _decodePhoto(file); } catch (e) { throw new Error(W1_AF_TEXT.unread); } const w = src.width || src.naturalWidth; const h = src.height || src.naturalHeight; const sc = Math.min(1, P.side / Math.max(w, h)); const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(w * sc)); cv.height = Math.max(1, Math.round(h * sc)); const x = cv.getContext('2d'); if (P.as === 'image/jpeg') { x.fillStyle = '#ffffff'; x.fillRect(0, 0, cv.width, cv.height); } x.drawImage(src, 0, 0, cv.width, cv.height);
+  const b = await new Promise(function (ok) { cv.toBlob(ok, P.as, 0.9); }); if (!b) throw new Error(W1_AF_TEXT.unread); return b;
+}
+async function w1AfUpload(file, purpose, kind) {
+  const T = W1_AF_TEXT; const P = W1_AF_PURPOSES[purpose]; const name = String(file.name || 'file').replace(/[\r\n]+/g, ' ').slice(0, 120); const ext = (/\.([a-z0-9]+)$/i.exec(name) || [])[1]; let body = file; let type = String(file.type || '').split(';')[0].trim().toLowerCase();
+  if (P.as) { body = await w1AfRedraw(file, P); type = P.as; } else { if (kind === 'file' && !type && ext) type = W1_AF_DOCS[ext.toLowerCase()] || ''; if (W1_AF_KINDS[kind].types.indexOf(type) < 0) throw new Error(T.bad); }
+  if (body.size > P.max * W1_AF_MB) throw new Error(T.big.replace('{n}', P.max));
+  let j; try { j = await w1AfPost(W1_AF_DOOR.files, { action: 'signUpload', kind: P.folder, fileName: P.as ? name.replace(/\.[^.]+$/, '') + (P.as === 'image/png' ? '.png' : '.jpg') : name, contentType: type, size: body.size }); } catch (e) { throw new Error(e.message || T.failed); }
+  if (typeof j.uploadUrl !== 'string' || !/^https:\/\//.test(j.uploadUrl) || typeof j.path !== 'string' || !j.path) throw new Error(T.failed);
+  let u; try { u = await fetch(j.uploadUrl, { method: 'PUT', headers: { 'Content-Type': type }, body: body }); } catch (e) { throw new Error(T.noConnection); } if (!u.ok) throw new Error(T.failed);
+  return { path: j.path.slice(0, 300), name: name };
+}
+function w1AfSay(text) { renderBcMessage(text, 'user'); return window.sendBusinessChatTurn(text); }
+function w1AfShell(c, tag, label) {
+  const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', tag); const note = w1AtSafe(c.note, 300); if (note) card.appendChild(w1AtEl('div', note, 'w1at-sub'));
+  const btns = w1AtEl('div', '', 'w1at-btns'); const b = w1AtEl('button', label, 'w1at-primary'); b.type = 'button'; b.setAttribute('data-w1af', 'go'); btns.appendChild(b); card.appendChild(btns);
+  const msg = w1AtEl('div', '', 'w1at-msg'); msg.setAttribute('role', 'status'); card.appendChild(msg); return { card: card, b: b, say: function (t, bad) { msg.className = 'w1at-msg' + (bad ? ' bad' : ''); msg.textContent = t; } };
+}
+function w1AfAttach(c) {
+  const T = W1_AF_TEXT; const purpose = c.purpose; const kind = purpose === 'inbox_answer' ? (Object.prototype.hasOwnProperty.call(W1_AF_KINDS, c.kind) ? c.kind : 'picture') : 'picture'; const s = w1AfShell(c, 'attach_' + purpose, purpose === 'inbox_answer' ? T[kind] : T[purpose]);
+  const f = document.createElement('input'); f.type = 'file'; f.style.display = 'none'; f.accept = W1_AF_KINDS[kind].accept; f.setAttribute('data-w1af', 'file'); s.card.appendChild(f); s.b.onclick = function () { if (!W1_AF.busy) f.click(); };
+  f.addEventListener('change', async function () {
+    const file = f.files && f.files[0]; if (!file || W1_AF.busy) return; W1_AF.busy = true; s.b.disabled = true; s.say(T.uploading); let up = null;
+    try { up = await w1AfUpload(file, purpose, kind); s.b.style.display = 'none'; s.say(T.ready + up.name.slice(0, 80)); } catch (e) { s.say(e.message || T.failed, true); } finally { W1_AF.busy = false; s.b.disabled = false; f.value = ''; }
+    if (up) await w1AfSay('media ref ' + up.path + ' (' + kind + ')' + (purpose === 'inbox_answer' ? '\nfile name: ' + up.name : ''));
+  });
+  return s.card;
+}
+function w1AfSaveFile(text, type, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }
+function w1AfDownload(c) {
+  const T = W1_AF_TEXT; const s = w1AfShell(c, 'download_' + c.what, T[c.what]); s.say(T.phoneNote);
+  s.b.onclick = async function () {
+    if (W1_AF.busy) return; W1_AF.busy = true; s.b.disabled = true; s.say(T.loading);
+    try {
+      if (c.what === 'customers') { const j = await w1AfPost(W1_AF_DOOR.customers, { action: 'export', format: 'csv' }); if (typeof j.csv !== 'string') throw new Error(T.noData); w1AfSaveFile('\ufeff' + j.csv, 'text/csv;charset=utf-8', /^[\w.-]{1,80}\.csv$/.test(String(j.fileName)) ? j.fileName : 'customers.csv'); s.say(T.saved + (j.truncated === true ? ' ' + T.part : '')); }   // the mark at the start lets a spreadsheet read every alphabet
+      else { const r = await callSellerDelete('download'); if (!r || r.ok !== true || !r.export) throw new Error(dxErrorText(r)); w1AfSaveFile(JSON.stringify(r.export), 'application/json', 'sparkly-export-' + new Date().toISOString().slice(0, 10) + '.json'); s.say(T.saved); }
+    } catch (e) { s.say(e.message || T.noData, true); } finally { W1_AF.busy = false; s.b.disabled = false; }
+  };
+  return s.card;
+}
+(function () {
+  const orig = w1AtAddCards;
+  const wrapped = function (wrap, cards) {
+    orig.apply(this, arguments); if (!w1AfOn() || !wrap || !Array.isArray(cards)) return;
+    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && ((c.type === 'attach_request' && Object.prototype.hasOwnProperty.call(W1_AF_PURPOSES, c.purpose)) || (c.type === 'download_request' && (c.what === 'business_data' || c.what === 'customers'))); }); if (!mine.length) return;
+    let box = wrap.querySelector(':scope > .w1at-cards'); if (!box) { box = w1AtEl('div', '', 'w1at-cards'); wrap.appendChild(box); } mine.forEach(function (c) { box.appendChild(c.type === 'attach_request' ? w1AfAttach(c) : w1AfDownload(c)); }); w1AtScroll();
+  };
+  w1AtAddCards = wrapped; window.w1AtAddCards = wrapped;
+})();
+</script>
+<!-- w1-agent-files:js:end -->
+<!-- w1-send-to-company:js:start - Order shipping window: send one waiting order to the shipping company, with a preview and one confirm (F3a's doors) -->
+<script>
+// Works inside the order shipping window (W1_OS). Doors: shipping-reads { action:'connections' } -> { connections: [{ id, label, route, state }] }; shipping-carrier-api { action:'createPrepare', connectionId,
+// orderId, picks?, extras? } -> step 'choose' (nothing is chosen for the seller) or step 'ready' (preview and a one-use token); { action:'createConfirm', ..., confirmToken } only on the seller's tap, once.
+// It is never repeated by itself. When the answer is lost or not clear the parcel may exist, so that order gets no send button again.
+const W1_PS = { flag: false, busy: false, sent: {}, waitMs: 60000 };
+const W1_PS_DOOR = { reads: 'shipping-reads', carrier: 'shipping-carrier-api' };
+const W1_PS_TEXT = {
+  send: 'Send to the shipping company', which: 'Which shipping company?', none: 'No shipping company that can take orders from here is connected.', settings: 'Open the shipping settings', company: 'Shipping company: ', orders: 'Back to the orders', again: 'Try again', other: 'Choose another company', change: 'Change my answers',
+  ask: 'The shipping company needs this', city: 'City', region: 'Area', rounding: 'How should the cash amount be rounded?', roundings: { down: 'Down', nearest: 'To the nearest', up: 'Up' }, items: 'In the parcel', noName: 'item without a name', noItems: 'The items of this order could not be shown. Check the order before you send it.', confirm: 'Send this parcel', notShown: 'The details of this parcel could not be shown, so it cannot be sent from here.', refresh: 'Please look at it again.', parcel: 'Parcel number: ', link: 'Open the parcel',
+  unsure: 'We do not know if the parcel was made. It may exist at the shipping company. Look for it in the app of the company first, and do not send it again.'
+};
+function w1PsOn() { return !!(W1_PS.flag && typeof W1_OS !== 'undefined' && W1_OS.flag); }
+function w1PsKey(o) { return w1OsStr(o.orderId, 100); }
+function w1PsBody(o, c, st) { const b = { connectionId: c.id, orderId: w1PsKey(o) }; if (Object.keys(st.picks).length) b.picks = Object.assign({}, st.picks); if (Object.keys(st.extras).length) b.extras = Object.assign({}, st.extras); return b; }
+// A call with no answer in waitMs counts as "may have arrived".
+function w1PsCall(door, body) { let t; return Promise.race([w1OsCall(door, body), new Promise(function (ok, no) { t = setTimeout(function () { const e = new Error(W1_OS_TEXT.noConnection); e.sent = true; no(e); }, W1_PS.waitMs); })]).finally(function () { clearTimeout(t); }); }
+function w1PsBack() { return w1OsBtn(W1_PS_TEXT.orders, function () { w1OsList(W1_OS.tab); }, 'sc-orders'); }
+function w1PsStart(o) {
+  const T = W1_PS_TEXT; if (W1_PS.busy || W1_PS.sent[w1PsKey(o)]) return;
+  return w1OsView(function () { return w1PsCall(W1_PS_DOOR.reads, { action: 'connections' }); }, function (j, body) {
+    const all = (Array.isArray(j.connections) ? j.connections : []).filter(function (c) { return c && w1OsStr(c.id) && c.state === 'connected' && c.route === 'api'; }).map(function (c) { return { id: c.id, label: w1OsStr(c.label, 80) }; });
+    if (all.length === 1) { w1PsPrepare(o, all[0], { picks: {}, extras: {} }, false); return; } const bar = w1OsEl('div', '', 'w1os-bar');
+    if (!all.length) { body.appendChild(w1OsEl('div', T.none, 'w1os-sub')); if (typeof window.openShippingWindow === 'function') bar.appendChild(w1OsBtn(T.settings, function () { w1OsClose(); window.openShippingWindow('settings'); }, 'sc-settings')); }
+    else { body.appendChild(w1OsEl('div', T.which, 'w1os-main')); all.forEach(function (c) { body.appendChild(w1OsBtn(c.label, function () { w1PsPrepare(o, c, { picks: {}, extras: {} }, true); }, 'sc-company')); }); }
+    bar.appendChild(w1PsBack()); body.appendChild(bar);
+  }, true);
+}
+function w1PsPrepare(o, c, st, many, say) {
+  const T = W1_PS_TEXT; const sent = w1PsBody(o, c, st);
+  return w1OsView(async function () { try { return await w1PsCall(W1_PS_DOOR.carrier, Object.assign({ action: 'createPrepare' }, sent)); } catch (e) { return { bad: e }; } }, function (j, body) {
+    const add = function (t, cls) { if (t) body.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); }; const bar = w1OsEl('div', '', 'w1os-bar');
+    const other = function () { if (many) bar.appendChild(w1OsBtn(T.other, function () { w1PsStart(o); }, 'sc-other')); bar.appendChild(w1PsBack()); body.appendChild(bar); };
+    if (say) w1OsNote(say, true); add(W1_OS_TEXT.order + w1PsKey(o), 'w1os-main'); add(T.company + c.label);
+    if (j.bad) {
+      w1OsNote(j.bad.message || W1_OS_TEXT.failed, true); const code = (j.bad.body || {}).error; if (code === 'already_sent' || code === 'check_with_carrier') W1_PS.sent[w1PsKey(o)] = true;
+      else bar.appendChild(w1OsBtn(T.again, function () { w1PsPrepare(o, c, st, many); }, 'sc-again')); other(); return;
+    }
+    if (j.step === 'choose') { w1PsChoose(o, c, st, many, j.choose || {}, body); return; }
+    const p = j.preview || {}; const token = w1OsStr(j.token, 4000); const shown = Array.isArray(p.shown) && p.shown.every(function (x) { return x && w1OsStr(x.label) && w1OsStr(x.value); }) ? p.shown : [];   // one incomplete entry = not everything can be shown
+    if (j.step !== 'ready' || !token || !shown.length || !p.cash) { w1OsNote(T.notShown, true); other(); return; }
+    add(W1_OS_TEXT.check, 'w1os-main'); const items = p.order && Array.isArray(p.order.items) ? p.order.items : []; add(items.length ? T.items : T.noItems, items.length ? 'w1os-main' : 'w1os-bad'); items.forEach(function (x) { if (x) add(w1OsStr(x.quantity, 20) + ' \u00d7 ' + (w1OsStr(x.name, 200) || T.noName)); });
+    shown.forEach(function (x) { add(w1OsStr(x.label, 80) + ': ' + w1OsStr(x.value)); }); add(W1_OS_TEXT.cash + w1OsStr(p.cash.amount, 40) + ' ' + w1OsStr(p.cash.currency, 10), 'w1os-main');
+    [].concat(p.lines || []).forEach(function (t) { add(w1OsStr(t)); }); add(w1OsStr(p.costNotice), 'w1os-bad'); [].concat(p.feeLines || []).forEach(function (t) { add(w1OsStr(t)); });
+    const yes = w1OsBtn(T.confirm, function () { yes.disabled = true; w1PsConfirm(o, c, st, many, sent, token); }, 'sc-confirm'); yes.classList.add('main'); bar.appendChild(yes);
+    if (Object.keys(st.picks).length || Object.keys(st.extras).length) bar.appendChild(w1OsBtn(T.change, function () { w1PsPrepare(o, c, { picks: {}, extras: {} }, many); }, 'sc-change')); other();
+  }, true);
+}
+// The questions of the shipping company. Nothing is filled in for the seller; the answers given before are kept.
+function w1PsChoose(o, c, st, many, ch, body) {
+  const T = W1_PS_TEXT; const asks = []; const list = function (v) { return (Array.isArray(v) ? v : []).filter(function (x) { return x && w1OsStr(x.id); }); }; const city = list(ch.city);
+  if (city.length) asks.push({ to: 'picks', id: 'city', text: T.city, options: city }); else if (list(ch.region).length) asks.push({ to: 'picks', id: 'region', text: T.region, options: list(ch.region) });   // an area belongs to a city, so the city is asked first
+  if (ch.rounding && typeof ch.rounding === 'object') asks.push({ to: 'extras', id: 'rounding', text: T.rounding, options: Object.keys(ch.rounding).map(function (k) { return { id: k, name: (T.roundings[k] || k) + ': ' + w1OsStr(ch.rounding[k], 40) }; }) });
+  (Array.isArray(ch.ask) ? ch.ask : []).forEach(function (a) { if (a && w1OsStr(a.id) && w1OsStr(a.text)) asks.push({ to: 'extras', id: w1OsStr(a.id, 60), text: w1OsStr(a.text), options: list(a.options).length ? list(a.options) : null }); });
+  const bar = w1OsEl('div', '', 'w1os-bar'); if (!asks.length) { w1OsNote(W1_OS_TEXT.failed, true); bar.appendChild(w1PsBack()); body.appendChild(bar); return; } body.appendChild(w1OsEl('div', T.ask, 'w1os-main'));
+  asks.forEach(function (a, i) {
+    const lab = w1OsEl('label', a.text, 'w1os-sub'); const e = document.createElement(a.options ? 'select' : 'input'); e.id = 'w1os-in-' + i; lab.htmlFor = e.id; e.className = 'w1os-in'; a.e = e;
+    if (a.options) { e.appendChild(new Option(W1_OS_TEXT.choose, '')); a.options.forEach(function (x) { e.appendChild(new Option(w1OsStr(x.name, 120) || w1OsStr(x.id, 40), w1OsStr(x.id, 100))); }); } else e.maxLength = 200;
+    body.appendChild(lab); body.appendChild(e);
+  });
+  bar.appendChild(w1OsBtn(W1_OS_TEXT.next, function () {
+    if (asks.some(function (a) { return !a.e.value.trim(); })) { w1OsNote(W1_OS_TEXT.fillAll, true); return; } const now = { picks: Object.assign({}, st.picks), extras: Object.assign({}, st.extras) };
+    asks.forEach(function (a) { const v = a.e.value.trim(); if (a.id === 'city' && a.to === 'picks' && now.picks.city !== v) delete now.picks.region; now[a.to][a.id] = v; }); w1PsPrepare(o, c, now, many);
+  }, 'sc-next')); bar.appendChild(w1PsBack()); body.appendChild(bar);
+}
+async function w1PsConfirm(o, c, st, many, sent, token) {
+  const id = w1PsKey(o); if (W1_PS.busy || W1_PS.sent[id]) return; const T = W1_PS_TEXT; W1_PS.busy = true; W1_PS.sent[id] = true; const seq = W1_OS.seq; w1OsNote(W1_OS_TEXT.loading, false); let j = null; let err = null;
+  try { j = await w1PsCall(W1_PS_DOOR.carrier, Object.assign({ action: 'createConfirm' }, sent, { confirmToken: token })); } catch (e) { err = e; } finally { W1_PS.busy = false; }
+  const code = err && err.body ? err.body.error : ''; const maybe = err ? err.sent || ['already_sent', 'check_with_carrier', 'token_used', 'busy'].indexOf(code) >= 0 : j.outcome !== 'not_created'; if (!maybe) delete W1_PS.sent[id];   // certain that nothing was sent
+  if (err && !err.sent && ['token_expired', 'token_mismatch', 'token_invalid'].indexOf(code) >= 0 && seq === W1_OS.seq) { await w1PsPrepare(o, c, st, many, err.message + ' ' + T.refresh); return; }
+  const good = !err && j.outcome === 'created'; const text = err ? (err.sent ? T.unsure : err.message) : w1OsStr(j.message) || T.unsure;
+  const seen = document.getElementById('w1os-overlay'); if (!seen || !seen.classList.contains('open')) { alert(W1_OS_TEXT.order + id + '\n' + text); return; }   // the window was closed meanwhile
+  if (seq === W1_OS.seq) await w1OsList(W1_OS.tab); const body = document.getElementById('w1os-body'); const card = w1OsEl('div', '', 'w1os-card'); card.id = 'w1ps-result'; card.setAttribute('role', 'status');
+  card.appendChild(w1OsEl('div', W1_OS_TEXT.order + id, 'w1os-main')); card.appendChild(w1OsEl('div', text, good ? 'w1os-sub' : 'w1os-bad')); if (j && w1OsStr(j.id)) card.appendChild(w1OsEl('div', T.parcel + w1OsStr(j.id, 128), 'w1os-sub'));
+  const a = j ? w1OsLink(j.link, T.link, 'sc-link') : null; if (a) card.appendChild(a); body.insertBefore(card, body.firstChild); card.scrollIntoView({ block: 'nearest' });
+}
+(function () {
+  const orig = w1OsRow;
+  const wrapped = function (o) {
+    const c = orig.apply(this, arguments); if (!w1PsOn() || !o || o.status !== 'waiting' || o.trackingNumber || W1_PS.sent[w1PsKey(o)]) return c;
+    const bar = w1OsEl('div', '', 'w1os-bar'); bar.appendChild(w1OsBtn(W1_PS_TEXT.send, function () { w1PsStart(o); }, 'sc-send')); c.appendChild(bar); return c;
+  };
+  w1OsRow = wrapped; window.w1OsRow = wrapped;
+})();
+</script>
+<!-- w1-send-to-company:js:end -->
+<!-- w1-currency-table - data only: for each currency code its decimals and symbol, a copy of the shared money file src/shared/money/currencies.json (tests/fixtures/currencies.json). Browsers do not agree on the decimals, so they are not asked. -->
+<script type="application/json" id="w1-currency-table">{"AED":[2,"AED"],"AFN":[0,"\u060b"],"ALL":[0,"ALL"],"AMD":[2,"\u058f"],"ANG":[2,"ANG"],"AOA":[2,"Kz"],"ARS":[2,"$"],"AUD":[2,"$"],"AWG":[2,"AWG"],"AZN":[2,"\u20bc"],"BAM":[2,"KM"],"BBD":[2,"$"],"BDT":[2,"\u09f3"],"BGN":[2,"BGN"],"BHD":[3,"BHD"],"BIF":[0,"BIF"],"BMD":[2,"$"],"BND":[2,"$"],"BOB":[2,"Bs"],"BRL":[2,"R$"],"BSD":[2,"$"],"BTN":[2,"BTN"],"BWP":[2,"P"],"BYN":[2,"BYN"],"BZD":[2,"$"],"CAD":[2,"$"],"CDF":[2,"CDF"],"CHF":[2,"CHF"],"CLP":[0,"$"],"CNY":[2,"\u00a5"],"COP":[0,"$"],"CRC":[2,"\u20a1"],"CUC":[2,"$"],"CUP":[2,"$"],"CVE":[2,"CVE"],"CZK":[2,"K\u010d"],"DJF":[0,"DJF"],"DKK":[2,"kr"],"DOP":[2,"$"],"DZD":[2,"DZD"],"EGP":[2,"E\u00a3"],"ERN":[2,"ERN"],"ETB":[2,"ETB"],"EUR":[2,"\u20ac"],"FJD":[2,"$"],"FKP":[2,"\u00a3"],"GBP":[2,"\u00a3"],"GEL":[2,"\u20be"],"GHS":[2,"GH\u20b5"],"GIP":[2,"\u00a3"],"GMD":[2,"GMD"],"GNF":[0,"FG"],"GTQ":[2,"Q"],"GYD":[2,"$"],"HKD":[2,"$"],"HNL":[2,"L"],"HRK":[2,"kn"],"HTG":[2,"HTG"],"HUF":[0,"Ft"],"IDR":[0,"Rp"],"ILS":[2,"\u20aa"],"INR":[2,"\u20b9"],"IQD":[0,"IQD"],"IRR":[0,"IRR"],"ISK":[0,"kr"],"JMD":[2,"$"],"JOD":[3,"JOD"],"JPY":[0,"\u00a5"],"KES":[2,"KES"],"KGS":[2,"\u20c0"],"KHR":[2,"\u17db"],"KMF":[0,"CF"],"KPW":[0,"\u20a9"],"KRW":[0,"\u20a9"],"KWD":[3,"KWD"],"KYD":[2,"$"],"KZT":[2,"\u20b8"],"LAK":[0,"\u20ad"],"LBP":[0,"L\u00a3"],"LKR":[2,"Rs"],"LRD":[2,"$"],"LSL":[2,"LSL"],"LYD":[3,"LYD"],"MAD":[2,"MAD"],"MDL":[2,"MDL"],"MGA":[0,"Ar"],"MKD":[2,"MKD"],"MMK":[0,"K"],"MNT":[2,"\u20ae"],"MOP":[2,"MOP"],"MRU":[2,"MRU"],"MUR":[2,"Rs"],"MVR":[2,"MVR"],"MWK":[2,"MWK"],"MXN":[2,"$"],"MYR":[2,"RM"],"MZN":[2,"MZN"],"NAD":[2,"$"],"NGN":[2,"\u20a6"],"NIO":[2,"C$"],"NOK":[2,"kr"],"NPR":[2,"Rs"],"NZD":[2,"$"],"OMR":[3,"OMR"],"PAB":[2,"PAB"],"PEN":[2,"PEN"],"PGK":[2,"PGK"],"PHP":[2,"\u20b1"],"PKR":[0,"Rs"],"PLN":[2,"z\u0142"],"PYG":[0,"\u20b2"],"QAR":[2,"QAR"],"RON":[2,"lei"],"RSD":[2,"RSD"],"RUB":[2,"\u20bd"],"RWF":[0,"RF"],"SAR":[2,"SAR"],"SBD":[2,"$"],"SCR":[2,"SCR"],"SDG":[2,"SDG"],"SEK":[2,"kr"],"SGD":[2,"$"],"SHP":[2,"\u00a3"],"SLE":[2,"SLE"],"SLL":[0,"SLL"],"SOS":[0,"SOS"],"SRD":[2,"$"],"SSP":[2,"\u00a3"],"STN":[2,"Db"],"SVC":[2,"SVC"],"SYP":[0,"\u00a3"],"SZL":[2,"SZL"],"THB":[2,"\u0e3f"],"TJS":[2,"TJS"],"TMT":[2,"TMT"],"TND":[3,"TND"],"TOP":[2,"T$"],"TRY":[2,"\u20ba"],"TTD":[2,"$"],"TWD":[2,"$"],"TZS":[2,"TZS"],"UAH":[2,"\u20b4"],"UGX":[0,"UGX"],"USD":[2,"$"],"UYU":[2,"$"],"UZS":[2,"UZS"],"VES":[2,"VES"],"VND":[0,"\u20ab"],"VUV":[0,"VUV"],"WST":[2,"WST"],"XAF":[0,"FCFA"],"XCD":[2,"$"],"XCG":[2,"Cg."],"XDR":[2,"XDR"],"XOF":[0,"F\u202fCFA"],"XPF":[0,"CFPF"],"XSU":[2,"XSU"],"YER":[0,"YER"],"ZAR":[2,"R"],"ZMW":[2,"ZK"],"ZWG":[2,"ZWG"],"ZWL":[2,"ZWL"]}</script>
+<!-- w1-currency-data:js:start - money shown in each currency's own symbol and decimals (shared table), for any currency; the shared "total in the second currency" -->
+<script>
+// Switch OFF = the three existing functions below behave exactly as before (they are only wrapped, their text is not changed).
+// ON = symbol and number of decimals come from the currency's own data (the table above), so a 0-decimal, 2-decimal or 3-decimal currency all show correctly. Nothing here names a currency.
+const W1_CUR = { flag: true };
+let w1CurTable = null;
+function w1CurInfo(code) {
+  const c = String(code || '').trim().toUpperCase(); if (!w1CurTable) { try { w1CurTable = JSON.parse(document.getElementById('w1-currency-table').textContent); } catch (e) { w1CurTable = {}; } }
+  return Object.prototype.hasOwnProperty.call(w1CurTable, c) ? { code: c, symbol: w1CurTable[c][1], digits: w1CurTable[c][0] } : null;
+}
+// The shared money function (convertTotal in src/shared/money/money.ts), step for step, on whole numbers: the main total at its own decimals, times or divided by the seller's own rate, then rounded once
+// (exactly as converted, or up or down to the seller's step). Answers the amount as text, or null when something is missing: never a guess.
+function w1CurDec(v) { const m = /^(\d{1,15})(?:\.(\d{1,12}))?$/.exec(typeof v === 'number' ? (isFinite(v) ? String(v) : '') : typeof v === 'string' ? v.trim() : ''); return m ? { n: BigInt(m[1] + (m[2] || '')), d: w1CurPow((m[2] || '').length) } : null; }
+function w1CurPow(n) { return BigInt('1' + '0'.repeat(n)); }
+function w1CurHalfUp(n, d) { const two = BigInt(2); return (two * n + d) / (two * d); }
+function w1CurSecond(total, q) {
+  const zero = BigInt(0); const t = w1CurDec(total); const main = w1CurInfo(q.main); const sec = w1CurInfo(q.second); const rate = w1CurDec(q.rate); const op = String(q.operation || '').trim().toLowerCase(); if (!t || !main || !sec || !rate || rate.n === zero || (op !== 'multiply' && op !== 'divide')) return null;
+  const minor = w1CurHalfUp(t.n * w1CurPow(main.digits), t.d); const num = minor * (op === 'multiply' ? rate.n : rate.d) * w1CurPow(sec.digits); const den = w1CurPow(main.digits) * (op === 'multiply' ? rate.d : rate.n); const mode = q.rounding ? q.rounding.mode : null; let out;
+  if (mode === 'up' || mode === 'down') { const st = w1CurDec(q.rounding.step); if (!st || st.n === zero) return null; const sn = st.n * w1CurPow(sec.digits); const a = num * st.d; const b = den * sn; out = w1CurHalfUp((mode === 'up' ? (a + b - BigInt(1)) / b : a / b) * sn, st.d); } else out = w1CurHalfUp(num, den);
+  const x = out.toString().padStart(sec.digits + 1, '0'); return sec.digits ? x.slice(0, -sec.digits) + '.' + x.slice(-sec.digits) : x;
+}
+// An amount in the seller's own currency: symbol and number; a label that is no code is shown as it is; no currency known = the number alone, never another currency's sign.
+function w1CurOwn(v, label) { const i = w1CurInfo(label); const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: i ? i.digits : 2 }); const sign = label ? currencyCodeToSymbol(label) : ''; return sign ? sign + (/[A-Za-z]$/.test(sign) || !i ? ' ' : '') + n : n; }
+// A sign that several currencies share (for example a dollar sign) says nothing about which one it is: then the text of before stays, so no currency newly looks like another one.
+function w1CurSign(code) { const i = w1CurInfo(code); return i && !Object.keys(w1CurTable).some(function (k) { return k !== i.code && w1CurTable[k][1] === i.symbol; }) ? i.symbol : null; }
+function w1CurFmt(v, code) {
+  const i = w1CurInfo(code); if (!i) return null; const n = Number(v); if (!isFinite(n)) return null;
+  return n.toLocaleString(undefined, { minimumFractionDigits: i.digits, maximumFractionDigits: i.digits });
+}
+(function () {
+  if (typeof currencyCodeToSymbol === 'function') { const o = currencyCodeToSymbol; currencyCodeToSymbol = function (code) { if (W1_CUR.flag) { const s = w1CurSign(code); if (s) return s; } return o.apply(this, arguments); }; }
+  if (typeof invoiceFmtAlt === 'function') { const o = invoiceFmtAlt; invoiceFmtAlt = function (v, cur) { if (W1_CUR.flag) { const s = w1CurFmt(v, cur); if (s !== null) return s; } return o.apply(this, arguments); }; }
+  if (typeof convertToAltCurrency === 'function') {
+    const o = convertToAltCurrency;
+    convertToAltCurrency = function (amount) {
+      const own = w1CurInfo(posAltCurrencyLabel);
+      if (W1_CUR.flag && showAltCurrencyInPos && posAltCurrencyRate && own && own.digits > 2) {   // this line already shows up to two decimals as they come; only a currency with more needs the table
+        const conv = posAltCurrencyOperation === 'divide' ? amount / posAltCurrencyRate : amount * posAltCurrencyRate; const s = w1CurFmt(conv, posAltCurrencyLabel);
+        if (s !== null) return posAltCurrencyLabel + ' ' + s;
+      }
+      return o.apply(this, arguments);
+    };
+  }
+  window.w1CurInfo = w1CurInfo; window.w1CurFmt = w1CurFmt;
+})();
+</script>
+<!-- w1-currency-data:js:end -->
+<!-- w1-order-totals:js:start - Orders list and order details: the total in the second currency beside the main total -->
+<style>
+/* w1-order-totals:css:start */
+.w1ot-alt { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+/* w1-order-totals:css:end */
+</style>
+<script>
+// Switch OFF = nothing changes: the two existing screens are only wrapped. ON = under each order total (and in the order details) the total in the seller's second currency,
+// from the rate saved on that order (rate_snapshot) or else the seller's saved rate and operation, then the seller's own rounding (exact / up / down to a step) once, on the final total only.
+// Shown only when the seller's second currency is switched on in Settings. Read-only: nothing is saved here.
+const W1_OT = { flag: false, cfg: null, at: 0, busy: null };
+const W1_OT_DOOR = { rounding: 'https://sparklly.site/webhook/shipping-fees', roundingGet: 'roundingGet' };
+const W1_OT_TEXT = { total: 'Total in ' };
+function w1OtFmt(v, code) { const d = w1CurInfo(code).digits; return Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }); }
+async function w1OtLoadCfg() {
+  if (W1_OT.cfg && Date.now() - W1_OT.at < 60000) return W1_OT.cfg;
+  if (W1_OT.busy) return W1_OT.busy;
+  W1_OT.busy = (async function () {
+    const cfg = { show: false, main: '', label: '', rate: 0, op: '', mode: 'exact', step: 0 };
+    try {
+      const url = SUPABASE_URL + '/rest/v1/seller_sales_config?chat_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&select=currency_label,show_alt_currency_in_pos,alt_currency_label,alt_currency_rate,alt_currency_operation'; const r = await w1SrFetch(url, { headers: { apikey: SUPABASE_ANON_KEY } });
+      const rows = r && r.ok ? await r.json() : []; const c = Array.isArray(rows) && rows[0] ? rows[0] : {};
+      cfg.show = c.show_alt_currency_in_pos === true; cfg.main = String(c.currency_label || '').trim(); cfg.label = String(c.alt_currency_label || '').trim().toUpperCase(); cfg.rate = Number(c.alt_currency_rate) || 0; cfg.op = String(c.alt_currency_operation || '');
+    } catch (e) { /* second currency stays off */ }
+    if (cfg.show) {
+      try {
+        const token = await getValidAuthToken();
+        if (token) { const r = await fetch(W1_OT_DOOR.rounding, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, action: W1_OT_DOOR.roundingGet }) }); if (r.ok) { const j = await r.json(); if (j && j.ok === true && (j.mode === 'up' || j.mode === 'down')) { cfg.mode = j.mode; cfg.step = Number(j.step) || 0; } } }
+      } catch (e) { /* no rounding: exactly as converted */ }
+    }
+    W1_OT.cfg = cfg; W1_OT.at = Date.now(); W1_OT.busy = null; return cfg;
+  })();
+  return W1_OT.busy;
+}
+function w1OtText(o, cfg) {
+  if (!cfg || !cfg.show) return '';
+  const snap = o && o.rate_snapshot && typeof o.rate_snapshot === 'object' ? o.rate_snapshot : null;
+  const label = snap && snap.to ? String(snap.to).toUpperCase() : cfg.label; const rate = snap && Number(snap.rate) > 0 ? Number(snap.rate) : cfg.rate; const op = snap && snap.op ? snap.op : cfg.op;
+  const total = Number(o && o.order_total); if (!label || !(rate > 0) || !isFinite(total) || !(total > 0)) return '';
+  const second = w1CurSecond(total, { main: cfg.main, second: label, rate: rate, operation: op, rounding: { mode: cfg.mode, step: cfg.step } }); if (second === null) return '';   // something is missing: no amount, never a guess
+  return W1_OT_TEXT.total + label + ': ' + w1OtFmt(second, label);
+}
+async function w1OtDecorateList() {
+  if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show) return;
+  const listEl = document.getElementById('orders-list'); if (!listEl) return;
+  let orders = currentOrderStatusFilter ? allLoadedOrders.filter(function (o) { return o.order_status === currentOrderStatusFilter; }) : allLoadedOrders;
+  if (currentOrderPhoneFilter) orders = orders.filter(function (o) { return o.phone === currentOrderPhoneFilter; });
+  const cards = listEl.querySelectorAll(':scope > .order-card'); if (cards.length !== orders.length) return;
+  cards.forEach(function (card, i) {
+    const box = card.querySelector('.order-card-total'); if (!box || card.querySelector('.w1ot-alt')) return; const t = w1OtText(orders[i], cfg); if (!t) return;
+    const el = document.createElement('div'); el.className = 'w1ot-alt'; el.textContent = t; box.insertAdjacentElement('afterend', el);
+  });
+}
+async function w1OtDecorateDetail(orderId) {
+  if (!W1_OT.flag) return; const cfg = await w1OtLoadCfg(); if (!cfg.show) return;
+  const o = allLoadedOrders.find(function (x) { return x.id === orderId; }); if (!o) return; const t = w1OtText(o, cfg); if (!t) return;
+  const box = document.getElementById('order-detail-fields'); if (!box || box.querySelector('.w1ot-alt')) return;
+  const rows = box.querySelectorAll('.order-detail-row'); let tr = null; rows.forEach(function (r) { const l = r.querySelector('.label'); if (!tr && l && l.textContent === 'Total') tr = r; }); if (!tr) return;
+  const row = document.createElement('div'); row.className = 'order-detail-row w1ot-alt'; const l = document.createElement('span'); l.className = 'label'; l.textContent = t.slice(0, t.indexOf(':')); const v = document.createElement('span'); v.className = 'value'; v.textContent = t.slice(t.indexOf(':') + 2); row.appendChild(l); row.appendChild(v); tr.insertAdjacentElement('afterend', row);
+}
+(function () {
+  if (typeof renderOrdersList === 'function') { const o = renderOrdersList; renderOrdersList = function () { const r = o.apply(this, arguments); if (W1_OT.flag) w1OtDecorateList(); return r; }; }
+  if (typeof window.openOrderDetail === 'function') { const o = window.openOrderDetail; window.openOrderDetail = async function (id) { const r = await o.apply(this, arguments); if (W1_OT.flag) w1OtDecorateDetail(id); return r; }; }
+  window.w1OtText = w1OtText;
+})();
+</script>
+<!-- w1-order-totals:js:end -->
 </body>
 </html>
