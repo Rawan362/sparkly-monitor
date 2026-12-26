@@ -29111,7 +29111,7 @@ function w1MbNote(k, r) {
 // Doors (F3a, branch claude/shipping-finish, all off): shipping-order-flow { action:'list', filter, limit } -> { counts, orders }; shipping-carrier-api { action:'printPack', connectionId, orderIds } and
 // { action:'parcelHelp', connectionId, trackingNumber } -> { status, problem, fixes, notes, contact }. A fix is started with the body the door gave; it answers with a preview and a one-use token, and only the
 // seller's Confirm on that preview does it, once. No seller id is sent. Nothing is saved on this device.
-const W1_OS = { flag: false, seq: 0, tab: 'all', busy: false, picked: {}, urls: [] };
+const W1_OS = { flag: false, seq: 0, tab: 'all', busy: false, picked: {}, who: {}, urls: [] };
 const W1_OS_DOOR = {
   base: 'https://sparklly.site/webhook/', flow: 'shipping-order-flow', carrier: 'shipping-carrier-api', actions: 'shipping-actions', limit: 50, maxPrint: 20,
   tabs: ['all', 'waiting', 'sent', 'on_the_way', 'problem', 'delivered'], asks: { addressText: { area: true, max: 400 }, date: { type: 'date', max: 10 } }
@@ -29175,7 +29175,7 @@ async function w1OsWho(rows, body) {
   const ids = rows.map(function (o) { return w1OsStr(o.orderId, 80); }).filter(function (x) { return /^[\w-]+$/.test(x); }); if (!ids.length) return; let list;
   try { const r = await w1RdFetch(SUPABASE_URL + '/rest/v1/orders?seller_id=eq.' + encodeURIComponent(SELLER_CHAT_ID) + '&id=in.(' + ids.join(',') + ')&select=id,phone,product_name', { headers: { apikey: SUPABASE_ANON_KEY } }); list = r.ok ? await r.json() : null; } catch (e) { list = null; }
   if (!Array.isArray(list)) return;
-  list.forEach(function (x) { const c = Array.from(body.children).find(function (e) { return e.getAttribute('data-order') === String(x.id); }); const t = [w1OsStr(x.phone, 40), w1OsStr(x.product_name, 160)].filter(Boolean).join(' | '); if (c && t && !c.querySelector('.w1os-who')) c.insertBefore(w1OsEl('div', t, 'w1os-who'), c.firstChild.nextSibling); });
+  list.forEach(function (x) { const c = Array.from(body.children).find(function (e) { return e.getAttribute('data-order') === String(x.id); }); const t = [w1OsStr(x.phone, 40), w1OsStr(x.product_name, 160)].filter(Boolean).join(' | '); if (t) W1_OS.who[String(x.id)] = t; if (c && t && !c.querySelector('.w1os-who')) c.insertBefore(w1OsEl('div', t, 'w1os-who'), c.firstChild.nextSibling); });
 }
 function w1OsRow(o) {
   const T = W1_OS_TEXT; const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); const id = w1OsStr(o.orderId, 80); const line = function (t, cls) { if (t) c.appendChild(w1OsEl('div', t, cls || 'w1os-sub')); };
@@ -29203,7 +29203,7 @@ function w1OsPrint(list) {
     all.forEach(function (j) {
       if (j.message) body.appendChild(w1OsEl('p', w1OsStr(j.message), j.bad ? 'w1os-bad' : 'w1os-sub'));
       (Array.isArray(j.orders) ? j.orders : []).forEach(function (o) {
-        const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); c.appendChild(w1OsEl('div', T.order + w1OsStr(o.orderId, 80))); const bar = w1OsEl('div', '', 'w1os-bar'); const pages = Array.isArray(o.pages) ? o.pages : [];
+        const c = w1OsEl('div', '', 'w1os-card'); c.setAttribute('data-order', w1OsStr(o.orderId, 80)); c.appendChild(w1OsEl('div', T.order + w1OsStr(o.orderId, 80))); if (W1_OS.who[o.orderId]) c.appendChild(w1OsEl('div', W1_OS.who[o.orderId], 'w1os-who')); const bar = w1OsEl('div', '', 'w1os-bar'); const pages = Array.isArray(o.pages) ? o.pages : [];
         const url = w1OsPdf(o.pdfBase64); if (url) { const a = w1OsEl('a', pages.indexOf('invoice') >= 0 ? T.openBoth : T.openLabel, 'w1os-btn main'); a.href = url; a.target = '_blank'; a.setAttribute('data-w1os', 'pdf'); bar.appendChild(a); }
         if (pages.indexOf('invoice') < 0 || !url) { const i = w1OsLink(o.invoiceUrl, T.openInvoice, 'invoice'); if (i) bar.appendChild(i); }
         const own = w1OsLink(o.link, T.ownLabel, 'own-label'); if (own) bar.insertBefore(own, bar.firstChild);
@@ -29326,13 +29326,16 @@ document.addEventListener('DOMContentLoaded', function () {
 const W1_CP = { flag: false, turn: 0 };
 const W1_CP_TEXT = {
   title: 'Special price for this customer', one: ' for one ', of: ' of ', piece: 'piece', next: 'For the next order only.', remove: 'Remove', sure: 'Remove this special price? Your list price counts again.',
-  yes: 'Yes, use this price', skip: 'No special price', save: 'Save this price', wrote: 'You wrote: ', product: 'Product', price: 'Price for one', currency: 'Currency', choose: 'Choose...', fill: 'Choose the product, the price and the currency first.', noCurrency: 'Choose the currency you sell in first (Settings, Currency).', noProducts: 'Your products could not be loaded. Close the customer and open it again.'
+  yes: 'Yes, use this price', skip: 'No special price', save: 'Save this price', wrote: 'You wrote: ', product: 'Product', price: 'Price for one', currency: 'Currency', choose: 'Choose...', fill: 'Choose the product, the price and the currency first.', which: 'Which price do you mean?', noCurrency: 'Choose the currency you sell in first (Settings, Currency).', noProducts: 'Your products could not be loaded. Close the customer and open it again.'
 };
-// Digits of any alphabet, and a comma as the decimal sign where it can mean nothing else ("1,5", "1,25"). "1,500" can be two prices: it stays and the door asks again.
+// Digits of any alphabet, and a comma as the decimal sign where it can mean nothing else ("1,5", "1,25"). "1,500" can be two prices: it stays, and w1CpTwo asks the seller.
 function w1CpNum(v) {
   let s = String(v || '').trim().replace(/\p{Nd}/gu, function(c) { let n = c.codePointAt(0); let d = 0; while (d < 9 && /\p{Nd}/u.test(String.fromCodePoint(n - 1))) { n--; d++; } return String(d); }).replace('\u066b', '.').replace('\u060c', ',');
+  if (/^\d{1,3}(\.\d{3}){2,}$/.test(s) || /^\d{1,3}(,\d{3}){2,}$/.test(s)) return s.replace(/[.,]/g, '');   // 1.250.000: only thousands look like this
   return /^\d+,\d{1,2}$/.test(s) ? s.replace(',', '.') : s;
 }
+// "25.000" or "1,500": twenty-five or twenty-five thousand, by country. Both readings, for the seller to choose; null when there is only one.
+function w1CpTwo(v) { const m = /^([1-9]\d{0,2})[.,](\d{3})$/.exec(w1CpNum(v)); return m ? [m[1] + m[2], String(Number(m[1] + '.' + m[2]))] : null; }
 function w1CpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
 function w1CpBtn(text, name, fn, main) { const b = w1CpEl('button', text, main ? 'main' : ''); b.type = 'button'; b.setAttribute('data-w1cp', name); b.addEventListener('click', fn); return b; }
 async function w1CpLoad(phone, turn, say, bad, typed) {   // typed: what the seller filled in, kept after a refusal
@@ -29355,7 +29358,8 @@ async function w1CpLoad(phone, turn, say, bad, typed) {   // typed: what the sel
       const pr = field('product', document.createElement('select')); pr.appendChild(new Option(T.choose, '')); known.concat(rest).forEach(function(p) { pr.appendChild(new Option(p.name, p.id)); }); if (known.length === 1) pr.value = known[0].id; if (!known.length && !all) box.appendChild(w1CpEl('p', T.noProducts, 'w1cp-note err'));
       const am = field('price', document.createElement('input')); am.inputMode = 'decimal'; am.maxLength = 20; const only = amounts.length === 1 ? amounts[0] : null; if (only && only.price) am.value = String(only.price);
       const cu = field('currency', document.createElement('select')); cu.appendChild(new Option(T.choose, '')); const list = Array.isArray(j.currencies) ? j.currencies : []; list.forEach(function(c) { cu.appendChild(new Option(c, c)); }); if (only && only.currency) cu.value = only.currency; else if (list.length === 1) cu.value = list[0];
-      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } act('priceSave', { productId: pr.value, price: w1CpNum(am.value), currency: cu.value }, { product: pr.value, price: am.value, currency: cu.value }); }, true));
+      bar.appendChild(w1CpBtn(T.save, 'save', function() { if (!pr.value || !am.value.trim() || !cu.value) { note.textContent = T.fill; note.className = 'w1cp-note err'; return; } const save = function(price) { act('priceSave', { productId: pr.value, price: price, currency: cu.value }, { product: pr.value, price: am.value, currency: cu.value }); }; const two = w1CpTwo(am.value); if (!two) { save(w1CpNum(am.value)); return; }
+        note.className = 'w1cp-note'; note.textContent = T.which + ' '; two.forEach(function(v, i) { note.appendChild(w1CpBtn(w1CurFmt(v, cu.value) + ' ' + cu.value, 'two-' + i, function() { save(v); })); }); }, true));
       if (typed) { pr.value = typed.product; am.value = typed.price; cu.value = typed.currency; } if (!list.length) box.appendChild(w1CpEl('p', T.noCurrency, 'w1cp-note err'));
     }
     bar.appendChild(w1CpBtn(T.skip, 'skip', function() { act('priceSkip', {}); })); box.appendChild(bar);
@@ -29605,7 +29609,7 @@ W1_AF_KINDS.file.types = W1_AF_KINDS.file.types.concat(W1_AF_KINDS.picture.types
 const W1_AF_PURPOSES = { inbox_answer: { folder: 'inboxAnswer', max: 30 }, invoice_logo: { folder: 'invoiceLogo', max: 5, side: 800, as: 'image/png' }, whatsapp_profile_photo: { folder: 'inboxAnswer', max: 5, side: 1000, as: 'image/jpeg' } };
 const W1_AF_TEXT = {
   picture: 'Attach a picture', video: 'Attach a video', voice: 'Attach a voice note', file: 'Attach a file', invoice_logo: 'Choose the logo', whatsapp_profile_photo: 'Choose the photo', business_data: 'Download my business data', customers: 'Download my customers',
-  bad: 'That file type does not fit here. Please choose another one.', unread: 'This picture cannot be read on this device. Please choose another one.', big: 'That file is too big ({n} MB at most).', uploading: 'Uploading...', ready: 'File ready: ', waiting: 'The file is ready. It goes to the assistant after the answer that is being written now.', moved: 'Your file was not used, because you opened another chat. Go back to that chat and ask again.', loading: 'Getting your data...', saved: 'The file is saved on this device.', part: 'The list is longer than one file, so only the first part is in it.',
+  bad: 'That file type does not fit here. Please choose another one.', unread: 'This picture cannot be read on this device. Please choose another one.', big: 'That file is too big ({n} MB at most).', uploading: 'Uploading...', ready: 'File ready: ', waiting: 'The file is ready. It goes to the assistant after the answer that is being written now.', moved: 'Your file was not used, because the chat was changed or opened again. Ask for it once more and attach the file again.', loading: 'Getting your data...', saved: 'The file is saved on this device.', part: 'The list is longer than one file, so only the first part is in it.',
   failed: 'The file could not be uploaded. Nothing was sent or changed.', noData: 'The data could not be read. Please try again.', off: 'This is not available yet.', relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.', phoneNote: 'Your data stays on this device. It is not sent into this chat.'
 };
 function w1AfOn() { return !!(W1_AF.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
@@ -29623,7 +29627,7 @@ async function w1AfRedraw(file, P) {
 }
 async function w1AfUpload(file, purpose, kind) {
   const T = W1_AF_TEXT; const P = W1_AF_PURPOSES[purpose]; const name = String(file.name || 'file').replace(/[\r\n]+/g, ' ').slice(0, 120); const ext = (/\.([a-z0-9]+)$/i.exec(name) || [])[1]; let body = file; let type = String(file.type || '').split(';')[0].trim().toLowerCase();
-  if (P.as) { body = await w1AfRedraw(file, P); type = P.as; } else { if (kind === 'file' && !type && ext) type = W1_AF_DOCS[ext.toLowerCase()] || ''; if (W1_AF_KINDS[kind].types.indexOf(type) < 0) throw new Error(T.bad); }
+  if (P.as) { body = await w1AfRedraw(file, P); type = P.as; } else { if (type === 'audio/x-m4a') type = 'audio/mp4'; if (kind === 'file' && !type && ext) type = W1_AF_DOCS[ext.toLowerCase()] || ''; if (W1_AF_KINDS[kind].types.indexOf(type) < 0) throw new Error(T.bad); }
   if (body.size > P.max * W1_AF_MB) throw new Error(T.big.replace('{n}', P.max));
   let j; try { j = await w1AfPost(W1_AF_DOOR.files, { action: 'signUpload', kind: P.folder, fileName: P.as ? name.replace(/\.[^.]+$/, '') + (P.as === 'image/png' ? '.png' : '.jpg') : name, contentType: type, size: body.size }); } catch (e) { throw new Error(e.message || T.failed); }
   if (typeof j.uploadUrl !== 'string' || !/^https:\/\//.test(j.uploadUrl) || typeof j.path !== 'string' || !j.path) throw new Error(T.failed);
