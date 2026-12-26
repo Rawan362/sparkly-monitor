@@ -15,7 +15,7 @@ try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch 
 const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 test('switch OFF, ASCII, no currency named, no seller or market named; the two old screens are not edited (hash)', () => {
-  assert.match(html, /const W1_OT = \{ flag: false,/);
+  assert.match(html, /const W1_OT = \{ flag: true,/);
   const js = html.slice(html.indexOf('w1-order-totals:js:start'), html.indexOf('w1-order-totals:js:end'));
   assert.equal([...js].filter((c) => c.charCodeAt(0) > 127).length, 0);
   assert.ok(!/\b(IQD|USD|EUR|GBP)\b|innerHTML|localStorage/.test(js));

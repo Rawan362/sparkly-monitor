@@ -29826,7 +29826,7 @@ function w1CurFmt(v, code) {
 // Switch OFF = nothing changes: the two existing screens are only wrapped. ON = under each order total (and in the order details) the total in the seller's second currency,
 // from the rate saved on that order (rate_snapshot) or else the seller's saved rate and operation, then the seller's own rounding (exact / up / down to a step) once, on the final total only.
 // Shown only when the seller's second currency is switched on in Settings. Read-only: nothing is saved here.
-const W1_OT = { flag: false, cfg: null, at: 0, busy: null };
+const W1_OT = { flag: true, cfg: null, at: 0, busy: null };
 const W1_OT_DOOR = { rounding: 'https://sparklly.site/webhook/shipping-fees', roundingGet: 'roundingGet' };
 const W1_OT_TEXT = { total: 'Total in ' };
 function w1OtFmt(v, code) { const d = w1CurInfo(code).digits; return Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }); }
@@ -30036,10 +30036,10 @@ function w1XpBuild() {
   const back = w1XpBtn(T.back, function () { w1XpList(); }, 'back'); back.id = 'w1xp-back'; back.style.display = 'none'; box.appendChild(back); const note = w1XpEl('p', '', '', 'w1xp-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1XpEl('div', '', '', 'w1xp-body')); box.appendChild(w1XpBtn(T.done, w1XpClose, 'done'));
   o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1XpClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1XpClose(); }); document.body.appendChild(o);
 }
-function w1XpOpen() { if (!W1_XP.flag) return; w1XpBuild(); document.getElementById('w1xp-overlay').classList.add('open'); document.getElementById('w1xp-close').focus(); w1XpList(); }
+function w1XpOpen() { if (!W1_XP.flag) return; const o = document.getElementById('w1xp-overlay'); if (o && o.w1lang !== currentLang) o.remove(); w1XpBuild(); document.getElementById('w1xp-overlay').w1lang = currentLang; document.getElementById('w1xp-overlay').classList.add('open'); document.getElementById('w1xp-close').focus(); w1XpList(); }
 document.addEventListener('DOMContentLoaded', function () {
   if (!W1_XP.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
-  const b = w1XpEl('div', '', 'settings-row', 'w1xp-entry'); b.appendChild(w1XpEl('span', W1_XP_TEXT.open)); b.addEventListener('click', w1XpOpen); row.parentNode.insertBefore(b, row);
+  const b = w1XpEl('div', '', 'settings-row', 'w1xp-entry'); b.appendChild(w1XpEl('span', W1_XP_TEXT.open)); b.addEventListener('click', w1XpOpen); row.parentNode.insertBefore(b, row); const pick = window.selectLanguage; window.selectLanguage = function () { const r = pick.apply(this, arguments); b.firstChild.textContent = W1_XP_TEXT.open; return r; };
 });
 </script>
 <!-- w1-expenses:js:end -->
@@ -30077,7 +30077,7 @@ function w1SpcSay(C, k, door) { const own = W1_SPC_TEXT[C.act]; return (own && O
 function w1SpcStr(v, n) { return typeof v === 'string' ? v.slice(0, n || 400) : ''; }
 function w1SpcEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
 async function w1SpcCall(body) {
-  const T = W1_SPC_TEXT; const fail = function (m, more) { return Object.assign(new Error(m), more || {}); }; const token = await getValidAuthToken(); if (!token) throw fail(T.relogin);
+  const T = W1_SPC_TEXT; const fail = function (m, more) { return Object.assign(new Error(m), more || {}); }; const token = await getValidAuthToken(); if (!token) throw fail(T.relogin, { off: true });
   let r; try { r = await fetch(W1_SPC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: token })) }); } catch (e) { throw fail(T.noConnection, { lost: true }); }
   if (r.status === 503 || r.status === 404 || r.status === 502) throw fail(T.failed, { off: true });
   let j = null; try { j = await r.json(); } catch (e) { j = null; } if (!j || typeof j !== 'object') throw fail(T.failed, { lost: true }); if (j.ok === true) return j;
@@ -30137,13 +30137,13 @@ function w1SpcBuild(C) {
 </style>
 <script>
 // Switch OFF: every price field works exactly as before. ON: only what the seller typed just now is looked at, never a price that was already saved. w1PqRead and w1PqAsk are also used by other windows, behind their own switches.
-const W1_PQ = { flag: false, open: false };
+const W1_PQ = { flag: true, open: false };
 const W1_PQ_WORDS = {
-  en: { which: 'Which amount do you mean?', wrote: 'You wrote: ', bad: 'This amount could not be read. Write only the number. You wrote: ', close: 'Close' },
-  ar: { which: '\u0623\u064a \u0645\u0628\u0644\u063a \u062a\u0642\u0635\u062f\u061f', wrote: '\u0643\u062a\u0628\u062a: ', bad: '\u062a\u0639\u0630\u0631\u062a \u0642\u0631\u0627\u0621\u0629 \u0647\u0630\u0627 \u0627\u0644\u0645\u0628\u0644\u063a. \u0627\u0643\u062a\u0628 \u0627\u0644\u0631\u0642\u0645 \u0641\u0642\u0637. \u0643\u062a\u0628\u062a: ', close: '\u0625\u063a\u0644\u0627\u0642' },
-  es: { which: '\u00bfQu\u00e9 importe quieres decir?', wrote: 'Has escrito: ', bad: 'No se pudo leer este importe. Escribe solo el n\u00famero. Has escrito: ', close: 'Cerrar' },
-  fr: { which: 'Quel montant voulez-vous dire ?', wrote: 'Vous avez \u00e9crit : ', bad: 'Ce montant n\u2019a pas pu \u00eatre lu. \u00c9crivez seulement le nombre. Vous avez \u00e9crit : ', close: 'Fermer' },
-  tr: { which: 'Hangi tutar\u0131 kastediyorsunuz?', wrote: 'Yazd\u0131\u011f\u0131n\u0131z: ', bad: 'Bu tutar okunamad\u0131. Yaln\u0131zca say\u0131y\u0131 yaz\u0131n. Yazd\u0131\u011f\u0131n\u0131z: ', close: 'Kapat' }
+  en: { kept: 'Not saved.', which: 'Which amount do you mean?', wrote: 'You wrote: ', bad: 'This amount could not be read. Write only the number. You wrote: ', close: 'Close' },
+  ar: { kept: '\u0644\u0645 \u064a\u064f\u062d\u0641\u0638.', which: '\u0623\u064a \u0645\u0628\u0644\u063a \u062a\u0642\u0635\u062f\u061f', wrote: '\u0643\u062a\u0628\u062a: ', bad: '\u062a\u0639\u0630\u0631\u062a \u0642\u0631\u0627\u0621\u0629 \u0647\u0630\u0627 \u0627\u0644\u0645\u0628\u0644\u063a. \u0627\u0643\u062a\u0628 \u0627\u0644\u0631\u0642\u0645 \u0641\u0642\u0637. \u0643\u062a\u0628\u062a: ', close: '\u0625\u063a\u0644\u0627\u0642' },
+  es: { kept: 'No se guard\u00f3.', which: '\u00bfQu\u00e9 importe quieres decir?', wrote: 'Has escrito: ', bad: 'No se pudo leer este importe. Escribe solo el n\u00famero. Has escrito: ', close: 'Cerrar' },
+  fr: { kept: 'Pas enregistr\u00e9.', which: 'Quel montant voulez-vous dire ?', wrote: 'Vous avez \u00e9crit : ', bad: 'Ce montant n\u2019a pas pu \u00eatre lu. \u00c9crivez seulement le nombre. Vous avez \u00e9crit : ', close: 'Fermer' },
+  tr: { kept: 'Kaydedilmedi.', which: 'Hangi tutar\u0131 kastediyorsunuz?', wrote: 'Yazd\u0131\u011f\u0131n\u0131z: ', bad: 'Bu tutar okunamad\u0131. Yaln\u0131zca say\u0131y\u0131 yaz\u0131n. Yazd\u0131\u011f\u0131n\u0131z: ', close: 'Kapat' }
 };
 function w1PqT(k) { return (W1_PQ_WORDS[currentLang] || W1_PQ_WORDS.en)[k]; }
 // { value: '12.5' } one meaning; { two: [thousands, small] } both meanings; { bad: true } not an amount. Digits of any alphabet; words and signs around the number are allowed ("$50", "50 USD").
@@ -30151,11 +30151,13 @@ function w1PqRead(text, currency) {
   const point = /\u066b/.test(String(text));   // the Arabic decimal mark is never a thousands sign
   let s = String(text === null || text === undefined ? '' : text).trim().replace(/\p{Nd}/gu, function (c) { let n = c.codePointAt(0); let d = 0; while (d < 9 && /\p{Nd}/u.test(String.fromCodePoint(n - 1))) { n--; d++; } return String(d); }).replace(/\u066b/g, '.').replace(/\u060c/g, ',').replace(/(\d)[\s'\u2019\u066c](?=\d{3}(?!\d))/g, '$1');
   const one = function (v) { return { value: v.indexOf('.') < 0 ? v.replace(/^0+(?=\d)/, '') : v.replace(/^0+(?=\d)/, '').replace(/\.?0+$/, '') }; };
-  if (/^[.,]\d/.test(s)) s = '0' + s; const m = s.match(/\d+(?:[.,]\d+)*/g); if (!m || m.length !== 1 || /-\s*\d/.test(s)) return { bad: true }; s = m[0];
+  if (/^[.,]\d/.test(s)) s = '0' + s; const m = s.match(/\d+(?:[.,]\d+)*/g); if (!m || m.length !== 1 || /[-\u2212]\s*\d/.test(s)) return { bad: true };
+  const word = s.slice(s.indexOf(m[0]) + m[0].length).replace(/[\s.]/g, '').toLowerCase(); const i = w1CurInfo(currency); if (/\p{L}/u.test(word) && ![currency, i && i.symbol, currency && currencyCodeToSymbol(currency)].some(function (x) { return x && String(x).replace(/[\s.]/g, '').toLowerCase() === word; })) return { bad: true };   // "25k", "2.5 mil": the word can change the amount; only the own currency may stand there
+  s = m[0];
   const marks = s.replace(/\d/g, ''); if (!marks) return one(s); const last = marks[marks.length - 1];
-  if (marks.length > 1) { if (/^\d{1,3}(\.\d{3})+$/.test(s) || /^\d{1,3}(,\d{3})+$/.test(s)) return one(s.replace(/[.,]/g, '')); return (last === '.' ? /^\d{1,3}(,\d{3})+\.\d+$/ : /^\d{1,3}(\.\d{3})+,\d+$/).test(s) ? one(s.slice(0, s.lastIndexOf(last)).replace(/[.,]/g, '') + '.' + s.slice(s.lastIndexOf(last) + 1)) : { bad: true }; }
+  if (marks.length > 1) { if (/^\d{1,2}(,\d{2})+,\d{3}(\.\d+)?$/.test(s)) return one(s.replace(/,/g, '')); if (/^\d{1,3}(\.\d{3})+$/.test(s) || /^\d{1,3}(,\d{3})+$/.test(s)) return one(s.replace(/[.,]/g, '')); return (last === '.' ? /^\d{1,3}(,\d{3})+\.\d+$/ : /^\d{1,3}(\.\d{3})+,\d+$/).test(s) ? one(s.slice(0, s.lastIndexOf(last)).replace(/[.,]/g, '') + '.' + s.slice(s.lastIndexOf(last) + 1)) : { bad: true }; }
   const p = s.split(last); const small = one(p[0] + '.' + p[1]).value; if (!point && p[1].length === 3 && /^[1-9]\d{0,2}$/.test(p[0])) return { two: [p[0] + p[1], small] };
-  const i = w1CurInfo(currency); if (i && i.digits === 0 && p[1].length < 3 && Number(p[1]) > 0) return { two: [one(p[0] + p[1].padEnd(3, '0')).value, small] };   // no small coins: 12.5 is often said for 12500
+  if (i && i.digits === 0 && p[1].length < 3 && Number(p[1]) > 0) return { two: [one(p[0] + p[1].padEnd(3, '0')).value, small] };   // no small coins: 12.5 is often said for 12500
   return { value: small };
 }
 // Answers the amount as text, or null when the seller closed the question or the amount cannot be read. No thousands sign in the choices: it is read differently by country.
@@ -30163,7 +30165,7 @@ function w1PqAsk(text, currency) {
   const r = w1PqRead(text, currency); if (r.value !== undefined) return Promise.resolve(r.value); if (W1_PQ.open) return Promise.resolve(null); W1_PQ.open = true;
   return new Promise(function (done) {
     const el = function (tag, t, cls) { const e = document.createElement(tag); if (t) e.textContent = t; if (cls) e.className = cls; return e; }; const back = el('div'); back.id = 'w1pq'; const box = el('div', '', 'w1pq-box'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); const top = el('div', '', 'w1pq-top'); const was = document.activeElement;
-    const end = function (v) { W1_PQ.open = false; document.removeEventListener('keydown', key, true); back.remove(); if (was && was.focus) was.focus(); done(v); }; const key = function (e) { if (e.key === 'Escape') { e.stopPropagation(); end(null); } }; document.addEventListener('keydown', key, true);
+    const end = function (v) { W1_PQ.open = false; document.removeEventListener('keydown', key, true); back.remove(); if (was && was.focus) was.focus(); done(v); }; const key = function (e) { if (e.key === 'Escape') { e.stopPropagation(); end(null); } if (e.key === 'Tab') { e.preventDefault(); const all = Array.from(box.querySelectorAll('button')); all[(all.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus(); } }; document.addEventListener('keydown', key, true);
     const head = el('span', r.two ? w1PqT('which') : ''); top.appendChild(head); const x = el('button', '\u2715'); x.type = 'button'; x.setAttribute('aria-label', w1PqT('close')); x.setAttribute('data-w1pq', 'close'); x.addEventListener('click', function () { end(null); }); top.appendChild(x); box.appendChild(top); box.setAttribute('aria-label', w1PqT(r.two ? 'which' : 'bad'));
     if (r.two) box.appendChild(el('div', w1PqT('wrote') + String(text).trim())); else head.textContent = w1PqT('bad') + String(text).trim().slice(0, 40); (r.two || []).forEach(function (v, i) { const b = el('button', (v + ' ' + String(currency || '')).trim(), 'main'); b.type = 'button'; b.setAttribute('data-w1pq', 'two-' + i); b.addEventListener('click', function () { end(v); }); box.appendChild(b); });
     back.appendChild(box); document.body.appendChild(back); (box.querySelector('.main') || x).focus();
@@ -30171,23 +30173,38 @@ function w1PqAsk(text, currency) {
 }
 (function () {
   document.addEventListener('input', function (e) { const t = e.target; if (W1_PQ.flag && t && t.tagName === 'INPUT') t.w1pqTyped = t.value; }, true);
-  const typed = function (id) { const e = document.getElementById(id); return e && e.value.trim() !== '' && e.w1pqTyped === e.value ? e : null; };
-  const order = function () { const o = allLoadedOrders.find(function (x) { return x.id === currentOrderId; }); return (o && o.currency) || null; };
-  // name of the save function -> the fields it reads; own: the currency of the opened order comes first, then the currency the seller sells in
-  const wrap = function (name, ids, own) {
-    const before = window[name]; if (typeof before !== 'function') return;
+  const typed = function (x) { const e = typeof x === 'string' ? document.getElementById(x) : x; return e && e.value.trim() !== '' && e.w1pqTyped === e.value ? e : null; };
+  // The currency an order was saved in (its saved rate says it), else the currency the seller sells in. A read that failed before is tried again.
+  const money = async function (id) {
+    const o = id ? allLoadedOrders.concat(ordersBoxOrders).find(function (x) { return String(x.id) === String(id); }) : null; if (o && o.rate_snapshot && o.rate_snapshot.from) return String(o.rate_snapshot.from);
+    try { if (cachedSellerCurrency === '') cachedSellerCurrency = null; return await ensureSellerCurrency(); } catch (e) { return null; }
+  };
+  // One field: the amount to use, or null = stop. how.sign: a minus in front stays (a correction). how.percent: a comma is the decimal mark, never asked. how.soft: a text field that may hold words, only a double meaning is asked.
+  const settle = async function (e, cur, how) {
+    const was = e.value; const minus = how.sign && /^\s*[-\u2212]/.test(was); const text = minus ? was.replace(/^\s*[-\u2212]/, '') : was; const x = w1PqRead(text, cur);
+    if (how.soft && !x.two) return was; if (how.percent && x.two) return x.two[1]; const v = await w1PqAsk(text, cur); return v === null ? null : (minus ? '-' : '') + v;
+  };
+  // name of the save function -> the fields it reads (ids or the fields themselves); order: which order it is about, when it is about one
+  const wrap = function (name, ids, order, how) {
+    const before = window[name]; if (typeof before !== 'function') return; let busy = false;
     window[name] = function () {
-      const self = this; const args = arguments; if (!W1_PQ.flag) return before.apply(self, args); if (W1_PQ.open) return undefined; const list = ids.apply(null, args).map(typed).filter(Boolean); if (!list.length) return before.apply(self, args);
+      const self = this; const args = arguments; if (!W1_PQ.flag) return before.apply(self, args); if (W1_PQ.open || busy) return undefined; const list = ids.apply(null, args).map(typed).filter(Boolean); if (!list.length) return before.apply(self, args); busy = true;   // before the first wait: a double tap is one save
       return (async function () {
-        const at = currentOrderId; let cur = own ? order() : null; if (!cur) { try { cur = await ensureSellerCurrency(); } catch (e) { cur = null; } } if (W1_PQ.open) return undefined;
-        for (const e of list) { const was = e.value; const v = await w1PqAsk(was, cur); if (v === null || e.value !== was || !e.isConnected || currentOrderId !== at) return undefined; e.w1pqTyped = null; if (v !== was) { e.value = v; if (e.oninput) e.oninput(); } }
-        return before.apply(self, args);
+        try {
+          const at = currentOrderId; const kind = how ? how.apply(null, args) : {}; const cur = kind.plain ? '' : await money(order ? order.apply(null, args) : null); if (W1_PQ.open) return undefined;
+          for (const e of list) { const was = e.value; const v = await settle(e, cur, kind); if (v === null) { w1ChNote(w1PqT('kept'), true); return undefined; } if (e.value !== was || !e.isConnected || currentOrderId !== at) return undefined; e.w1pqTyped = null; if (v !== was) { e.value = v; if (e.oninput) e.oninput(); } }
+          return await before.apply(self, args);
+        } finally { busy = false; }
       })();
     };
   };
-  const fixed = function () { return document.getElementById('pd-discount-type').value === 'percent' ? [] : ['pd-discount-value']; };
-  wrap('saveProductForm', function () { return ['pf-wholesale_price', 'pf-retail_price', 'pf-cost_price']; }); wrap('selectPaymentMethod', function () { return ['oc-shipping-cost']; }); wrap('saveManualOrder', function () { return ['oc-shipping-cost']; }); wrap('confirmPayment', function () { return ['pm-amount-paid']; }); wrap('confirmDiscount', fixed);
-  wrap('confirmReturn', function () { return ['return-amount-input']; }, true); wrap('saveAmountReceived', function () { return ['order-amount-received-input']; }, true); wrap('updateOrderStatus', function () { return ['order-amount-received-input']; }, true); wrap('submitShippingPrice', function (id, orderId, free) { return free ? [] : ['ship-input-' + id]; });
+  const these = function () { const a = Array.from(arguments); return function () { return a; }; }; const opened = function () { return currentOrderId; };
+  wrap('saveProductForm', these('pf-wholesale_price', 'pf-retail_price', 'pf-cost_price')); wrap('selectPaymentMethod', these('oc-shipping-cost')); wrap('saveManualOrder', these('oc-shipping-cost')); wrap('confirmPayment', these('pm-amount-paid'));
+  wrap('confirmDiscount', these('pd-discount-value'), null, function () { return { percent: document.getElementById('pd-discount-type').value === 'percent' }; }); wrap('confirmReturn', these('return-amount-input'), opened); wrap('recordDebtPayment', these('debt-payment-amount-input'));
+  wrap('saveAmountReceived', these('order-amount-received-input'), opened, function () { return { sign: true }; }); wrap('updateOrderStatus', these('order-amount-received-input'), opened, function () { return { sign: true }; });
+  wrap('submitShippingPrice', function (id, orderId, free) { return free ? [] : ['ship-input-' + id]; }, function (id, orderId) { return orderId; }); wrap('submitBoxShipping', function (id, input, free) { return free ? [] : [input]; }, function (id) { return id; });
+  // Settings: every number (the free shipping total, the conversion rate) and every price. A quantity or a rate has no currency: only "1.310" (1310 or 1.31) is asked.
+  const isPrice = function (e) { return /_(price|amount)$/.test(String(e.dataset.key || '')); }; wrap('saveBizField', function (e) { return e && e.dataset && (e.dataset.numeric === 'true' || isPrice(e)) ? [e] : []; }, null, function (e) { return { plain: !isPrice(e), soft: e.dataset.numeric !== 'true' }; });
 })();
 </script>
 <!-- w1-price-question:js:end -->
@@ -30427,7 +30444,8 @@ function w1OcwStr(v) { return typeof v === 'string' || typeof v === 'number' ? S
 function w1OcwBtn(row, text, name, fn, main) { const b = w1OcwEl('button', text, main ? 'main' : ''); b.type = 'button'; b.setAttribute('data-w1ocw', name); b.disabled = !!W1_OCW.busy; b.addEventListener('click', fn); row.appendChild(b); }
 // { off } the page is not there or not on for this shop; { lost } no answer; else the answer.
 async function w1OcwCall(body) {
-  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; } if (!token) return { ok: false, error: 'not_logged_in' };
+  let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; } if (!token) return { off: true, noLogin: true };   // a device without a login: nothing is shown
+ 
   let r; try { r = await fetch(W1_OCW.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) }); } catch (e) { return { lost: true }; }
   let j = null; try { j = await r.json(); } catch (e) { j = null; } if (r.status === 503 || r.status === 404 || (j && j.error === 'not_available')) return { off: true }; return j && typeof j === 'object' && typeof j.ok === 'boolean' ? j : { lost: true };
 }
@@ -30450,7 +30468,7 @@ function w1OcwDraw() {
     x.addEventListener('click', function () { W1_OCW.notes = W1_OCW.notes.filter(function (m) { return m !== n; }); w1OcwDraw(); }); top.appendChild(x); c.appendChild(top); if (n.again) { const row = w1OcwEl('div', '', 'w1ocw-row'); w1OcwBtn(row, T.again, 'again', function () { W1_OCW.notes = W1_OCW.notes.filter(function (m) { return m !== n; }); w1OcwLoad(true); }); c.appendChild(row); } host.appendChild(c);
   });
   W1_OCW.list.forEach(function (w) {
-    const id = w.orderId + '|' + w.changeId; const c = w1OcwEl('div', '', 'w1ocw-card'); c.setAttribute('data-order-id', w.orderId); c.appendChild(w1OcwEl('div', w.cancel ? T.cancel : T.title, 'w1ocw-top')); c.appendChild(w1OcwEl('div', T.now + w1OcwStr(w.before)));
+    const id = w.orderId + '|' + w.changeId; const c = w1OcwEl('div', '', 'w1ocw-card'); c.setAttribute('data-w1ocw-order', w.orderId); c.appendChild(w1OcwEl('div', w.cancel ? T.cancel : T.title, 'w1ocw-top')); c.appendChild(w1OcwEl('div', T.now + w1OcwStr(w.before)));
     c.appendChild(w1OcwEl('div', T.wants + (w.cancel ? T.cancelAll : w1OcwStr(w.wanted)))); c.appendChild(w1OcwEl('div', T.total + w1OcwMoney(w.total, w.currency))); if (!w.cancel && w.newTotal !== null && w.newTotal !== undefined && w.newTotal !== '' && isFinite(Number(w.newTotal))) c.appendChild(w1OcwEl('div', T.after + w1OcwMoney(w.newTotal, w.currency))); c.appendChild(w1OcwEl('div', T.shipping + w1OcwMoney(w.shipping, w.currency), 'w1ocw-sub'));
     const at = w.askedAt ? new Date(w.askedAt) : null; if (at && !isNaN(at.getTime())) c.appendChild(w1OcwEl('div', T.asked + at.toLocaleString(currentLang, { dateStyle: 'medium', timeStyle: 'short' }), 'w1ocw-sub')); const row = w1OcwEl('div', '', 'w1ocw-row'); const ask = W1_OCW.asks[id];
     if (W1_OCW.busy === id) c.appendChild(w1OcwEl('div', T.saving));
@@ -30463,7 +30481,7 @@ function w1OcwDraw() {
 async function w1OcwLoad(asked) {
   if (W1_OCW.chat !== SELLER_CHAT_ID) { W1_OCW.chat = SELLER_CHAT_ID; W1_OCW.list = []; W1_OCW.notes = []; W1_OCW.asks = {}; W1_OCW.busy = ''; W1_OCW.offUntil = 0; w1OcwDraw(); }   // another shop: nothing of the last one stays
   if (W1_OCW.busy || (!asked && Date.now() < W1_OCW.offUntil)) return; const seq = ++W1_OCW.seq; const j = await w1OcwCall({ action: 'waiting' }); if (seq !== W1_OCW.seq || W1_OCW.busy || W1_OCW.chat !== SELLER_CHAT_ID) return;
-  if (j.off) { W1_OCW.offUntil = Date.now() + 300000; W1_OCW.list = []; } else if (j.ok === true && Array.isArray(j.waiting)) { W1_OCW.notes = W1_OCW.notes.filter(function (n) { return !n.read; }); W1_OCW.list = j.waiting.filter(function (w) { return w && w1OcwStr(w.orderId) && w1OcwStr(w.changeId); }); }
+  if (j.off) { if (!j.noLogin) W1_OCW.offUntil = Date.now() + 300000; W1_OCW.list = []; } else if (j.ok === true && Array.isArray(j.waiting)) { W1_OCW.notes = W1_OCW.notes.filter(function (n) { return !n.read; }); W1_OCW.list = j.waiting.filter(function (w) { return w && w1OcwStr(w.orderId) && w1OcwStr(w.changeId); }); }
   else w1OcwNote(j.error === 'not_logged_in' ? W1_OCW_TEXT.relogin : W1_OCW_TEXT.unread, true, true);   // the cards that were read before stay
   w1OcwDraw();
 }
@@ -30473,18 +30491,19 @@ async function w1OcwAnswer(w, yes, shipping) {
   const j = await w1OcwCall(Object.assign({ action: 'answer', orderId: w.orderId, changeId: w.changeId, yes: yes }, shipping ? { shipping: shipping } : {})); if (chat !== W1_OCW.chat || chat !== SELLER_CHAT_ID) return; W1_OCW.busy = '';
   if (j.error === 'needs_shipping' && Array.isArray(j.choices)) { const c = j.choices.filter(function (o) { return o && (o.shipping === 'keep' || o.shipping === 'rule'); }).map(function (o) { return { shipping: o.shipping, label: o.amount === undefined && w1OcwStr(o.label) ? w1OcwStr(o.label) : T[o.shipping].replace('{p}', w1OcwMoney(o.amount, o.currency || w.currency)) }; }); if (c.length) { W1_OCW.asks[id] = { text: T.needShip, choices: c }; w1OcwDraw(); return; } }
   delete W1_OCW.asks[id];
-  if (j.ok === true) { W1_OCW.list = W1_OCW.list.filter(function (x) { return x !== w; }); w1OcwNote(w1OcwSay(j, w), false, false, j.checkParcel === true ? T.parcel : ''); w1OcwDraw(); loadOrdersBox(); return; }   // the list of orders is read again, and with it what still waits
-  w1OcwNote(j.lost || j.off ? T.unsure : w1OcwSay(j, w), !!(j.lost || j.off), false, j.checkParcel === true ? T.parcel : ''); if (j.off) { w1OcwDraw(); return; } await w1OcwLoad(true);
+  if (j.ok === true) { W1_OCW.list = W1_OCW.list.filter(function (x) { return x !== w; }); w1OcwNote(w1OcwSay(j, w), false, false, j.checkParcel === true ? T.parcel : ''); w1OcwDraw(); const gone = j.done === true && (j.cancelled === true || (j.cancelled === undefined && w.cancel === true)); const o = gone ? ordersBoxOrders.concat(allLoadedOrders).find(function (x) { return String(x.id) === String(w.orderId); }) : null; await loadOrdersBox(); if (gone && typeof window.w1CxpAfter === 'function') window.w1CxpAfter(Object.assign({}, o || {}, { id: w.orderId, order_status: 'CANCELLED' })); return; }   // the list of orders is read again, and with it what still waits
+  w1OcwNote(j.noLogin ? T.relogin : j.lost || j.off ? T.unsure : w1OcwSay(j, w), !!(j.lost || (j.off && !j.noLogin)), false, j.checkParcel === true ? T.parcel : ''); if (j.off) { w1OcwDraw(); return; } await w1OcwLoad(true);
 }
 (function () {
   const before = window.loadOrdersBox; if (typeof before !== 'function') return;
   window.loadOrdersBox = async function () { const r = await before.apply(this, arguments); if (W1_OCW.flag && SELLER_CHAT_ID) { if (W1_OCW.chat === SELLER_CHAT_ID) w1OcwDraw(); w1OcwLoad(false).catch(function () {}); } return r; };
+  const ship = window.markBoxOrderShipped; window.markBoxOrderShipped = async function () { const r = await ship.apply(this, arguments); if (W1_OCW.flag) { w1OcwDraw(); await w1OcwLoad(true); } return r; };   // the list may have been emptied; what still waits is read again
   // A notice that names an order and has no tap of its own: the waiting card of that order when it still waits, else the order.
   const tap = w1NoticeTap; w1NoticeTap = function (n) { const own = tap.apply(this, arguments); const id = String((n && n.order_id) || '').replace(/[^\w-]/g, ''); return own || !W1_OCW.flag || !id || n.type === 'invoice_shipping' ? own : 'w1OcwNotice(' + Number(n.id) + ", '" + id + "')"; };
 })();
 window.w1OcwNotice = async function (id, orderId) {
   Promise.resolve(window.toggleNotificationRead(id, true)).catch(function () {}); closeNotificationsPanel(); hideAllSidebarPanels(); await window.openOrdersBox(); await w1OcwLoad(true);
-  const card = Array.from(document.querySelectorAll('#w1ocw [data-order-id]')).find(function (c) { return c.getAttribute('data-order-id') === orderId; }); if (card) { card.scrollIntoView({ block: 'center' }); return; }
+  const card = Array.from(document.querySelectorAll('#w1ocw [data-w1ocw-order]')).find(function (c) { return c.getAttribute('data-w1ocw-order') === orderId; }); if (card) { card.scrollIntoView({ block: 'center' }); return; }
   document.getElementById('orders-box-tab-content').style.display = 'none'; await window.openOrdersPanel(); if (allLoadedOrders.some(function (o) { return String(o.id) === orderId; })) await window.openOrderDetail(orderId);
 };
 </script>
@@ -30554,17 +30573,20 @@ async function w1CxpSend(orderId, body) {
   // Cancelled just now in the app: the list comes back, so an order that still has a parcel is opened again with its box.
   const status = window.updateOrderStatus; if (typeof status === 'function') window.updateOrderStatus = async function (to) {
     const id = currentOrderId; const r = await status.apply(this, arguments); if (!W1_CXP.flag || to !== 'CANCELLED' || !id) return r; const o = allLoadedOrders.find(function (x) { return x.id === id; }); if (!o || o.order_status !== 'CANCELLED') return r;
-    const seen = function (n) { const e = document.getElementById(n); return !!(e && e.offsetParent); };   // the seller went somewhere else meanwhile: nothing is opened over it
-    w1CxpFind(id).then(function (f) {
-      if ((!f.row && !f.failed) || currentOrderId || !(seen('orders-list') || seen('orders-box-list'))) return;
-      if (seen('orders-box-list')) { if (!allLoadedOrders.some(function (x) { return x.id === id; })) allLoadedOrders = [o].concat(allLoadedOrders); orderDetailFromBox = true; document.getElementById('orders-box-tab-content').style.display = 'none'; document.getElementById('orders-tab-content').style.display = 'flex'; }
-      window.openOrderDetail(id);
-    });
-    return r;
+    window.w1CxpAfter(o); return r;
   };
   // A notice about such a parcel: one tap opens its order; a notice about more than one opens the cancelled orders.
   const tap = w1NoticeTap; w1NoticeTap = function (n) { return W1_CXP.flag && n && /^cancelled_parcel_/.test(String(n.type)) ? "w1CxpNotice(" + Number(n.id) + ", '" + String(n.order_id || '').replace(/[^\w-]/g, '') + "')" : tap.apply(this, arguments); };
 })();
+// o: an order that was cancelled just now. When its parcel is still at the company, the order is opened with the box; a check that failed opens nothing (the notice still comes).
+window.w1CxpAfter = function (o) {
+  if (!W1_CXP.flag) return; const id = o.id; const seen = function (n) { const e = document.getElementById(n); return !!(e && e.offsetParent); };   // the seller went somewhere else meanwhile: nothing is opened over it
+  w1CxpFind(id).then(function (f) {
+    if (!f.row || currentOrderId || !(seen('orders-list') || seen('orders-box-list'))) return; if (!allLoadedOrders.some(function (x) { return x.id === id && x.order_status === 'CANCELLED'; })) allLoadedOrders = [o].concat(allLoadedOrders.filter(function (x) { return x.id !== id; }));
+    if (seen('orders-box-list')) { orderDetailFromBox = true; document.getElementById('orders-box-tab-content').style.display = 'none'; document.getElementById('orders-tab-content').style.display = 'flex'; document.getElementById('orders-list-view').style.display = 'none'; }
+    window.openOrderDetail(id);
+  });
+};
 window.w1CxpNotice = async function (id, orderId) {
   Promise.resolve(window.toggleNotificationRead(id, true)).catch(function () {});   // marked as read as everywhere else; the order opens anyway
   closeNotificationsPanel(); hideAllSidebarPanels(); await window.openOrdersPanel(); if (orderId && allLoadedOrders.some(function (o) { return String(o.id) === orderId; })) { await window.openOrderDetail(orderId); return; }

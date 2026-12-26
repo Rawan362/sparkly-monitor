@@ -60,3 +60,6 @@ test('the words follow the language of the app, also the question; an unknown ne
   await tap('choice', 0); assert.match(await txt('#w1spc-msg'), /\u00bfCambiarlo\?S\u00ed, cambiarlo/); assert.equal(calls.length, n + 1); assert.equal(await page.evaluate(() => w1SpcSay(W1_SPC, 'new_one', 'Door words')), 'Door words'); assert.equal(await page.evaluate(() => { const k = (o) => Object.keys(o).filter((x) => !/_mode$/.test(x)).sort().join(); return Object.values(W1_SPC_WORDS).filter((o) => k(o) !== k(W1_SPC_WORDS.en)).length; }), 0);
   await page.evaluate(() => { SELLER_CHAT_ID = 'web_s2'; w1SpcBuild(W1_SPC); }); assert.equal(await txt('#w1spc-opts'), ''); await page.close();
 });
+test('a device without a login: the row stays hidden and nothing is asked', { skip }, async () => {
+  const { page, calls, shown } = await open(true); const n = calls.length; await page.evaluate(async () => { getValidAuthToken = async () => null; await w1SpcLoad(W1_SPC); }); assert.equal(await shown(), false); assert.equal(calls.length, n); await page.close();
+});
