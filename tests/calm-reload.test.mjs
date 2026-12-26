@@ -119,7 +119,7 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 async function start(first, on) {
   sw.on = on; sw.version = 1; sw.late = first ? 1500 : 0; const w = new World(); const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 420, height: 800 } });
   if (!first) { const p = await ctx.newPage(); await p.goto(base + '/index.html'); await p.waitForFunction(() => !!navigator.serviceWorker.controller); await wait(800); await p.close(); }
-  const { page } = await boot({ newPage: () => ctx.newPage() }, w, base); await page.evaluate(() => { window.same = 1; if (typeof W1_RL !== 'undefined') { W1_RL.calmMs = 300; W1_RL.lookMs = 100; } });
+  const { page } = await boot({ newPage: () => ctx.newPage() }, w, base); await page.evaluate(() => { window.same = 1; if (typeof W1_RL !== 'undefined') { W1_RL.lookMs = 100; } });
   const release = async () => { sw.version++; await page.evaluate(() => { navigator.serviceWorker.getRegistration().then((r) => { r.update(); }); }); };
   const kept = () => page.evaluate(() => window.same === 1).catch(() => false); return { page, w, release, kept, end: () => ctx.close() };
 }
@@ -130,24 +130,18 @@ test('OFF: the first visit reloads once, as before', { skip }, async () => { con
 test('ON: the first visit does not reload; typed text stays', { skip }, async () => {
   const x = await start(true, true); await x.page.fill('#reply-text', 'typed words'); await wait(3500); assert.equal(await x.page.evaluate(() => !!navigator.serviceWorker.controller), true); assert.equal(await x.kept(), true); assert.equal(await x.page.inputValue('#reply-text'), 'typed words'); await x.end();
 });
-test('ON: a new version is taken when nothing is going on', { skip }, async () => { const x = await start(false, true); await wait(400); await x.release(); await wait(2500); assert.equal(await x.kept(), false); await x.end(); });
-test('ON: a new version waits while text is typed, and is taken once the text is gone', { skip }, async () => {
-  const x = await start(false, true); await x.page.fill('#reply-text', 'typed words'); await x.release(); await wait(2500); assert.equal(await x.kept(), true); assert.equal(await x.page.evaluate(() => W1_RL.due), true); assert.equal(await x.page.inputValue('#reply-text'), 'typed words');
-  await x.page.fill('#reply-text', ''); await wait(1500); assert.equal(await x.kept(), false); await x.end();
+const bar = (x) => x.page.evaluate(() => { const b = document.getElementById('w1rl'); return b ? b.firstChild.textContent : ''; }).catch(() => 'gone');
+test('ON: a page nobody touched takes the new version by itself', { skip }, async () => { const x = await start(false, true); await wait(400); await x.release(); await wait(2500); assert.equal(await x.kept(), false); await x.end(); });
+test('ON: a touched page is never loaded again by itself; the bar says it, Later hides it and it comes back, Update loads', { skip }, async () => {
+  const x = await start(false, true); await x.page.keyboard.press('Shift'); await x.page.evaluate(() => { currentOrderCart = [{ product_id: 'p', quantity: 1 }]; W1_RL.laterMs = 1500; }); await x.release(); await wait(2500); assert.equal(await x.kept(), true); assert.equal(await bar(x), 'A new version is ready.');
+  await x.page.click('[data-w1rl=later]'); assert.equal(await bar(x), ''); await wait(400); assert.equal(await x.kept(), true); await x.page.waitForSelector('#w1rl'); const size = await x.page.evaluate(() => { const b = document.getElementById('w1rl').getBoundingClientRect(); return b.left >= 0 && b.right <= window.innerWidth; }); assert.equal(size, true);
+  await x.page.click('[data-w1rl=now]'); await wait(1200); assert.equal(await x.kept(), false); await x.end();
 });
-test('ON: a text that waits behind a video is sent before the new version is taken', { skip }, async () => {
-  const x = await start(false, true); x.w.defaultReceipt = { status: 'sent', afterMs: 3000 }; await sendMedia(x.page, 'video'); await sendText(x.page, 'waiting words'); await x.release(); await wait(1800); assert.equal(await x.kept(), true); assert.deepEqual(kinds(x.w), ['media']);
-  await waitFor(() => x.w.reqs.length >= 2); assert.deepEqual(kinds(x.w), ['media', 'text']); await wait(2500); assert.equal(await x.kept(), false); assert.equal(x.w.reqs.length, 2); await x.end();
+test('ON: Update waits for a text behind a video, then loads', { skip }, async () => {
+  const x = await start(false, true); await x.page.keyboard.press('Shift'); x.w.defaultReceipt = { status: 'sent', afterMs: 4000 }; await sendMedia(x.page, 'video'); await sendText(x.page, 'waiting words'); await x.release(); await x.page.waitForSelector('#w1rl'); await x.page.click('[data-w1rl=now]'); assert.match(await bar(x), /still being sent/); assert.equal(await x.kept(), true);
+  await waitFor(() => x.w.reqs.length >= 2); assert.deepEqual(kinds(x.w), ['media', 'text']); await wait(7000); assert.equal(await x.kept(), false); assert.equal(x.w.reqs.length, 2); await x.end();
 });
-test('ON: a running save, a chosen file or a recording holds the new version back; reading does not', { skip }, async () => {
-  const x = await start(false, true); await wait(400); const free = () => x.page.evaluate(() => w1RlFree()); await x.page.evaluate(() => { W1_RL.writes = 0; }); assert.equal(await free(), true);
-  for (const [on, off] of [["window._stagedAttachment = {}", "window._stagedAttachment = null"], ["mediaRecorder = { state: 'recording' }", "mediaRecorder = { state: 'inactive' }"], ["_sendPending['1'] = 1", "_sendPending['1'] = 0"], ["W1_RL.writes++", "W1_RL.writes--"], ["bcStagedAttachment = {}", "bcStagedAttachment = null"], ["W1_AV.rec = { state: 'recording' }", "W1_AV.rec = null"], ["drafts['2'] = 'hello'", "delete drafts['2']"], ["document.getElementById('bc-input').value = 'dictated'", "document.getElementById('bc-input').value = ''"]]) { await x.page.evaluate(on); assert.equal(await free(), false, on); await x.page.evaluate(off); }
+test('ON: the words exist in five languages; only calls that change something count as sending', { skip }, async () => {
+  const x = await start(false, true); await wait(400); assert.deepEqual(await x.page.evaluate(() => Object.keys(W1_RL_WORDS).map((l) => { currentLang = l; return ['ready', 'now', 'later', 'wait'].every((k) => w1RlText(k)); })), [true, true, true, true, true]);
   assert.deepEqual(await x.page.evaluate(async () => { const n = W1_RL.writes; const p = fetch('/manifest.json', { method: 'POST', body: '{}' }); const during = W1_RL.writes - n; await p; await null; const q = fetch('/manifest.json'); const read = W1_RL.writes - n; await q; return [during, read, W1_RL.writes - n]; }), [1, 0, 0]); await x.end();
-});
-test('ON: the window of Meta and the call after it hold the new version back; a word in a search box or a saved setting does not', { skip }, async () => {
-  const x = await start(false, true); await wait(400); const free = () => x.page.evaluate(() => w1RlFree());
-  await x.page.evaluate(() => { w1HasStoredLogin = () => true; window.alert = () => {}; window.FB = { login: (done) => { window.finish = () => done({ authResponse: { code: 'test-code' } }); } }; W1_LT_PICK.waitMs = 700; launchWhatsAppSignup(); });
-  await x.release(); await wait(2000); assert.equal(await x.kept(), true); assert.equal(await x.page.evaluate(() => W1_RL.due), true); await x.page.evaluate(() => { W1_RL.calmMs = 0; window.finish(); }); await wait(300); assert.equal(await x.kept(), true); assert.equal(await free(), false); await wait(2500); assert.equal(await x.kept(), false); await x.end();
-  const y = await start(false, true); await wait(400); const ok = await y.page.evaluate(async () => { const type = (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); W1_RL.touched = 0; }; const f = document.createElement('div'); f.style.cssText = 'position:fixed;top:0;left:0;z-index:99999'; f.innerHTML = '<input id="t-search"><input id="t-set" data-key="ai_name"><input type="checkbox" id="t-tick">'; document.body.appendChild(f); const out = [w1RlFree()]; type(document.getElementById('t-search'), 'word'); out.push(w1RlFree()); const s = document.getElementById('t-set'); type(s, 'Test'); out.push(w1RlFree()); bizLoadedFor = SELLER_CHAT_ID; window.saveBotSetting = saveBotSetting = async () => {}; await saveBizField(s); W1_RL.writes = 0; out.push(w1RlFree()); const t = document.getElementById('t-tick'); t.checked = true; t.dispatchEvent(new Event('input', { bubbles: true })); W1_RL.touched = 0; out.push(w1RlFree()); f.remove(); out.push(w1RlFree()); return out; });
-  assert.deepEqual(ok, [true, true, false, true, false, true]); await y.end();
 });

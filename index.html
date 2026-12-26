@@ -30646,35 +30646,37 @@ async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!
 </script>
 <!-- w1-login-token:js:end -->
 <!-- w1-calm-reload:js:start -->
+<style>
+  #w1rl { position: fixed; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 100000; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
+  #w1rl span { flex: 1; min-width: 140px; } #w1rl button { min-height: 44px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
+</style>
 <script>
-// The page reloads itself to take a new version. With this switch ON it does not do that on the first visit (the page is new already), and
-// after a new version it waits until nothing can be lost: nothing typed on a screen that is open, nothing being sent or waiting, no recording,
-// nothing playing, and no touch for a few seconds (or the app is in the background).
-const W1_RL = { flag: false, due: false, timer: null, writes: 0, windows: 0, windowAt: 0, touched: 0, typed: new Set(), calmMs: 5000, lookMs: 1000 };
-const W1_RL_BOXES = ['reply-text', 'bc-input', 'tm-input', 'admin-chat-input', 'onboarding-chat-input'];
-function w1RlFree() {
-  if (Object.keys(_sendPending).some(function (k) { return _sendPending[k] > 0; }) || W1_RL.writes > 0 || window._stagedAttachment || bcStagedAttachment || obPendingFile || inboxAttachedFile) return false;
-  if ([mediaRecorder, W1_AV.rec].some(function (m) { return m && m.state && m.state !== 'inactive'; })) return false;
-  if (W1_RL.windows > 0 && Date.now() - W1_RL.windowAt < 3600000) return false;   // the window of Meta is open: its answer comes to this page
-  if (Object.keys(drafts).some(function (k) { return String(drafts[k] || '').trim(); }) || W1_RL_BOXES.some(function (k) { const b = document.getElementById(k); return b && b.value.trim(); })) return false;   // also words put there by dictation
-  if (Array.from(document.querySelectorAll('input[type=file]')).some(function (f) { return f.files && f.files.length && f.parentElement && f.parentElement.getClientRects().length; })) return false;
-  if (Array.from(document.querySelectorAll('audio,video')).some(function (m) { return !m.paused && !m.ended; })) return false;
-  for (const e of W1_RL.typed) { const box = /^(checkbox|radio)$/.test(e.type || ''); const v = e.isContentEditable ? e.textContent : e.value; if (!e.isConnected || (!box && !String(v || '').trim())) { W1_RL.typed.delete(e); continue; } const at = e.getBoundingClientRect(); if (e.getClientRects().length && at.right > 0 && at.left < window.innerWidth) return false; }
-  return document.visibilityState === 'hidden' || Date.now() - W1_RL.touched >= W1_RL.calmMs;
-}
-function w1RlLook() { if (!W1_RL.due || !w1RlFree()) return; W1_RL.due = false; clearInterval(W1_RL.timer); w1RlReload(); }
+// The page takes a new version by loading itself again. With this switch ON it does so by itself only while nobody has touched this page yet, so
+// nothing can be lost. Once it was touched, a small bar says that a new version is ready, and the person taps Update when it suits. Later
+// hides the bar for an hour. The first visit needs no second load: the page is new already.
+const W1_RL = { flag: false, due: false, writes: 0, touched: false, timer: null, laterMs: 3600000, lookMs: 500 };
+const W1_RL_WORDS = {
+  en: { ready: 'A new version is ready.', now: 'Update', later: 'Later', wait: 'Something is still being sent. The update comes right after it.' },
+  ar: { ready: '\u064a\u062a\u0648\u0641\u0631 \u0625\u0635\u062f\u0627\u0631 \u062c\u062f\u064a\u062f.', now: '\u062a\u062d\u062f\u064a\u062b', later: '\u0644\u0627\u062d\u0642\u064b\u0627', wait: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0634\u064a\u0621 \u0642\u064a\u062f \u0627\u0644\u0625\u0631\u0633\u0627\u0644. \u0633\u064a\u0623\u062a\u064a \u0627\u0644\u062a\u062d\u062f\u064a\u062b \u0628\u0639\u062f\u0647 \u0645\u0628\u0627\u0634\u0631\u0629.' },
+  es: { ready: 'Hay una versi\u00f3n nueva.', now: 'Actualizar', later: 'M\u00e1s tarde', wait: 'Todav\u00eda se est\u00e1 enviando algo. La actualizaci\u00f3n viene justo despu\u00e9s.' },
+  fr: { ready: 'Une nouvelle version est pr\u00eate.', now: 'Mettre \u00e0 jour', later: 'Plus tard', wait: 'Un envoi est encore en cours. La mise \u00e0 jour suit juste apr\u00e8s.' },
+  tr: { ready: 'Yeni bir s\u00fcr\u00fcm haz\u0131r.', now: 'G\u00fcncelle', later: 'Daha sonra', wait: 'H\u00e2l\u00e2 g\u00f6nderilen bir \u015fey var. G\u00fcncelleme hemen ard\u0131ndan gelir.' }
+};
+function w1RlText(k) { return (W1_RL_WORDS[currentLang] || W1_RL_WORDS.en)[k]; }
 function w1RlReload() { location.reload(); }
+function w1RlSending() { return W1_RL.writes > 0 || Object.keys(_sendPending).some(function (k) { return _sendPending[k] > 0; }); }
 // first: no version was in charge of this page before
-function w1RlNew(first) { if (first || W1_RL.due) return; W1_RL.due = true; W1_RL.timer = setInterval(w1RlLook, W1_RL.lookMs); w1RlLook(); }
+function w1RlNew(first) { if (first) return; W1_RL.due = true; if (!W1_RL.touched && !w1RlSending()) { w1RlReload(); return; } w1RlBar(); }
+function w1RlClose() { const e = document.getElementById('w1rl'); if (e) e.remove(); }
+function w1RlBar() {
+  if (!W1_RL.due || document.getElementById('w1rl')) return; const bar = document.createElement('div'); bar.id = 'w1rl'; bar.setAttribute('role', 'status'); const text = document.createElement('span'); text.textContent = w1RlText('ready'); bar.appendChild(text);
+  const now = document.createElement('button'); now.type = 'button'; now.textContent = w1RlText('now'); now.setAttribute('data-w1rl', 'now'); const later = document.createElement('button'); later.type = 'button'; later.textContent = w1RlText('later'); later.setAttribute('data-w1rl', 'later');
+  now.addEventListener('click', function () { if (!w1RlSending()) { w1RlReload(); return; } text.textContent = w1RlText('wait'); now.disabled = true; clearInterval(W1_RL.timer); W1_RL.timer = setInterval(function () { if (w1RlSending()) return; clearInterval(W1_RL.timer); w1RlReload(); }, W1_RL.lookMs); });
+  later.addEventListener('click', function () { clearInterval(W1_RL.timer); w1RlClose(); setTimeout(w1RlBar, W1_RL.laterMs); });
+  bar.appendChild(now); bar.appendChild(later); document.body.appendChild(bar);
+}
 (function () {
-  const mark = function (e) { W1_RL.touched = Date.now(); if (e.type === 'input' && e.target && e.target.nodeType === 1 && !/^(range|button|submit|search|file)$/.test(e.target.type || '') && !/search/i.test(e.target.id + ' ' + e.target.placeholder)) W1_RL.typed.add(e.target); };
-  ['input', 'pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
-  document.addEventListener('visibilitychange', w1RlLook);
-  const save = window.saveBizField; window.saveBizField = async function (el) { const v = el && el.value; const r = await save.apply(this, arguments); if (el && el.value === v) W1_RL.typed.delete(el); return r; };   // a saved setting is not waiting any more
-  const launch = window.launchWhatsAppSignup; window.launchWhatsAppSignup = function () {
-    const fb = window.FB; if (fb && typeof fb.login === 'function' && !fb.w1Rl) { fb.w1Rl = true; const login = fb.login; fb.login = function (done, options) { W1_RL.windows++; W1_RL.windowAt = Date.now(); return login.call(fb, function () { W1_RL.windows = Math.max(0, W1_RL.windows - 1); W1_RL.touched = Date.now(); return done.apply(this, arguments); }, options); }; }
-    return launch.apply(this, arguments);
-  };
+  const mark = function (e) { if (!e.target || !e.target.closest || !e.target.closest('#w1rl')) W1_RL.touched = true; }; ['input', 'pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
   const before = window.fetch; window.fetch = function (url, init) {
     const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); if (m === 'GET' || m === 'HEAD') return before.apply(this, arguments);
     W1_RL.writes++; const end = function () { W1_RL.writes--; }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
