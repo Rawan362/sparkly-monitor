@@ -13868,6 +13868,8 @@ Object.assign(NOTIFICATION_TYPE_LABELS, {
   whatsapp_not_connected: 'WhatsApp not connected',
   overdue_orders: 'Overdue orders',
   silent_customers: 'Silent customers',
+  cancelled_parcel_open: 'Cancelled order: parcel still at the shipping company',
+  cancelled_parcel_picked_up: 'Cancelled order: the driver has the parcel',
   cod_not_collected: 'Cash on delivery not collected',
   broadcast_heads_up: 'Broadcast goes out tomorrow',
   storage_cleanup_done: 'Storage cleanup finished',
@@ -28933,8 +28935,8 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 //  - rest: after a call with no answer the same question tells an off door ("not available") from a broken connection (today's internet text).
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
-  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-product-writes', 'seller-chat-flags', 'seller-manage', 'seller-order-asks'],
-  rest: ['seller-orders-reads', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api', 'seller-device-link', 'seller-order-changes']
+  ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-product-writes', 'seller-chat-flags', 'seller-manage', 'seller-order-asks', 'shipping-carrier-api'],
+  rest: ['seller-orders-reads', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api', 'seller-device-link', 'seller-order-changes', 'shipping-reads']
 };
 const W1_DR_LOST = {
   en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
@@ -29148,7 +29150,7 @@ async function w1OsCall(name, body) {
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
   if (!j || typeof j !== 'object') throw fail(r.status === 502 ? W1_OS_TEXT.off : W1_OS_TEXT.failed, true);
   if (j.ok === true) return j;
-  if (j.error === 'bad_action' || j.error === 'not_enabled') throw fail(W1_OS_TEXT.off);
+  if (j.error === 'bad_action' || j.error === 'not_enabled') throw fail(W1_OS_TEXT.off); if (j.error === 'unsure') throw fail(W1_OS_TEXT.noConnection, true);   // the app's own answer when nothing came back (w1-door-answers)
   const no = fail(j.error === 'not_logged_in' ? W1_OS_TEXT.relogin : w1OsStr(j.message) || W1_OS_TEXT.failed, j.error === 'failed'); no.body = j; throw no;
 }
 // One view at a time: an answer that comes after the seller went somewhere else is not drawn.
@@ -30480,5 +30482,81 @@ async function w1OcwAnswer(w, yes, shipping) {
 })();
 </script>
 <!-- w1-order-waiting:js:end -->
+<!-- w1-cancelled-parcel:js:start - a cancelled order whose parcel is still at the shipping company: a box on the order until the seller says "Deleted" -->
+<style>
+/* w1-cancelled-parcel:css:start */
+#w1cxp-box { border: 2px solid var(--danger, var(--border)); border-radius: 12px; padding: 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+#w1cxp-box.calm { border: 1px solid var(--line, var(--border)); }
+#w1cxp-box .w1cxp-sub { font-size: 13px; color: var(--text-muted); }
+#w1cxp-box button { min-height: 44px; align-self: flex-start; padding: 8px 16px; border: 2px solid var(--accent, var(--text)); border-radius: 12px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+#w1cxp-box button:disabled { opacity: 0.5; cursor: default; }
+/* w1-cancelled-parcel:css:end */
+</style>
+<script>
+// Doors (F3a, switch SHIPPING_CANCELLED_PARCEL_ALERT, off): shipping-reads { action:'connections' }; shipping-carrier-api { action:'cancelledParcels', connectionId } -> { parcels: [{ orderId, trackingNumber, state: delete_it | picked_up, message }] };
+// { action:'parcelDeleted', connectionId, orderId, called? } -> { message, undoId? }; { action:'undo', undoId }. This button only records what the seller did in the company's own app: it deletes nothing. Every answer's message is shown as it is.
+// Read only when a cancelled order is opened. No seller id is sent. A door that is off shows nothing.
+const W1_CXP = { flag: false, seq: 0, busy: false };
+// English uses the door's own words; the other languages have a sentence for each known state and answer, and the door's words for anything new.
+const W1_CXP_WORDS = {
+  en: { parcel: 'Parcel number: ', deleted: 'Deleted', called: 'I called the company', undo: 'Undo', again: 'Try again', tookIt: 'The driver already has this parcel. Call the shipping company and ask them to bring it back, then tap the button below.', saving: 'Saving...', unread: 'We could not check if this cancelled order still has a parcel at the shipping company.', unsure: 'No answer came back, so we do not know if this was saved.' },
+  ar: { still: '\u062a\u0645 \u0627\u0644\u062d\u0641\u0638. \u0645\u0627 \u0632\u0627\u0644\u062a \u0634\u0631\u0643\u0629 \u0627\u0644\u0634\u062d\u0646 \u062a\u0639\u0631\u0636 \u0647\u0630\u0627 \u0627\u0644\u0637\u0631\u062f \u0627\u0644\u0622\u0646\u060c \u0644\u0630\u0627 \u062a\u0623\u0643\u062f \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0641\u064a \u062a\u0637\u0628\u064a\u0642 \u0627\u0644\u0634\u0631\u0643\u0629 \u0623\u0646\u0647 \u062d\u064f\u0630\u0641 \u0641\u0639\u0644\u064b\u0627.', parcel: '\u0631\u0642\u0645 \u0627\u0644\u0637\u0631\u062f: ', deleted: '\u062a\u0645 \u0627\u0644\u062d\u0630\u0641', called: '\u0627\u062a\u0635\u0644\u062a \u0628\u0627\u0644\u0634\u0631\u0643\u0629', undo: '\u062a\u0631\u0627\u062c\u0639', again: '\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649', saving: '\u062c\u0627\u0631\u064d \u0627\u0644\u062d\u0641\u0638...', unread: '\u0644\u0645 \u0646\u062a\u0645\u0643\u0646 \u0645\u0646 \u0627\u0644\u062a\u062d\u0642\u0642 \u0625\u0646 \u0643\u0627\u0646 \u0644\u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0645\u0644\u063a\u0649 \u0637\u0631\u062f \u0644\u062f\u0649 \u0634\u0631\u0643\u0629 \u0627\u0644\u0634\u062d\u0646.', unsure: '\u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u062a\u0645 \u062d\u0641\u0638 \u0647\u0630\u0627.', delete_it: '\u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u0645\u0644\u063a\u0649\u060c \u0644\u0643\u0646 \u0627\u0644\u0637\u0631\u062f \u0645\u0627 \u0632\u0627\u0644 \u0644\u062f\u0649 \u0634\u0631\u0643\u0629 \u0627\u0644\u0634\u062d\u0646. \u0627\u062d\u0630\u0641\u0647 \u0641\u064a \u062a\u0637\u0628\u064a\u0642 \u0627\u0644\u0634\u0631\u0643\u0629 \u0646\u0641\u0633\u0647\u0627\u060c \u062b\u0645 \u0627\u0636\u063a\u0637 \u00ab\u062a\u0645 \u0627\u0644\u062d\u0630\u0641\u00bb \u0647\u0646\u0627.', picked_up: '\u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u0645\u0644\u063a\u0649\u060c \u0644\u0643\u0646 \u0627\u0644\u0637\u0631\u062f \u0645\u0639 \u0627\u0644\u0633\u0627\u0626\u0642. \u0627\u062a\u0635\u0644 \u0628\u0634\u0631\u0643\u0629 \u0627\u0644\u0634\u062d\u0646 \u0648\u0627\u0637\u0644\u0628 \u0625\u0639\u0627\u062f\u062a\u0647\u060c \u062b\u0645 \u0627\u0636\u063a\u0637 \u00ab\u0627\u062a\u0635\u0644\u062a \u0628\u0627\u0644\u0634\u0631\u0643\u0629\u00bb.', refused: '\u0627\u0644\u0637\u0631\u062f \u0645\u0639 \u0627\u0644\u0633\u0627\u0626\u0642 \u0628\u0627\u0644\u0641\u0639\u0644\u060c \u0644\u0630\u0644\u0643 \u0644\u0645 \u064a\u064f\u062d\u0630\u0641. \u0627\u062a\u0635\u0644 \u0628\u0634\u0631\u0643\u0629 \u0627\u0644\u0634\u062d\u0646 \u0627\u0644\u0622\u0646.', saved: '\u062a\u0645 \u0627\u0644\u062d\u0641\u0638. \u0644\u0646 \u064a\u0635\u0644\u0643 \u062a\u0630\u0643\u064a\u0631 \u0622\u062e\u0631.', reopened: '\u062a\u0645 \u0627\u0644\u062a\u0631\u0627\u062c\u0639. \u0645\u0627 \u0632\u0627\u0644 \u0647\u0630\u0627 \u0627\u0644\u0637\u0631\u062f \u0645\u0641\u062a\u0648\u062d\u064b\u0627.', failed: '\u0644\u0645 \u064a\u0646\u062c\u062d \u0630\u0644\u0643. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', tookIt: '\u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u0645\u0644\u063a\u0649\u060c \u0644\u0643\u0646 \u0627\u0644\u0637\u0631\u062f \u0645\u0639 \u0627\u0644\u0633\u0627\u0626\u0642. \u0627\u062a\u0635\u0644 \u0628\u0634\u0631\u0643\u0629 \u0627\u0644\u0634\u062d\u0646 \u0648\u0627\u0637\u0644\u0628 \u0625\u0639\u0627\u062f\u062a\u0647\u060c \u062b\u0645 \u0627\u0636\u063a\u0637 \u00ab\u0627\u062a\u0635\u0644\u062a \u0628\u0627\u0644\u0634\u0631\u0643\u0629\u00bb.' },
+  es: { still: 'Guardado. La empresa de env\u00edos todav\u00eda muestra este paquete, as\u00ed que mira otra vez en su aplicaci\u00f3n que est\u00e9 borrado de verdad.', parcel: 'N\u00famero de paquete: ', deleted: 'Borrado', called: 'Llam\u00e9 a la empresa', undo: 'Deshacer', again: 'Intentar otra vez', saving: 'Guardando...', unread: 'No pudimos comprobar si este pedido cancelado todav\u00eda tiene un paquete en la empresa de env\u00edos.', unsure: 'No lleg\u00f3 respuesta, as\u00ed que no sabemos si se guard\u00f3.', delete_it: 'Este pedido est\u00e1 cancelado, pero el paquete sigue en la empresa de env\u00edos. B\u00f3rralo en la aplicaci\u00f3n de la empresa y luego toca \u00abBorrado\u00bb aqu\u00ed.', picked_up: 'Este pedido est\u00e1 cancelado, pero el conductor tiene el paquete. Llama a la empresa de env\u00edos y pide que lo devuelvan. Luego toca \u00abLlam\u00e9 a la empresa\u00bb.', refused: 'El conductor ya tiene el paquete, as\u00ed que no se borr\u00f3. Llama ahora a la empresa de env\u00edos.', saved: 'Guardado. No recibir\u00e1s m\u00e1s avisos.', reopened: 'Deshecho. Este paquete sigue pendiente.', failed: 'No funcion\u00f3. Int\u00e9ntalo otra vez.', tookIt: 'Este pedido est\u00e1 cancelado, pero el conductor tiene el paquete. Llama a la empresa de env\u00edos y pide que lo devuelvan. Luego toca \u00abLlam\u00e9 a la empresa\u00bb.' },
+  fr: { still: 'Enregistr\u00e9. La soci\u00e9t\u00e9 de livraison montre encore ce colis : v\u00e9rifiez encore une fois dans son application qu\u2019il est bien supprim\u00e9.', parcel: 'Num\u00e9ro du colis : ', deleted: 'Supprim\u00e9', called: 'J\u2019ai appel\u00e9 la soci\u00e9t\u00e9', undo: 'Annuler', again: 'R\u00e9essayer', saving: 'Enregistrement...', unread: 'Nous n\u2019avons pas pu v\u00e9rifier si cette commande annul\u00e9e a encore un colis chez la soci\u00e9t\u00e9 de livraison.', unsure: 'Aucune r\u00e9ponse re\u00e7ue : nous ne savons pas si c\u2019est enregistr\u00e9.', delete_it: 'Cette commande est annul\u00e9e, mais le colis est encore chez la soci\u00e9t\u00e9 de livraison. Supprimez-le dans l\u2019application de la soci\u00e9t\u00e9, puis touchez \u00ab Supprim\u00e9 \u00bb ici.', picked_up: 'Cette commande est annul\u00e9e, mais le chauffeur a le colis. Appelez la soci\u00e9t\u00e9 de livraison et demandez son retour, puis touchez \u00ab J\u2019ai appel\u00e9 la soci\u00e9t\u00e9 \u00bb.', refused: 'Le chauffeur a d\u00e9j\u00e0 le colis, il n\u2019a donc pas \u00e9t\u00e9 supprim\u00e9. Appelez la soci\u00e9t\u00e9 de livraison maintenant.', saved: 'Enregistr\u00e9. Vous ne recevrez plus de rappel.', reopened: 'Annul\u00e9. Ce colis reste \u00e0 traiter.', failed: 'Cela n\u2019a pas march\u00e9. R\u00e9essayez.', tookIt: 'Cette commande est annul\u00e9e, mais le chauffeur a le colis. Appelez la soci\u00e9t\u00e9 de livraison et demandez son retour, puis touchez \u00ab J\u2019ai appel\u00e9 la soci\u00e9t\u00e9 \u00bb.' },
+  tr: { still: 'Kaydedildi. Kargo \u015firketi bu paketi h\u00e2l\u00e2 g\u00f6steriyor, bu y\u00fczden ger\u00e7ekten silindi\u011fini uygulamas\u0131nda bir kez daha kontrol edin.', parcel: 'Paket numaras\u0131: ', deleted: 'Silindi', called: '\u015eirketi arad\u0131m', undo: 'Geri al', again: 'Yeniden dene', saving: 'Kaydediliyor...', unread: '\u0130ptal edilen bu sipari\u015fin kargo \u015firketinde h\u00e2l\u00e2 paketi olup olmad\u0131\u011f\u0131n\u0131 kontrol edemedik.', unsure: 'Yan\u0131t gelmedi, bu y\u00fczden kaydedilip kaydedilmedi\u011fini bilmiyoruz.', delete_it: 'Bu sipari\u015f iptal edildi, ama paket h\u00e2l\u00e2 kargo \u015firketinde. \u015eirketin kendi uygulamas\u0131nda silin, sonra burada \u201cSilindi\u201dye dokunun.', picked_up: 'Bu sipari\u015f iptal edildi, ama paket s\u00fcr\u00fcc\u00fcde. Kargo \u015firketini aray\u0131p geri getirmelerini isteyin, sonra \u201c\u015eirketi arad\u0131m\u201da dokunun.', refused: 'Paket zaten s\u00fcr\u00fcc\u00fcde, bu y\u00fczden silinmedi. Kargo \u015firketini \u015fimdi aray\u0131n.', saved: 'Kaydedildi. Ba\u015fka hat\u0131rlatma gelmeyecek.', reopened: 'Geri al\u0131nd\u0131. Bu paket h\u00e2l\u00e2 a\u00e7\u0131k.', failed: 'Olmad\u0131. Yeniden deneyin.', tookIt: 'Bu sipari\u015f iptal edildi, ama paket s\u00fcr\u00fcc\u00fcde. Kargo \u015firketini aray\u0131p geri getirmelerini isteyin, sonra \u201c\u015eirketi arad\u0131m\u201da dokunun.' }
+};
+const W1_CXP_TEXT = new Proxy({}, { get: function (_, k) { return (W1_CXP_WORDS[currentLang] || W1_CXP_WORDS.en)[k]; } });
+function w1CxpBox(calm) {
+  const host = document.getElementById('order-detail-fields'); if (!host) return null; let b = document.getElementById('w1cxp-box'); if (!b) { b = w1OsEl('div', '', '', 'w1cxp-box'); b.setAttribute('role', 'status'); host.insertBefore(b, host.firstChild); }
+  b.textContent = ''; b.className = calm ? 'calm' : ''; return b;
+}
+function w1CxpBtn(box, text, name, fn) { const b = w1OsEl('button', text); b.type = 'button'; b.setAttribute('data-w1cxp', name); b.addEventListener('click', function () { if (!W1_CXP.busy) fn(b); }); box.appendChild(b); }
+// Switched off, or not on for this seller yet (the door is first switched on for some sellers only), or a device without a login: nothing is shown.
+function w1CxpOff(e) { return e.message === W1_OS_TEXT.off || e.message === W1_OS_TEXT.relogin || !!(e.body && e.body.error === 'not_available'); }
+// Every connection is asked: a parcel can be at a company that is disconnected now.
+async function w1CxpFind(orderId) {
+  const out = { row: null, at: '', failed: false };
+  try {
+    const j = await w1OsCall('shipping-reads', { action: 'connections' }); const ids = (Array.isArray(j.connections) ? j.connections : []).map(function (c) { return w1OsStr(c && c.id, 80); }).filter(Boolean);
+    const all = await Promise.all(ids.map(function (id) { return w1OsCall('shipping-carrier-api', { action: 'cancelledParcels', connectionId: id }).then(function (r) { return { id: id, rows: Array.isArray(r.parcels) ? r.parcels : [] }; }, function (e) { if (!w1CxpOff(e)) out.failed = true; return { id: id, rows: [] }; }); }));
+    all.forEach(function (c) { const p = c.rows.filter(function (x) { return x && String(x.orderId) === String(orderId); })[0]; if (p && !out.row) { out.row = p; out.at = c.id; } });
+  } catch (e) { if (!w1CxpOff(e)) out.failed = true; }
+  return out;
+}
+// extra: what the last tap answered, shown above what is still open now. taken: the door just said that the driver has it, also when its list is older.
+async function w1CxpShow(orderId, extra, taken) {
+  const seq = ++W1_CXP.seq; const T = W1_CXP_TEXT; const live = function () { return seq === W1_CXP.seq && String(currentOrderId) === String(orderId); }; const f = await w1CxpFind(orderId); const found = f.row; const at = f.at; const failed = f.failed;
+  if (!live()) return; const old = document.getElementById('w1cxp-box');
+  if (!found && !failed && !extra) { if (old) old.remove(); return; }
+  const box = w1CxpBox(!found); if (!box) return; if (extra) box.appendChild(w1OsEl('div', extra));
+  if (!found) { if (failed) { box.appendChild(w1OsEl('div', T.unread)); w1CxpBtn(box, T.again, 'again', function () { w1CxpShow(orderId); }); } return; }
+  const took = taken === true || found.state === 'picked_up'; const msg = took && found.state !== 'picked_up' ? T.tookIt : T[found.state] || w1OsStr(found.message); if (msg && msg !== extra) box.appendChild(w1OsEl('div', msg)); if (found.trackingNumber) box.appendChild(w1OsEl('div', T.parcel + w1OsStr(found.trackingNumber, 128), 'w1cxp-sub'));
+  w1CxpBtn(box, took ? T.called : T.deleted, took ? 'called' : 'deleted', function (b) { b.disabled = true; w1CxpSend(orderId, Object.assign({ action: 'parcelDeleted', connectionId: at, orderId: found.orderId }, took ? { called: true } : {})); });
+}
+// Sent once. A refusal or a lost answer: its words, then what is open now is read again.
+async function w1CxpSend(orderId, body) {
+  if (W1_CXP.busy) return; W1_CXP.busy = true; let j = null; let text = ''; let taken = false; const T = W1_CXP_TEXT;
+  try { j = await w1OsCall('shipping-carrier-api', body); text = (body.action === 'undo' ? T.reopened : j.stillShown ? T.still : T.saved) || w1OsStr(j.message); } catch (e) { taken = !!(e.body && e.body.error === 'picked_up'); text = taken && T.refused ? T.refused : e.body && T.failed && currentLang !== 'en' ? T.failed : e.sent && !(e.body && e.body.message) ? W1_CXP_TEXT.unsure : e.message; } finally { W1_CXP.busy = false; }
+  if (String(currentOrderId) !== String(orderId)) { if (!j) alert(text); return; }   // the seller opened another order meanwhile: a failure is still said
+  if (!j || body.action === 'undo') { await w1CxpShow(orderId, text, taken); return; }
+  W1_CXP.seq++; const box = w1CxpBox(true); if (!box) return; box.appendChild(w1OsEl('div', text)); const undo = w1OsStr(j.undoId, 200); if (undo) w1CxpBtn(box, W1_CXP_TEXT.undo, 'undo', function (b) { b.disabled = true; w1CxpSend(orderId, { action: 'undo', undoId: undo }); });
+}
+(function () {
+  if (typeof window.openOrderDetail !== 'function') return; const before = window.openOrderDetail;
+  window.openOrderDetail = async function (orderId) { const r = await before.apply(this, arguments); if (W1_CXP.flag && String(currentOrderId) === String(orderId)) { const o = allLoadedOrders.find(function (x) { return x.id === orderId; }); if (o && o.order_status === 'CANCELLED') w1CxpShow(orderId); } return r; };
+  // Cancelled just now in the app: the list comes back, so an order that still has a parcel is opened again with its box.
+  const status = window.updateOrderStatus; if (typeof status === 'function') window.updateOrderStatus = async function (to) {
+    const id = currentOrderId; const r = await status.apply(this, arguments); if (!W1_CXP.flag || to !== 'CANCELLED' || !id) return r; const o = allLoadedOrders.find(function (x) { return x.id === id; }); if (!o || o.order_status !== 'CANCELLED') return r;
+    const seen = function (n) { const e = document.getElementById(n); return !!(e && e.offsetParent); };   // the seller went somewhere else meanwhile: nothing is opened over it
+    w1CxpFind(id).then(function (f) {
+      if ((!f.row && !f.failed) || currentOrderId || !(seen('orders-list') || seen('orders-box-list'))) return;
+      if (seen('orders-box-list')) { if (!allLoadedOrders.some(function (x) { return x.id === id; })) allLoadedOrders = [o].concat(allLoadedOrders); orderDetailFromBox = true; document.getElementById('orders-box-tab-content').style.display = 'none'; document.getElementById('orders-tab-content').style.display = 'flex'; }
+      window.openOrderDetail(id);
+    });
+    return r;
+  };
+})();
+</script>
+<!-- w1-cancelled-parcel:js:end -->
 </body>
 </html>
