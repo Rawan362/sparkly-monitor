@@ -78,3 +78,7 @@ test('dollar and dinar look exactly as before in every place (signs, invoice, sa
   console.log('compared ' + r.compared + ', different ' + r.count + '; currencies with 0 decimals ' + r.zero + ', with 3 decimals ' + r.three + ', wrong ' + r.wrong.length);
   assert.deepEqual(r.diff, []); assert.equal(r.compared, 48162); assert.deepEqual(r.wrong, []); assert.deepEqual(r.twice, []); assert.deepEqual([r.jpy, r.kwd, r.form, r.cad, r.syp], ['1,500', '4.500', 'KWD 4.500', 'CA$', 'S\u00a3']); await page.close();
 });
+test('a price of 12.5 stays 12.5 in a currency without small coins; whole prices look as before', { skip }, async () => {
+  const p = await browser.newPage(); await p.goto(base + '/index.html'); await p.waitForLoadState('load'); const r = await p.evaluate(() => [w1CurOwn(12.5, 'IQD'), w1CurOwn(25000, 'IQD'), w1CurSecond(12.5, { main: 'IQD', second: 'USD', rate: 2, operation: 'multiply' })]); await p.close();
+  assert.match(r[0], /12\.5$/); assert.match(r[1], /25,000$/); assert.equal(r[2], '25.00');
+});

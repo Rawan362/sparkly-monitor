@@ -55,7 +55,7 @@ test('ON: not done, answered already, still saving, no answer: the words of the 
   }
 });
 test('ON: a change that is being saved has no Yes or No; off for this shop shows nothing and is not asked again at once; a failed read is said', { skip }, async () => {
-  const x = await open(true, null, [Object.assign({}, W, { answering: true, total: null, shipping: null, currency: '' })]); await x.box(); assert.match(await x.txt(), /is being saved/); assert.match(await x.txt(), /Total now: not set yet/); assert.equal(await x.page.locator('[data-w1ocw="yes"]').count(), 0); await x.page.close();
+  const x = await open(true, null, [Object.assign({}, W, { answering: true, total: null, newTotal: null, shipping: null, currency: '' })]); await x.box(); assert.match(await x.txt(), /Total after the change: not known yet/); assert.match(await x.txt(), /is being saved/); assert.match(await x.txt(), /Total now: not set yet/); assert.equal(await x.page.locator('[data-w1ocw="yes"]').count(), 0); await x.page.close();
   const y = await open(true, () => ({ ok: false, error: 'not_available', message: 'x' })); await y.box(); await y.box(); assert.equal(await y.txt(), ''); assert.equal(y.calls.length, 1); await y.page.close();
   const z = await open(true, () => ({ ok: false, error: 'read_failed', message: 'x' })); await z.box(); await z.box(); assert.match(await z.txt(), /could not be loaded/); assert.equal((await z.txt()).match(/could not be loaded/g).length, 1); await z.page.close();
 });
