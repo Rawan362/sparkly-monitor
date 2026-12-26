@@ -43,7 +43,8 @@ test('the older chat code is byte for byte what it was: its turn, its send, its 
   assert.equal(crypto.createHash('sha256').update(turn.replace(TOKEN_LINE, '')).digest('hex').slice(0, 16), '9607a1aba9ac7f0c', 'the older turn is unchanged except for the one token line');
   assert.equal(sha('function showBcTyping() {', 'function hideBcTyping() {'), '821ca28ee6ca8425');
   assert.equal(sha('window.sendBusinessChatMessage = async function() {', 'async function sendBusinessChatTurn('), '76b11f5cb0dfad28');
-  assert.equal(sha('<div id="bc-input-row">', '<button id="bc-send-btn" onclick="sendBusinessChatMessage()">Send</button>'), '49c2b9baa99074bf');
+  const i1 = html.indexOf('<div id="bc-input-row">'); const EXAMPLE = 'raise the price of X to 12...'; const END = '<button id="bc-send-btn" onclick="sendBusinessChatMessage()">Send</button>'; const row = html.slice(i1, html.indexOf(END, i1) + END.length); assert.equal(row.split(EXAMPLE).length, 2, 'one example text, with no currency sign');
+  assert.equal(crypto.createHash('sha256').update(row.replace(EXAMPLE, () => 'raise the price of X to $12...')).digest('hex').slice(0, 16), '49c2b9baa99074bf', 'the input row is unchanged except for the currency sign in its example');
 });
 
 function makeServer() {
