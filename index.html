@@ -18206,8 +18206,9 @@ if ('serviceWorker' in navigator) {
   // instead of silently continuing to run the old JS already in memory
   // until someone manually clears site data. Guarded so it can only ever
   // fire once per page load, since controllerchange can fire more than once.
-  let hasReloadedForUpdate = false;
+  let hasReloadedForUpdate = false; let w1RlHad = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (typeof w1RlNew === 'function' && W1_RL.flag) { const first = !w1RlHad; w1RlHad = true; w1RlNew(first); return; }   // W1_RL: only when nothing can be lost
     if (hasReloadedForUpdate) return;
     hasReloadedForUpdate = true;
     debugLog('SW controllerchange — reloading to pick up the new version');
@@ -30609,5 +30610,32 @@ window.w1CxpNotice = async function (id, orderId) {
 };
 </script>
 <!-- w1-cancelled-parcel:js:end -->
+<!-- w1-calm-reload:js:start -->
+<script>
+// The page reloads itself to take a new version. With this switch ON it does not do that on the first visit (the page is new already), and
+// after a new version it waits until nothing can be lost: nothing typed on a screen that is open, nothing being sent or waiting, no recording,
+// nothing playing, and no touch for a few seconds (or the app is in the background).
+const W1_RL = { flag: false, due: false, timer: null, writes: 0, touched: 0, typed: new Set(), calmMs: 5000, lookMs: 1000 };
+function w1RlFree() {
+  if (Object.keys(_sendPending).some(function (k) { return _sendPending[k] > 0; }) || W1_RL.writes > 0 || window._stagedAttachment || (mediaRecorder && mediaRecorder.state !== 'inactive')) return false;
+  if (Array.from(document.querySelectorAll('audio,video')).some(function (m) { return !m.paused && !m.ended; })) return false;
+  for (const e of W1_RL.typed) { const v = e.isContentEditable ? e.textContent : e.value; if (!e.isConnected || !String(v || '').trim()) W1_RL.typed.delete(e); else if (e.getClientRects().length) return false; }
+  return document.visibilityState === 'hidden' || Date.now() - W1_RL.touched >= W1_RL.calmMs;
+}
+function w1RlLook() { if (!W1_RL.due || !w1RlFree()) return; W1_RL.due = false; clearInterval(W1_RL.timer); w1RlReload(); }
+function w1RlReload() { location.reload(); }
+// first: no version was in charge of this page before
+function w1RlNew(first) { if (first || W1_RL.due) return; W1_RL.due = true; W1_RL.timer = setInterval(w1RlLook, W1_RL.lookMs); w1RlLook(); }
+(function () {
+  const mark = function (e) { W1_RL.touched = Date.now(); if (e.type === 'input' && e.target && e.target.nodeType === 1 && !/^(checkbox|radio|range|button|submit)$/.test(e.target.type || '')) W1_RL.typed.add(e.target); };
+  ['input', 'pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
+  document.addEventListener('visibilitychange', w1RlLook);
+  const before = window.fetch; window.fetch = function (url, init) {
+    const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); if (m === 'GET' || m === 'HEAD') return before.apply(this, arguments);
+    W1_RL.writes++; const end = function () { W1_RL.writes--; }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
+  };
+})();
+</script>
+<!-- w1-calm-reload:js:end -->
 </body>
 </html>
