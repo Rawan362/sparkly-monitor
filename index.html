@@ -18206,8 +18206,9 @@ if ('serviceWorker' in navigator) {
   // instead of silently continuing to run the old JS already in memory
   // until someone manually clears site data. Guarded so it can only ever
   // fire once per page load, since controllerchange can fire more than once.
-  let hasReloadedForUpdate = false;
+  let hasReloadedForUpdate = false; let w1RlHad = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (typeof w1RlNew === 'function' && W1_RL.flag) { const first = !w1RlHad; w1RlHad = true; w1RlNew(first); return; }   // W1_RL: only when nothing can be lost
     if (hasReloadedForUpdate) return;
     hasReloadedForUpdate = true;
     debugLog('SW controllerchange — reloading to pick up the new version');
@@ -29791,7 +29792,7 @@ function w1CurSecond(total, q) {
   const x = out.toString().padStart(sec.digits + 1, '0'); return sec.digits ? x.slice(0, -sec.digits) + '.' + x.slice(-sec.digits) : x;
 }
 // An amount in the seller's own currency: symbol and number; a price typed as 12.5 is shown as 12.5, also where the currency has no small coins (a calculated amount like 6.6667 is still shown whole there); a label that is no code is shown as it is; no currency known = the number alone, never another currency's sign.
-function w1CurOwn(v, label) { const i = w1CurInfo(label); const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: i ? (i.digits || (Number(Number(v).toFixed(2)) === Number(v) ? 2 : 0)) : 2 }); const sign = label ? currencyCodeToSymbol(label) : ''; return sign ? sign + (/[A-Za-z]$/.test(sign) || !i ? ' ' : '') + n : n; }
+function w1CurOwn(v, label) { const i = w1CurInfo(label); v = Number(Number(v).toFixed(6)); const n = v.toLocaleString(undefined, { maximumFractionDigits: i ? (i.digits || (Number(Number(v).toFixed(2)) === Number(v) ? 2 : 0)) : 2 }); const sign = label ? currencyCodeToSymbol(label) : ''; return sign ? sign + (/[A-Za-z]$/.test(sign) || !i ? ' ' : '') + n : n; }
 // A sign that several currencies share (for example a dollar sign) says nothing about which one it is: then the text of before stays, so no currency newly looks like another one.
 function w1CurSign(code) { const i = w1CurInfo(code); return i && !Object.keys(w1CurTable).some(function (k) { return k !== i.code && w1CurTable[k][1] === i.symbol; }) ? i.symbol : null; }
 function w1CurFmt(v, code) {
@@ -30201,7 +30202,7 @@ function w1PqWindow(r, text, currency) {
       const self = this; const args = arguments; if (!W1_PQ.flag) return before.apply(self, args); const all = ids.apply(null, args).map(function (x) { return typeof x === 'string' ? document.getElementById(x) : x; }).filter(Boolean);
 const at = currentOrderId; const now = function () { return JSON.stringify(all.map(function (e) { return e.value; })); }; const told = now(); const stop = function () { w1ChNote(w1PqT('kept'), true); };
       const e0 = all.find(function (e) { return busy.has(e); });   // the same field of the same order again: a double tap is one save. A newer value or another order comes after it, and only when it is still what was tapped
-      if (e0) { const b = busy.get(e0); return b.at === at && b.values.indexOf(e0.value) >= 0 ? undefined : b.end.then(function () { if (currentOrderId !== at || now() !== told) { stop(); return undefined; } return run.apply(self, args); }); }
+      if (e0) { const b = busy.get(e0); return b.at === at && b.values.indexOf(e0.value) >= 0 ? undefined : b.end.then(function () { if (currentOrderId !== at || now() !== told) { if (name !== 'saveBizField' || !all.every(function (e) { return e.isConnected; })) stop(); return undefined; } return run.apply(self, args); }); }
       const list = all.filter(typed); if (!list.length) return before.apply(self, args); const mine = { at: at, values: list.map(function (e) { return e.value; }) }; list.forEach(function (e) { busy.set(e, mine); });
       let free = null; mine.end = new Promise(function (ok) { free = function () { list.forEach(function (e) { if (busy.get(e) === mine) busy.delete(e); }); ok(); }; });
       return (async function () {
@@ -30609,5 +30610,77 @@ window.w1CxpNotice = async function (id, orderId) {
 };
 </script>
 <!-- w1-cancelled-parcel:js:end -->
+<!-- w1-login-token:js:start -->
+<script>
+// Older server pages were called with the shop's id only. Each page below gets the login of the person too (field "token"), once its own
+// switch is ON. A switch goes ON only when that page is served by our own server, so a login never lands in the older system's records.
+// No login on this device, or a login of another shop: the call goes out as before and the server decides.
+const W1_LT = { onboarding: false, newConversation: false, testMode: false, adminChat: false, signupCallback: true };
+const W1_LT_URLS = { onboarding: ONBOARDING_WEBHOOK_URL, newConversation: START_NEW_CONVERSATION_URL, testMode: TEST_MODE_WEBHOOK_URL, adminChat: ADMIN_CHAT_WEBHOOK_URL, signupCallback: WHATSAPP_SIGNUP_CALLBACK_URL };
+// Connect WhatsApp: the number and the account the seller finished with in Meta's window (its finish message), so the right one is connected.
+const W1_LT_LOGIN = { en: 'To connect WhatsApp, please sign in on this device with your email and password first.', ar: '\u0644\u0631\u0628\u0637 \u0648\u0627\u062a\u0633\u0627\u0628\u060c \u0633\u062c\u0651\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632 \u0628\u0628\u0631\u064a\u062f\u0643 \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a \u0648\u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631 \u0623\u0648\u0644\u0627\u064b.', es: 'Para conectar WhatsApp, primero inicia sesi\u00f3n en este dispositivo con tu correo y tu contrase\u00f1a.', fr: 'Pour connecter WhatsApp, connectez-vous d\'abord sur cet appareil avec votre e-mail et votre mot de passe.', tr: 'WhatsApp\'\u0131 ba\u011flamak i\u00e7in \u00f6nce bu cihazda e-posta ve \u015fifrenizle giri\u015f yap\u0131n.' };
+const W1_LT_PICK = { value: null, waitMs: 2000 };
+function w1LtFinish(event) {
+  let host = ''; try { const u = new URL(event.origin); host = u.protocol === 'https:' ? u.hostname : ''; } catch (e) { host = ''; } if (host !== 'facebook.com' && !/\.facebook\.com$/.test(host)) return;
+  let m = null; try { m = typeof event.data === 'string' ? JSON.parse(event.data) : event.data; } catch (e) { m = null; } if (!m || m.type !== 'WA_EMBEDDED_SIGNUP' || !/^FINISH/.test(String(m.event)) || !m.data) return;
+  const id = function (v) { return /^\d{5,30}$/.test(String(v || '')) ? String(v) : ''; }; const phone = id(m.data.phone_number_id); const account = id(m.data.waba_id); if (phone && account) W1_LT_PICK.value = { phone_number_id: phone, waba_id: account };
+}
+async function w1LtPick() { const end = Date.now() + W1_LT_PICK.waitMs; while (!W1_LT_PICK.value && Date.now() < end) await new Promise(function (ok) { setTimeout(ok, 100); }); const v = W1_LT_PICK.value; W1_LT_PICK.value = null; return v || {}; }
+(function () {
+  window.addEventListener('message', w1LtFinish); const launch = window.launchWhatsAppSignup; window.launchWhatsAppSignup = function () {
+    if (W1_LT.signupCallback && !w1HasStoredLogin() && !(W1_DL.flag && w1DlLinked())) { alert(W1_LT_LOGIN[currentLang] || W1_LT_LOGIN.en); return undefined; }   // said before the window of Meta opens, not after all its steps
+    W1_LT_PICK.value = null; return launch.apply(this, arguments);
+  };
+  const before = window.fetch;
+  window.fetch = function (url, init) {
+    const key = typeof url === 'string' ? Object.keys(W1_LT_URLS).find(function (k) { return W1_LT[k] === true && W1_LT_URLS[k] === url; }) : null;
+    if (!key || !init || typeof init.body !== 'string') return before.apply(window, arguments);
+    return (async function () {
+      let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
+      let body = null; try { body = JSON.parse(init.body); } catch (e) { body = null; }
+      if (!token || !body || typeof body !== 'object' || Array.isArray(body) || body.token) return before.call(window, url, init);
+      return before.call(window, url, Object.assign({}, init, { body: JSON.stringify(Object.assign({}, body, key === 'signupCallback' ? await w1LtPick() : {}, { token: token })) }));
+    })();
+  };
+})();
+</script>
+<!-- w1-login-token:js:end -->
+<!-- w1-calm-reload:js:start -->
+<script>
+// The page reloads itself to take a new version. With this switch ON it does not do that on the first visit (the page is new already), and
+// after a new version it waits until nothing can be lost: nothing typed on a screen that is open, nothing being sent or waiting, no recording,
+// nothing playing, and no touch for a few seconds (or the app is in the background).
+const W1_RL = { flag: false, due: false, timer: null, writes: 0, windows: 0, windowAt: 0, touched: 0, typed: new Set(), calmMs: 5000, lookMs: 1000 };
+const W1_RL_BOXES = ['reply-text', 'bc-input', 'tm-input', 'admin-chat-input', 'onboarding-chat-input'];
+function w1RlFree() {
+  if (Object.keys(_sendPending).some(function (k) { return _sendPending[k] > 0; }) || W1_RL.writes > 0 || window._stagedAttachment || bcStagedAttachment || obPendingFile || inboxAttachedFile) return false;
+  if ([mediaRecorder, W1_AV.rec].some(function (m) { return m && m.state && m.state !== 'inactive'; })) return false;
+  if (W1_RL.windows > 0 && Date.now() - W1_RL.windowAt < 3600000) return false;   // the window of Meta is open: its answer comes to this page
+  if (Object.keys(drafts).some(function (k) { return String(drafts[k] || '').trim(); }) || W1_RL_BOXES.some(function (k) { const b = document.getElementById(k); return b && b.value.trim(); })) return false;   // also words put there by dictation
+  if (Array.from(document.querySelectorAll('input[type=file]')).some(function (f) { return f.files && f.files.length && f.parentElement && f.parentElement.getClientRects().length; })) return false;
+  if (Array.from(document.querySelectorAll('audio,video')).some(function (m) { return !m.paused && !m.ended; })) return false;
+  for (const e of W1_RL.typed) { const box = /^(checkbox|radio)$/.test(e.type || ''); const v = e.isContentEditable ? e.textContent : e.value; if (!e.isConnected || (!box && !String(v || '').trim())) { W1_RL.typed.delete(e); continue; } const at = e.getBoundingClientRect(); if (e.getClientRects().length && at.right > 0 && at.left < window.innerWidth) return false; }
+  return document.visibilityState === 'hidden' || Date.now() - W1_RL.touched >= W1_RL.calmMs;
+}
+function w1RlLook() { if (!W1_RL.due || !w1RlFree()) return; W1_RL.due = false; clearInterval(W1_RL.timer); w1RlReload(); }
+function w1RlReload() { location.reload(); }
+// first: no version was in charge of this page before
+function w1RlNew(first) { if (first || W1_RL.due) return; W1_RL.due = true; W1_RL.timer = setInterval(w1RlLook, W1_RL.lookMs); w1RlLook(); }
+(function () {
+  const mark = function (e) { W1_RL.touched = Date.now(); if (e.type === 'input' && e.target && e.target.nodeType === 1 && !/^(range|button|submit|search|file)$/.test(e.target.type || '') && !/search/i.test(e.target.id + ' ' + e.target.placeholder)) W1_RL.typed.add(e.target); };
+  ['input', 'pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(function (t) { document.addEventListener(t, mark, { capture: true, passive: true }); });
+  document.addEventListener('visibilitychange', w1RlLook);
+  const save = window.saveBizField; window.saveBizField = async function (el) { const v = el && el.value; const r = await save.apply(this, arguments); if (el && el.value === v) W1_RL.typed.delete(el); return r; };   // a saved setting is not waiting any more
+  const launch = window.launchWhatsAppSignup; window.launchWhatsAppSignup = function () {
+    const fb = window.FB; if (fb && typeof fb.login === 'function' && !fb.w1Rl) { fb.w1Rl = true; const login = fb.login; fb.login = function (done, options) { W1_RL.windows++; W1_RL.windowAt = Date.now(); return login.call(fb, function () { W1_RL.windows = Math.max(0, W1_RL.windows - 1); W1_RL.touched = Date.now(); return done.apply(this, arguments); }, options); }; }
+    return launch.apply(this, arguments);
+  };
+  const before = window.fetch; window.fetch = function (url, init) {
+    const m = String((init && init.method) || (url && url.method) || 'GET').toUpperCase(); if (m === 'GET' || m === 'HEAD') return before.apply(this, arguments);
+    W1_RL.writes++; const end = function () { W1_RL.writes--; }; let p; try { p = before.apply(this, arguments); } catch (e) { end(); throw e; } p.then(end, end); return p;
+  };
+})();
+</script>
+<!-- w1-calm-reload:js:end -->
 </body>
 </html>
