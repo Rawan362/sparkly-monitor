@@ -107,6 +107,7 @@ function world(over = {}) {
   };
   vm.createContext(sandbox);
   const helper = blockOf('w3-inbox-read-door').replace(/\bconst /g, 'var ').replace(/\blet /g, 'var ');
+  vm.runInContext('var W1_IC = { flag: false };', sandbox);   // the Inbox cards switch, OFF as in the app
   vm.runInContext(helper + '\n' + Object.values(FN).join('\n'), sandbox);
   return sandbox;
 }

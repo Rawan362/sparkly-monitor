@@ -48,15 +48,15 @@ test('every inline script parses and every style block has balanced braces', () 
 });
 
 const URL_ = 'https://sparklly.site/webhook/seller-chats';
-/** over.door(body) answers { status, body } or throws; over.noLogin: no login; over.ahmad: the assistant chat is open. */
+/** over.door(body) answers { status, body } or throws; over.noLogin: no login. */
 function world(over = {}) {
-  const calls = { door: [], sb: [], patch: [], alerts: [], ahmad: 0, thread: 0 };
+  const calls = { door: [], sb: [], patch: [], alerts: [], thread: 0 };
   const sandbox = {
     calls, JSON, Date, Object, Array, String, Promise, Error, RegExp, window: {}, SELLER_CHATS_URL: URL_,
-    SUPABASE_URL: 'https://db.example', SUPABASE_ANON_KEY: 'public-key', ahmadChatOpen: !!over.ahmad, activePhone: over.ahmad ? null : '9647700000000',
+    SUPABASE_URL: 'https://db.example', SUPABASE_ANON_KEY: 'public-key', activePhone: '9647700000000',
     getValidAuthToken: async () => (over.noLogin ? null : 'login-token'), closeMessageActionMenu() {},
     sb: async (p) => { calls.sb.push(p); return [{ starred: false, pinned: true }]; },
-    renderAhmadChatPanel: () => { calls.ahmad++; }, loadThread: () => { calls.thread++; }, alert: (m) => calls.alerts.push(m),
+    loadThread: () => { calls.thread++; }, alert: (m) => calls.alerts.push(m),
   };
   sandbox.fetch = async (url, init) => {
     if (url === URL_) {
@@ -145,10 +145,6 @@ test('star and pin: the door does it, the chat reloads, no direct read and no PA
     assert.equal(t.calls.sb.length, 0);
     assert.equal(t.calls.patch.length, 0);
     assert.equal(t.calls.thread, 1);
-    const a = world({ ahmad: true, door: () => ok() });
-    await vm.runInContext('window.' + fn + '(8, "seller_web_chat_log")', a);
-    assert.equal(a.calls.ahmad, 1);
-    assert.equal(a.calls.sb.length, 0);
   }
 });
 

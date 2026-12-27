@@ -46,15 +46,10 @@ function makeServer() {
 }
 
 class Backend {
-  constructor() { this.rows = []; this.ahmad = []; this.nextId = 1000; this.typingUntil = null; this.aiActive = true; this.requests = 0; }
+  constructor() { this.rows = []; this.nextId = 1000; this.typingUntil = null; this.aiActive = true; this.requests = 0; }
   row(phone, role, message, ms, extra = {}) {
     const r = { id: this.nextId++, phone_number: phone, role, message, timestamp: new Date(ms).toISOString(), starred: false, pinned: false, channel: 'whatsapp', wa_message_id: 'wamid.' + this.nextId, reply_to_wa_id: null, reply_to_text: null, is_forwarded: false, transcript: null, ...extra };
     this.rows.push(r);
-    return r;
-  }
-  ahmadRow(role, message, ms) {
-    const r = { id: this.nextId++, role, message, created_at: new Date(ms).toISOString(), starred: false, pinned: false };
-    this.ahmad.push(r);
     return r;
   }
   answer(url) {
@@ -67,7 +62,6 @@ class Backend {
       return desc(mine).slice(0, 200);
     }
     if (url.includes('/rest/v1/conversations?')) return desc(this.rows).slice(0, 500);
-    if (url.includes('/rest/v1/seller_web_chat_log?')) return desc(this.ahmad).slice(0, 300);
     if (url.includes('/rest/v1/client_status')) return [{ phone_number: PHONE, ai_active: this.aiActive, ai_typing_until: null }, { phone_number: OTHER, ai_active: true }];
     return [];
   }
@@ -298,24 +292,6 @@ test('a pending row that never finishes stops holding after 4 minutes and is sho
   assert.ok(t.some((x) => x.includes('message behind it')));
   assert.ok(t.some((x) => x.includes('could not be loaded')));
   assert.equal(t.some((x) => x.includes('pending')), false);
-  await page.close();
-});
-
-test('the AI assistant screen uses the same rule (a pending row and everything after it stay hidden)', { skip }, async () => {
-  const b = new Backend();
-  const t0 = BASE - 600000;
-  b.ahmadRow('user', 'first', t0); b.ahmadRow('assistant', 'second', t0 + 1000);
-  const a = b.ahmadRow('user', HOLD + 'audio', Date.now() - 20000); b.ahmadRow('assistant', 'answer waiting', Date.now() - 10000);
-  const { page } = await boot(browser, b, base);
-  await page.evaluate(() => renderAhmadChatPanel(false));
-  await page.waitForFunction(() => document.querySelectorAll('#messages .msg-row').length > 0);
-  let tx = await texts(page);
-  assert.equal(tx.some((x) => x.includes('answer waiting') || x.includes('pending')), false);
-  a.message = VOICE;
-  await page.evaluate(() => renderAhmadChatPanel(true));
-  await page.waitForTimeout(300);
-  tx = await texts(page);
-  assert.ok(tx.some((x) => x.includes('answer waiting')));
   await page.close();
 });
 

@@ -35,8 +35,6 @@ function grab(startText) {
   return html.slice(a, i + 1);
 }
 const FN = {
-  panel: grab('async function renderAhmadChatPanel('),
-  older: grab('window.loadOlderAhmadMessages = async function('),
   list: grab('async function loadBusinessChatConversationList('),
   open: grab('window.openExistingBusinessConversation = async function(')
 };
@@ -51,8 +49,6 @@ test('the cache name is higher than 315 and every older direct read is still in 
   const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
   assert.ok(Number((sw.match(/sparkly-shell-v(\d+)'/) || [])[1]) >= 316);
   for (const [fn, needle] of [
-    ['panel', "'seller_web_chat_log?seller_id=eq.' + SELLER_CHAT_ID + '&select=id,role,message,created_at,starred,pinned&order=created_at.desc&limit=300'"],
-    ['older', "'&select=id,role,message,created_at,starred,pinned&order=created_at.desc&limit=100'"],
     ['list', "'business_chat_conversations?chat_id=eq.' + SELLER_CHAT_ID + '&select=id,title,updated_at,pinned&order=pinned.desc,updated_at.desc'"],
     ['open', "'business_chat_messages?conversation_id=eq.' + conversationId + '&select=role,content,created_at&order=created_at.asc'"]
   ]) assert.ok(FN[fn].includes(needle), fn);
@@ -68,8 +64,6 @@ test('every inline script parses and every style block has balanced braces', () 
   }
 });
 
-const A1 = { id: 1, role: 'user', message: 'one', created_at: '2026-11-27T10:00:00Z', starred: false, pinned: false };
-const A2 = { id: 2, role: 'ahmad', message: 'two', created_at: '2026-11-27T10:01:00Z', starred: false, pinned: false };
 const C1 = { id: 'c1', title: 'Chat one', updated_at: '2026-11-27T10:00:00Z', pinned: true };
 const M1 = { role: 'user', content: 'hello', created_at: '2026-11-27T10:00:00Z' };
 const M2 = { role: 'assistant', content: 'hi', created_at: '2026-11-27T10:00:05Z' };
@@ -81,12 +75,11 @@ function stubEl() {
   return el;
 }
 function world(over = {}) {
-  const calls = { door: [], rest: [], debug: [], alerts: [], panelRows: null, rendered: [], empty: [], items: 0 };
+  const calls = { door: [], rest: [], debug: [], alerts: [], rendered: [], empty: [], items: 0 };
   const els = {};
   const sandbox = {
     calls, els, SELLER_CHAT_ID: '111', activeConversationId: 'c1', bcHistory: [], JSON, Date, Object, Promise, setTimeout, encodeURIComponent, String, Array, Number, Set, Error,
     debugLog: (m) => calls.debug.push(m), alert: (m) => calls.alerts.push(m), window: { innerWidth: 1200 },
-    tryIncrementalAhmadUpdate: (rows) => { calls.panelRows = rows; return true; },
     getLocallyDeletedIds: () => new Set(), formatDateDivider: () => 'D', renderBubble: (m) => '<b' + m.id + '>', closeBcSidebarOnMobile() {},
     showBcEmptyState: (v) => calls.empty.push(v), renderBcMessage: (c, role) => calls.rendered.push(role + ':' + c), openBcConvMenu() {},
     document: {
@@ -105,8 +98,6 @@ function world(over = {}) {
   };
   sandbox.sb = async (p) => {
     calls.rest.push(p);
-    if (p.startsWith('seller_web_chat_log?') && p.includes('created_at=lt.')) return [A2, A1].slice().reverse().reverse();
-    if (p.startsWith('seller_web_chat_log?')) return [A2, A1];
     if (p.startsWith('business_chat_conversations?')) return [C1];
     if (p.startsWith('business_chat_messages?')) return [M1, M2];
     return [];
@@ -129,58 +120,6 @@ const FALLBACKS = [
 ];
 const REFUSALS = ['not_logged_in', 'no_seller', 'lookup_failed', 'bad_input', 'read_failed'];
 const refuse = (error) => ({ door: () => ({ body: { ok: false, error } }) });
-const ids = (rows) => JSON.stringify(rows.map((r) => r.id));
-
-test('assistant chat: the door rows (newest first) are turned oldest first with the login token and no seller id, no direct read', async () => {
-  const w = world({ door: () => ({ body: { ok: true, rows: [A2, A1] } }) });
-  await run(w, 'renderAhmadChatPanel(true)');
-  assert.equal(JSON.stringify(w.calls.door[0].body), JSON.stringify({ token: 'login-token', action: 'assistantLog' }));
-  assert.ok(w.calls.door[0].url.endsWith('/webhook/seller-business-read'));
-  assert.equal(w.calls.rest.length, 0);
-  assert.equal(ids(w.calls.panelRows), '[1,2]');
-});
-
-test('assistant chat: every way the door cannot answer runs the older direct read as before', async () => {
-  for (const [name, over] of FALLBACKS) {
-    const w = world(over);
-    await run(w, 'renderAhmadChatPanel(true)');
-    assert.equal(w.calls.rest.length, 1, name);
-    assert.equal(ids(w.calls.panelRows), '[1,2]', name);
-  }
-});
-
-test('assistant chat: a refusal never falls back; a silent refresh keeps the screen, a login problem asks to sign in again', async () => {
-  for (const error of REFUSALS) {
-    const w = world(refuse(error));
-    await run(w, 'renderAhmadChatPanel(true)');
-    assert.equal(w.calls.rest.length, 0, error);
-    assert.equal(w.calls.panelRows, null, error);
-    assert.equal(w.calls.alerts.length, error === 'not_logged_in' ? 1 : 0, error);
-  }
-});
-
-test('Load older (assistant): the door is asked with the oldest loaded time; rows are put oldest first; the older read only without the door', async () => {
-  let w = world({ door: () => ({ body: { ok: true, rows: [A2, A1] } }) });
-  run(w, 'window._ahmadOldestLoaded = "2026-11-27T11:00:00Z"');
-  await run(w, 'window.loadOlderAhmadMessages()');
-  assert.equal(JSON.stringify(w.calls.door[0].body), JSON.stringify({ token: 'login-token', action: 'assistantOlder', before: '2026-11-27T11:00:00Z' }));
-  assert.equal(w.calls.rest.length, 0);
-  assert.equal(run(w, 'window._ahmadOldestLoaded'), A1.created_at);
-  for (const [name, over] of FALLBACKS) {
-    w = world(over);
-    run(w, 'window._ahmadOldestLoaded = "2026-11-27T11:00:00Z"');
-    await run(w, 'window.loadOlderAhmadMessages()');
-    assert.equal(w.calls.rest.length, 1, name);
-    assert.ok(w.calls.rest[0].includes('created_at=lt.'), name);
-  }
-  for (const error of REFUSALS) {
-    w = world(refuse(error));
-    run(w, 'window._ahmadOldestLoaded = "2026-11-27T11:00:00Z"');
-    await run(w, 'window.loadOlderAhmadMessages()');
-    assert.equal(w.calls.rest.length, 0, error);
-    assert.equal(run(w, 'window._ahmadOldestLoaded'), '2026-11-27T11:00:00Z', error);
-  }
-});
 
 test('Business chat list: the door conversations are drawn; the older read only without the door; a refusal never falls back and keeps the list', async () => {
   let w = world({ door: () => ({ body: { ok: true, conversations: [C1] } }) });
@@ -231,14 +170,13 @@ test('open a Business chat: the door messages are drawn with their roles; no_con
   }
 });
 
-test('after a 429 or 503 the door is left alone for 30 seconds, by all four reads; a refusal, 404 and 502 do not pause it', async () => {
+test('after a 429 or 503 the door is left alone for 30 seconds, by both reads; a refusal, 404 and 502 do not pause it', async () => {
   for (const status of [429, 503]) {
     const w = world({ door: () => ({ status, body: {} }) });
     await run(w, 'loadBusinessChatConversationList()');
     await run(w, 'window.openExistingBusinessConversation("c1")');
-    await run(w, 'renderAhmadChatPanel(true)');
     assert.equal(w.calls.door.length, 1);
-    assert.equal(w.calls.rest.length, 3);
+    assert.equal(w.calls.rest.length, 2);
     const left = run(w, 'w3BizPausedUntil') - Date.now();
     assert.ok(left > 25000 && left <= 30000);
   }
