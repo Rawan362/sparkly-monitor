@@ -52,9 +52,9 @@ async function open(on, cards, o) {
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const attach = (purpose, kind) => [{ type: 'attach_request', purpose, kind, note: 'Test note' }];
 
-test('OFF by default, ASCII, no seller id; OFF shows no card', { skip }, async () => {
+test('OFF by default, ASCII, no seller id; OFF shows one plain line and no button', { skip }, async () => {
   const js = html.slice(html.indexOf('w1-agent-files:js:start'), html.indexOf('w1-agent-files:js:end')); assert.match(js, /W1_AF = \{ flag: false/); assert.ok(!/[^\x00-\x7f]/.test(js) && !/SELLER_CHAT_ID|seller_id|SUPABASE|console\./.test(js));
-  const r = await open(false, [...attach('invoice_logo', 'picture'), { type: 'download_request', what: 'customers' }]); assert.equal(await r.text(), ''); await r.page.close();
+  const r = await open(false, [...attach('invoice_logo', 'picture'), { type: 'download_request', what: 'customers' }]); assert.equal(await r.text(), 'This button is not available yet.'); assert.equal(await r.page.locator('.w1at-card').count(), 0); await r.page.close();
 });
 test('Inbox answer: the file goes to storage with its own type, then one message with the path, the kind and the file name', { skip }, async () => {
   for (const [kind, name, mime, want] of [['file', 'Test list.pdf', 'application/pdf', 'application/pdf'], ['voice', 'test.webm', 'audio/webm;codecs=opus', 'audio/webm'], ['picture', 'test.png', 'image/png', 'image/png']]) {
@@ -76,7 +76,7 @@ test('download: nothing is asked before the tap; the file is saved on the device
   r = await open(true, [{ type: 'download_request', what: 'business_data' }]); await r.tap(); assert.equal(r.calls[0][1].action, 'download'); const f = (await r.saved())[0]; assert.deepEqual([f[0], f[1]], ['{"test":1}', 'application/json']); assert.deepEqual(await r.said(), []); await r.page.close();
   r = await open(true, [{ type: 'download_request', what: 'customers' }], { off: true }); await r.tap(); assert.match(await r.text(), /not available yet/); assert.equal((await r.saved()).length, 0); await r.page.close();
 });
-test('a card with an unknown purpose or an unknown download shows nothing', { skip }, async () => { const r = await open(true, [...attach('other', 'picture'), ...attach('constructor', 'picture'), { type: 'download_request', what: 'orders' }]); assert.equal(await r.text(), ''); await r.page.close(); });
+test('a card with an unknown purpose or an unknown download shows one plain line and no button', { skip }, async () => { const r = await open(true, [...attach('other', 'picture'), ...attach('constructor', 'picture'), { type: 'download_request', what: 'orders' }]); assert.equal(await r.text(), 'This button is not available yet.'); assert.equal(await r.page.locator('.w1at-card').count(), 0); await r.page.close(); });
 test('a card for "a file" takes every kind the Agent asks for', { skip }, async () => {
   for (const [name, mime] of [['a.png', 'image/png'], ['a.mp4', 'video/mp4'], ['a.ogg', 'audio/ogg'], ['a.m4a', 'audio/x-m4a'], ['a.pdf', 'application/pdf']]) { const r = await open(true, attach('inbox_answer', 'file')); await r.pick({ name, mimeType: mime, buffer: PNG }); assert.deepEqual(await r.said(), ['media ref web_s1/test/file-1 (file)\nfile name: ' + name]); await r.page.close(); }
 });
