@@ -90,6 +90,23 @@ test('a lost answer to a change is never called "not available" or "nothing was 
   const { page } = await open(true, (b) => (b.action === 'list' ? { json: { ok: true, rules: [one] } } : mode === 'half' ? { json: { ok: false, error: 'half_saved', message: 'x' } } : { json: null }));
   await page.evaluate(() => w1MrOpen()); await page.waitForSelector('[data-rule="r1"]'); const note = () => page.locator('p#w1mr-note').innerText();
   const save = async () => { await page.evaluate(async () => { w1MrForm(W1_MR.rules[0]); document.getElementById('w1mr-ftext').value = 'Test rule changed'; await w1MrSave(); }); return note(); };
-  assert.match(await save(), /did not get a confirmation/); mode = 'half'; assert.match(await save(), /Only a part of this was saved/);
+  assert.match(await save(), /did not get a confirmation/); mode = 'half'; assert.match(await save(), /Only a part of this may be saved/);
   await page.evaluate(() => { const f = window.fetch; window.fetch = function (u) { return /seller-process-rules/.test(String(u)) ? Promise.reject(new TypeError('lost')) : f.apply(this, arguments); }; }); assert.match(await save(), /did not get a confirmation/); await page.close();
+});
+
+test('phone: the message after Save is in view; a change that stopped half way gives Undo; too long is said; a tap outside keeps the typed text', { skip }, async () => {
+  let mode = 'long'; const list = Array.from({ length: 8 }, (_, i) => ({ id: 'r' + i, topic: 't' + i, text: 'Test rule number ' + i + ' with some more words to make it longer on a phone', product: null, strict: false, compiled: true }));
+  const { page, seen } = await open(true, (b) => (b.action === 'list' ? { json: { ok: true, rules: list } } : mode === 'long' ? { json: { ok: false, error: 'bad_input', field: 'text', reason: 'too_long', message: 'x' } } : mode === 'half' ? { json: { ok: false, error: 'save_failed', message: 'x', undoId: 'u-1' } } : mode === '502' ? { status: 502, json: {} } : { json: { ok: true, message: 'x' } }));
+  await page.setViewportSize({ width: 360, height: 640 }); await page.evaluate(() => w1MrOpen()); await page.waitForSelector('[data-rule="r7"]'); await page.evaluate(() => { w1MrForm(null); document.getElementById('w1mr-ftext').value = 'A new test rule'; });
+  const save = async () => { await page.locator('#w1mr-save').click(); await page.waitForFunction(() => !W1_MR.busy); const n = page.locator('p#w1mr-note'); const b = await n.boundingBox(); assert.ok(b.y >= 0 && b.y + b.height <= 640, 'in view ' + JSON.stringify(b)); return n.innerText(); };
+  assert.match(await save(), /too long/); mode = '502'; assert.match(await save(), /did not get a confirmation/); mode = 'half'; assert.match(await save(), /Tap Undo to put it back/);
+  await page.evaluate(() => { const o = document.getElementById('w1mr-overlay'); o.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); assert.equal(await page.evaluate(() => document.getElementById('w1mr-overlay').classList.contains('open') && document.getElementById('w1mr-ftext').value), 'A new test rule');
+  mode = 'ok'; await page.locator('#w1mr-undo').click(); await page.waitForFunction(() => !W1_MR.busy); assert.deepEqual(seen.bodies.filter((b) => b.action === 'undo').map((b) => b.undoId), ['u-1']); await page.close();
+});
+
+test('a rule that applies only to something shows it on its own and keeps it when the text is edited; a rule for one customer is not called a product', { skip }, async () => {
+  const { page, seen } = await open(true, (b) => (b.action === 'list' ? { json: { ok: true, rules: [{ id: 'r1', text: 'Test rule one\n[applies only to: Test group]', product: null, compiled: true }, { id: 'r2', text: 'Test rule two', product: 'customer:000', compiled: true }] } } : { json: { ok: true, count: 1, undoId: 'u' } }));
+  await page.evaluate(() => w1MrOpen()); await page.waitForSelector('[data-rule="r2"]'); const one = page.locator('[data-rule="r1"]'); assert.equal(await one.locator('.w1mr-text').innerText(), 'Test rule one'); assert.match(await one.innerText(), /Applies only to: Test group/); const two = await page.locator('[data-rule="r2"]').innerText(); assert.match(two, /Customer: 000/); assert.ok(!/Product/.test(two));
+  await one.getByText('Edit').click(); assert.equal(await page.inputValue('#w1mr-ftext'), 'Test rule one'); await page.fill('#w1mr-ftext', 'Test rule changed'); await page.locator('#w1mr-save').click(); await page.waitForFunction(() => !W1_MR.busy); assert.equal(seen.bodies.find((b) => b.action === 'edit').text, 'Test rule changed\n[applies only to: Test group]');
+  await page.evaluate(() => { w1MrForm(null); document.getElementById('w1mr-ftext').value = 'Another test rule'; }); await page.locator('#w1mr-save').click(); await page.waitForFunction(() => !W1_MR.busy); assert.equal(seen.bodies.find((b) => b.action === 'add').text, 'Another test rule'); await page.close();
 });
