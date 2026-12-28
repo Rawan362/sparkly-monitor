@@ -1,5 +1,5 @@
 // Run with:  node --test tests/my-rules.test.mjs
-// The My rules window (the rules the seller taught the AI), behind switch W1_MR (OFF). Test data only.
+// The My rules window (the rules the seller taught the AI), behind switch W1_MR (ON). Test data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,8 +14,8 @@ try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch 
 const skip = chromium ? false : 'Playwright is not installed';
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
-test('switch OFF, ASCII, one address (the rules door), theme tokens, no table access, nothing hardcoded for a seller, language or field', () => {
-  assert.match(html, /const W1_MR = \{ flag: false,/);
+test('switch ON, ASCII, one address (the rules door), theme tokens, no table access, nothing hardcoded for a seller, language or field', () => {
+  assert.match(html, /const W1_MR = \{ flag: true,/);
   const js = html.slice(html.indexOf('w1-my-rules:js:start'), html.indexOf('w1-my-rules:js:end'));
   const css = html.slice(html.indexOf('w1-my-rules:css:start'), html.indexOf('w1-my-rules:css:end'));
   for (const b of [js, css]) assert.equal([...b].filter((c) => c.charCodeAt(0) > 127).length, 0);
@@ -27,7 +27,7 @@ test('switch OFF, ASCII, one address (the rules door), theme tokens, no table ac
 });
 
 let server; let browser; let base; let on = false;
-function makeServer() { return new Promise((resolve) => { const srv = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } let body = fs.readFileSync(file); if (f === '/index.html' && on) body = Buffer.from(body.toString('utf8').replace('const W1_MR = { flag: false', 'const W1_MR = { flag: true')); res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(body); }); srv.listen(0, '127.0.0.1', () => resolve(srv)); }); }
+function makeServer() { return new Promise((resolve) => { const srv = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } let body = fs.readFileSync(file); if (f === '/index.html' && !on) body = Buffer.from(body.toString('utf8').replace('const W1_MR = { flag: true', 'const W1_MR = { flag: false')); res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(body); }); srv.listen(0, '127.0.0.1', () => resolve(srv)); }); }
 test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 async function open(flag, handler) {
@@ -83,4 +83,13 @@ test('ON: door off or refused shows a plain word and changes nothing; a long tex
   assert.equal(await b.page.evaluate(() => document.querySelector('.w1mr-text').textContent.length), long.length);
   await b.page.click('#w1mr-addbtn'); await b.page.fill('#w1mr-ftext', 'Test again please'); await b.page.click('#w1mr-save'); await b.page.waitForTimeout(300);
   assert.match(await b.page.textContent('#w1mr-note'), /already have a rule on this point/); await b.page.click('#w1mr-close'); assert.equal(await b.page.evaluate(() => document.getElementById('w1mr-overlay').classList.contains('open')), false); await b.page.close();
+});
+
+test('a lost answer to a change is never called "not available" or "nothing was changed"; a half-saved change is said', { skip }, async () => {
+  let mode = ''; const one = { id: 'r1', topic: 'topic_a', text: 'Test rule one', product: null, strict: false, compiled: true };
+  const { page } = await open(true, (b) => (b.action === 'list' ? { json: { ok: true, rules: [one] } } : mode === 'half' ? { json: { ok: false, error: 'half_saved', message: 'x' } } : { json: null }));
+  await page.evaluate(() => w1MrOpen()); await page.waitForSelector('[data-rule="r1"]'); const note = () => page.locator('p#w1mr-note').innerText();
+  const save = async () => { await page.evaluate(async () => { w1MrForm(W1_MR.rules[0]); document.getElementById('w1mr-ftext').value = 'Test rule changed'; await w1MrSave(); }); return note(); };
+  assert.match(await save(), /did not get a confirmation/); mode = 'half'; assert.match(await save(), /Only a part of this was saved/);
+  await page.evaluate(() => { const f = window.fetch; window.fetch = function (u) { return /seller-process-rules/.test(String(u)) ? Promise.reject(new TypeError('lost')) : f.apply(this, arguments); }; }); assert.match(await save(), /did not get a confirmation/); await page.close();
 });
