@@ -20315,7 +20315,7 @@ function w1AtTurnOffNote() {
       if (clip && !(await w1PcAdd(body, clip, userText, userMsgEl))) { hideBcTyping(); return; }
       const r = await w1AtCall('turn', body);
       hideBcTyping(); if (clip && !w1PcAnswer(r, clip, userText, userMsgEl)) return;
-      if (r.off) { W1_AT.busy = false; w1AtTurnOffNote(); return origTurn.apply(this, arguments); }
+      if (r.off) { W1_AT.busy = false; w1AtTurnOffNote(); return clip ? w1AmTurn(userText, clip, userMsgEl) : origTurn.apply(this, arguments); }
       if (r.ok !== true) { if (r.code === 'expired' && body.tempId) { W1_AT.tempId = null; renderBcMessage(W1_AT_TEXT.tempExpired, 'assistant'); } else renderBcMessage(r.message || W1_AT_TEXT.failed, 'assistant'); return; }
       if (!activeConversationId) W1_AT.tempId = typeof r.tempId === 'string' && r.tempId ? r.tempId : null;
       const wrap = renderBcMessage(w1AtClean(r.reply, 8000) || '...', 'assistant'); w1AtAddCards(wrap, r.cards);
@@ -29421,6 +29421,7 @@ async function w1AmTurn(userText, attachment, userMsgEl) {
   window.sendBusinessChatTurn = function (userText, attachment, userMsgEl) {
     if (!attachment || !userMsgEl) return inner.apply(this, arguments);
     if (!userMsgEl.querySelector('.w1am-box')) w1AmStaged(userMsgEl, userText, attachment);
+    if (w1AtOn() && w1PcTakes(attachment)) return inner.call(this, userText, attachment, userMsgEl);   // to the Agent, with the text
     return w1AmTurn(userText, attachment, userMsgEl);
   };
 })();

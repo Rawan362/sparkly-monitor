@@ -43,8 +43,9 @@ async function open(s, phone) {
     const json = (o) => route.fulfill({ status: o.status || 200, headers: h, contentType: 'application/json', body: JSON.stringify(o.json) });
     if (/\/webhook\/seller-files$/.test(u)) { const b = JSON.parse(route.request().postData()); x.files.push(b); return s.filesOff ? json({ status: 503, json: {} }) : json({ json: { ok: true, path: 'web_s1/inbox-answers/' + x.files.length + '-a', uploadUrl: PUT, publicUrl: PUB + 'web_s1/inbox-answers/' + x.files.length + '-a' } }); }
     if (u === PUT) { x.puts.push([route.request().headers()['content-type'], route.request().postDataBuffer().length]); return s.putFails ? route.abort() : json({ json: {} }); }
+    if (u === PUB + 'web_s1/inbox-answers/3-a') return undefined;   // a video that is still loading: there is no real one here
     if (u.startsWith(PUB)) return route.fulfill({ status: 200, headers: h, contentType: 'image/png', body: Buffer.from(PNG, 'base64') });
-    if (/\/webhook\/seller-agent$/.test(u)) { const b = JSON.parse(route.request().postData()); x.turns.push(b); const o = s.agent ? s.agent(b, x.turns.length) : { json: { ok: true, reply: 'What is this file for?', cards: [] } }; return o === 'abort' ? route.abort() : json(o); }
+    if (/\/webhook\/seller-agent$/.test(u)) { const b = JSON.parse(route.request().postData()); if (!b.action) return json({ json: {} }); x.turns.push(b); const o = s.agent ? s.agent(b, x.turns.length) : { json: { ok: true, reply: 'What is this file for?', cards: [] } }; return o === 'abort' ? route.abort() : json(o); }
     return route.fulfill({ status: 200, headers: h, contentType: 'application/json', body: '[]' });
   });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(500);
