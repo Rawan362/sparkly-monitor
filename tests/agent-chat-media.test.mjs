@@ -127,3 +127,8 @@ test('failed upload: said in plain words in the message, "Try again" sends the s
   const words = await x.page.evaluate(() => { const k = Object.keys(W1_AM_WORDS.en).sort().join(); return Object.keys(W1_AM_WORDS).filter((l) => Object.keys(W1_AM_WORDS[l]).sort().join() === k && Object.values(W1_AM_WORDS[l]).every(Boolean)).sort().join(); }); assert.equal(words, 'ar,en,es,fr,tr');
   assert.deepEqual(x.errors, []); await x.page.close();
 });
+
+test('a saved text can never run code: an address with a coded quote is not used', { skip }, async () => {
+  const x = await open({}); const bad = "a.png?&#39;);window.__x=1;(&#39;"; await reopen(x, [row('\n' + PHOTO + STORE + bad), row('\n' + VIDEO + 'a.mp4|' + STORE + bad), row('\n' + FILE + 'a.pdf|' + STORE + bad)]); await x.page.waitForTimeout(400);
+  assert.equal(await x.page.evaluate(() => window.__x), undefined); assert.equal(await x.page.locator('#bc-messages .msg-wrap img, #bc-messages .msg-wrap video').count(), 0); for (const i of [0, 1, 2]) assert.match(await bubble(x, i).innerText(), /This was not saved/); assert.deepEqual(x.errors, []); await x.page.close();
+});
