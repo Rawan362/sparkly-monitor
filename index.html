@@ -20450,11 +20450,11 @@ function w1AvApply() {
 <!-- w1-agent-voice:js:end -->
 <!-- w1-agent-ads:js:start - Agent chat: the cards the Agent sends for ads (Connect Facebook button, attach a picture or video) -->
 <script>
-// Behind its own switch (OFF). The Agent chat itself (W1_AT) must be on too. Nothing is added to the older chat. The Agent sends two new card types:
+// Its own switch is ON. The Agent chat itself (W1_AT) must be on too. Nothing is added to the older chat. The Agent sends two new card types:
 //   link_button {label, url, note}  - opens the address in a new tab. Only an https address on a Meta login host is opened; the address is never shown and no token is in the page.
 //   attach_request {kind: picture|video, note} - the seller picks the file here; the app uploads it with the same upload as the ads chat, and the Agent is sent a normal message
 //   that carries only the media id (fields mediaId and mediaKind), never the file.
-const W1_AA = { flag: false, busy: false };
+const W1_AA = { flag: true, busy: false };
 const W1_AA_HOSTS = ['facebook.com', 'fb.com', 'meta.com'];
 const W1_AA_TEXT = { connect: 'Connect Facebook', opened: 'Facebook opened in a new tab. Come back here when you have finished.', done: 'I have connected', doneSay: 'I have connected Facebook.', blocked: 'That link cannot be opened from here.', picture: 'Attach a picture', either: 'Attach a picture or video', video: 'Attach a video', bad: 'Choose a JPG or PNG picture, or an MP4 or MOV video.', big: 'That file is too big.', uploading: 'Uploading...', processing: 'Facebook is still preparing the file...', failed: 'The file could not be uploaded. Nothing was sent.', notReady: 'Video upload is not available yet.', off: 'Uploading is not available yet.', ready: 'File ready: ', sendSay: 'I attached a file.', relogin: 'Please sign out and sign in again, then try once more.' };
 function w1AaOn() { return !!(W1_AA.flag && typeof W1_AT !== 'undefined' && W1_AT.flag); }
@@ -20494,7 +20494,8 @@ async function w1AaUpload(file, kind, msg) {
     payload = { [F.upKind]: F.upKindVideo, [F.fileUrl]: String(v.publicUrl) };
   } else {
     let b64 = ''; try { b64 = await w1AaReadB64(file); } catch (e) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; }
-    payload = { [F.fileName]: file.name.slice(0, 120), [F.mime]: file.type, [F.dataBase64]: b64 };
+    const plain = String(file.name || '').replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9._ -]+/g, '_').slice(0, 70).trim() || 'picture';   // the upload page takes only simple names that end like the type
+    payload = { [F.fileName]: plain + (file.type === 'image/png' ? '.png' : '.jpg'), [F.mime]: file.type, [F.dataBase64]: b64 };
   }
   const r = await w1CcPost(W1_CC_DOOR.actions.upload, payload);
   if (r.nologin) { msg.className = 'w1at-msg bad'; msg.textContent = T.relogin; return null; }
@@ -20521,10 +20522,13 @@ function w1AaAttachCard(c) {
   b.onclick = function () { if (!W1_AA.busy) f.click(); };
   f.addEventListener('change', async function () {
     const file = f.files && f.files[0]; if (!file || W1_AA.busy) return;
-    W1_AA.busy = true; b.disabled = true;
+    W1_AA.busy = true; b.disabled = true; const chat = activeConversationId; const here = function () { return activeConversationId === chat && card.isConnected; };
     try {
       const id = await w1AaUpload(file, kind, msg);
-      if (id) { msg.className = 'w1at-msg'; msg.textContent = W1_AA_TEXT.ready + file.name.slice(0, 80); b.style.display = 'none'; const mk = /^video\//.test(file.type) ? 'video' : 'picture'; W1_AT.extra = { mediaId: id, mediaKind: mk }; await w1AaSay('media id ' + id + ' (' + mk + ')'); }
+      if (id) { msg.className = 'w1at-msg'; msg.textContent = W1_AA_TEXT.ready + file.name.slice(0, 80); b.style.display = 'none'; const mk = /^video\//.test(file.type) ? 'video' : 'picture'; 
+        if (W1_AT.busy && here()) { msg.textContent = W1_AF_TEXT.waiting; while (W1_AT.busy && here()) await new Promise(function (ok) { setTimeout(ok, 200); }); msg.textContent = W1_AA_TEXT.ready + file.name.slice(0, 80); }
+        if (!here()) { const m = document.getElementById('bc-messages'); if (m) { m.appendChild(w1AtEl('div', W1_AF_TEXT.moved, 'w1at-note')); w1AtScroll(); } return; }   // never into another chat
+        W1_AT.extra = { mediaId: id, mediaKind: mk }; await w1AaSay('media id ' + id + ' (' + mk + ')'); }
     } finally { W1_AA.busy = false; b.disabled = false; f.value = ''; W1_AT.extra = null; }
   });
   btns.appendChild(b); card.appendChild(btns); card.appendChild(msg); return card;
@@ -20534,7 +20538,7 @@ function w1AaAttachCard(c) {
   const wrapped = function (wrap, cards) {
     orig.apply(this, arguments);
     if (!w1AaOn() || !wrap || !Array.isArray(cards)) return;
-    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && (c.type === 'link_button' || c.type === 'attach_request'); }); if (!mine.length) return;
+    const mine = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object' && (c.type === 'link_button' || (c.type === 'attach_request' && !c.purpose)); }); if (!mine.length) return;   // a purpose = a file for something else (W1_AF), never the ads upload
     let box = wrap.querySelector(':scope > .w1at-cards'); if (!box) { box = w1AtEl('div', '', 'w1at-cards'); wrap.appendChild(box); }
     mine.forEach(function (c) { box.appendChild(c.type === 'link_button' ? w1AaLinkCard(c) : w1AaAttachCard(c)); });
     w1AtScroll();
@@ -29468,7 +29472,11 @@ async function w1AfUpload(file, purpose, kind) {
   let j; try { j = await w1AfPost(W1_AF_DOOR.files, { action: 'signUpload', kind: P.folder, fileName: P.as ? name.replace(/\.[^.]+$/, '') + (P.as === 'image/png' ? '.png' : '.jpg') : name, contentType: type, size: body.size }); } catch (e) { throw new Error(e.message || T.failed); }
   if (typeof j.uploadUrl !== 'string' || !/^https:\/\//.test(j.uploadUrl) || typeof j.path !== 'string' || !j.path) throw new Error(T.failed);
   let u; try { u = await fetch(j.uploadUrl, { method: 'PUT', headers: { 'Content-Type': type }, body: body }); } catch (e) { throw new Error(T.noConnection); } if (!u.ok) throw new Error(T.failed);
-  return { path: j.path.slice(0, 300), name: name };
+  return { path: j.path.slice(0, 300), name: name, url: typeof j.publicUrl === 'string' && /^https:\/\//.test(j.publicUrl) ? j.publicUrl : '' };
+}
+// The video of an ad (the attach card and the Ad campaigns chat): the same upload, then Facebook reads the file from its address.
+async function w1FdUpload(folder, file) {
+  try { const up = await w1AfUpload(file, 'inbox_answer', 'video'); return up.url ? { publicUrl: up.url } : null; } catch (e) { throw w1SwErr(e.message || W1_AF_TEXT.failed); }
 }
 function w1AfSay(text) { renderBcMessage(text, 'user'); return window.sendBusinessChatTurn(text); }
 function w1AfShell(c, tag, label) {
@@ -29512,6 +29520,20 @@ function w1AfDownload(c) {
 })();
 </script>
 <!-- w1-agent-files:js:end -->
+<!-- w1-agent-card-line:js:start - Agent chat: a card this app cannot show (unknown, or its switch is off) gets one plain line, never nothing -->
+<script>
+const W1_ACL_WORDS = { en: 'This button is not available yet.', ar: '\u0647\u0630\u0627 \u0627\u0644\u0632\u0631 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d \u0628\u0639\u062f.', es: 'Este bot\u00f3n todav\u00eda no est\u00e1 disponible.', fr: 'Ce bouton n\'est pas encore disponible.', tr: 'Bu d\u00fc\u011fme hen\u00fcz kullan\u0131lam\u0131yor.' };
+(function () {
+  const orig = w1AtAddCards; const count = function (wrap) { return wrap.querySelectorAll(':scope > .w1at-cards > *').length; };
+  const wrapped = function (wrap, cards) {
+    const before = wrap ? count(wrap) : 0; orig.apply(this, arguments); if (!wrap || !Array.isArray(cards)) return;
+    const asked = cards.slice(0, 8).filter(function (c) { return c && typeof c === 'object'; }).length; if (count(wrap) - before >= asked) return;
+    const line = w1AtEl('div', W1_ACL_WORDS[currentLang] || W1_ACL_WORDS.en, 'w1at-note'); line.setAttribute('data-w1acl', 'line'); wrap.querySelector(':scope > .w1at-cards').appendChild(line); w1AtScroll();
+  };
+  w1AtAddCards = wrapped; window.w1AtAddCards = wrapped;
+})();
+</script>
+<!-- w1-agent-card-line:js:end -->
 <!-- w1-send-to-company:js:start - Order shipping window: send one waiting order to the shipping company, with a preview and one confirm (F3a's doors) -->
 <script>
 // Works inside the order shipping window (W1_OS). Doors: shipping-reads { action:'connections' } -> { connections: [{ id, label, route, state }] }; shipping-carrier-api { action:'createPrepare', connectionId,
