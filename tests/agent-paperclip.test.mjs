@@ -108,3 +108,16 @@ test('the chat is changed while the file is uploaded: nothing goes to the Agent;
   await stage(x, 'document', 'a.csv', 'text/csv', 'Hi'); await send(x); assert.deepEqual([x.sent.length, x.turns.length, x.files.length], [1, 0, 1]); assert.equal(x.sent[0].attachmentFileName, 'a.csv');
   s.agent = () => ({ status: 503, json: {} }); await stage(x, 'image', 'b.png', 'image/png', 'Hi'); await send(x); assert.equal(x.sent.length, 2); assert.match(x.sent[1].attachmentBase64, /^data:image/); assert.deepEqual(x.errors, []); await x.page.close();
 });
+
+test('Enter while the assistant answers, and a busy or refusing Agent: said in the message, "Try again" sends it once without a second upload', { skip }, async () => {
+  const s = { agent: (b, n) => (n === 1 ? { status: 429, json: {} } : n === 2 ? { json: { ok: false, error: 'failed', message: 'Test reason.' } } : { json: { ok: true, reply: 'Seen.', cards: [] } }) }; const x = await open(s); const n = x.page.locator('.w1am-note'); const idle = () => x.page.waitForFunction(() => !W1_AT.busy && !document.getElementById('bc-send-btn').disabled);
+  await x.page.evaluate(() => { W1_AT.busy = true; }); await stage(x, 'image', 'a.png', 'image/png', 'Hi'); await send(x); assert.match(await n.innerText(), /not sent yet/); assert.deepEqual([x.files.length, x.turns.length], [0, 0]); await x.page.evaluate(() => { W1_AT.busy = false; });
+  await n.locator('button').click(); await x.page.waitForFunction(() => !W1_AT.busy && document.querySelector('.w1am-note')); await idle(); assert.match(await n.innerText(), /not sent yet/); assert.equal(x.turns.length, 1);
+  await n.locator('button').click(); await n.getByText('Test reason.').waitFor(); await idle(); await n.locator('button').click(); await x.page.getByText('Seen.').waitFor(); assert.deepEqual([x.files.length, x.turns.length, x.sent.length], [1, 3, 0]); assert.equal(await n.count(), 0); assert.deepEqual(x.errors, []); await x.page.close();
+});
+
+test('the chat is changed while the Agent answers and the Agent is off: the file does not go the older way into the other chat', { skip }, async () => {
+  const x = await open({ agent: () => ({ status: 503, json: {} }) }); await x.page.evaluate(() => { const f = w1AtCall; const h = new Promise((r) => { window.__go = r; }); w1AtCall = async function () { const r = await f.apply(this, arguments); await h; return r; }; });
+  await stage(x, 'image', 'a.png', 'image/png', 'Hi'); const d = send(x); await x.page.waitForTimeout(400); await x.page.evaluate(() => { activeConversationId = 'c2'; document.getElementById('bc-messages').innerHTML = ''; window.__go(); }); await d;
+  assert.deepEqual([x.turns.length, x.sent.length], [1, 0]); assert.match(await x.page.locator('#bc-messages').innerText(), /the chat was changed/); assert.equal(await x.page.evaluate(() => document.getElementById('bc-send-btn').disabled), false); assert.deepEqual(x.errors, []); await x.page.close();
+});
