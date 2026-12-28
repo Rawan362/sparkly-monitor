@@ -1,5 +1,5 @@
 // Run with:  node --test tests/agent-ads.test.mjs
-// Agent chat ads cards (Connect Facebook button, attach a picture or video), behind switch W1_AA (OFF). The Agent door and the ads upload door are faked; test data only.
+// Agent chat ads cards (Connect Facebook button, attach a picture or video), behind switch W1_AA (ON). The Agent door and the ads upload door are faked; test data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,7 +39,7 @@ const T = 'made-up-token';
 const REPLY = (over) => Object.assign({ ok: true, conversationId: 'conv-1', reply: 'Done, I raised the price.', cards: [] }, over || {});
 async function open(ctl, size, theme) {
   ctl = Object.assign({ flag: true, door: () => ({ json: REPLY() }), delay: 0, ads: () => ({ json: { ok: false, code: 'not_available' }, status: 503 }) }, ctl || {});
-  const adsCalls = [];
+  const adsCalls = []; const files = [];
   const door = []; const old = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
   await page.route('**/*', async (route) => {
     const u = route.request().url(); const m = route.request().method();
@@ -55,6 +55,8 @@ async function open(ctl, size, theme) {
       return a.raw !== undefined ? route.fulfill({ status: a.status || 200, contentType: 'text/plain', headers: h, body: a.raw }) : json(a.status || 200, a.json);
     }
     if (/\/webhook\/seller-ads-chat$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); adsCalls.push(b); const a = ctl.ads(b); return json(a.status || 200, a.json); }
+    if (/\/webhook\/seller-files$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); files.push(b); return json(200, { ok: true, path: 'web_s1/v.mp4', uploadUrl: 'https://files.test/put', publicUrl: 'https://files.test/v.mp4' }); }
+    if (u === 'https://files.test/put') { files.push(m); return json(200, {}); }
     if (/\/webhook\/web-business-chat$/.test(u)) { old.push(JSON.parse(route.request().postData() || '{}')); return json(200, { reply: 'older reply', chatHistory: [] }); }
     return json(200, []);
   });
@@ -68,12 +70,12 @@ async function open(ctl, size, theme) {
         document.getElementById('chats-tab-content').style.display = 'none'; document.getElementById('business-chat-tab-content').style.display = 'flex'; document.getElementById('app').classList.add('wide-panel-mode');
         window.__r = []; ['loadProducts', 'loadOrders', 'loadOrdersBox', 'loadInboxList', 'checkInboxDot', 'loadConversations', 'loadBizSettings', 'loadBusinessChatConversationList'].forEach((n) => { window[n] = async () => { window.__r.push(n); }; });
         window.goToChats = () => { window.__chat = ['goToChats']; }; window.selectConvo = (p) => { window.__chat.push(p); };
-        W1_AT.flag = true; W1_AA.flag = !!fl; w1AtApply(); showBcEmptyState(false);
+        W1_AT.flag = true; if (!fl) W1_AA.flag = false; w1AtApply(); showBcEmptyState(false);
       }, [theme || '', ctl.flag]);
       break;
     } catch (e) { if (attempt === 5) throw e; await page.waitForTimeout(500); }
   }
-  return { page, door, old, ctl, adsCalls };
+  return { page, door, old, ctl, adsCalls, files };
 }
 const say = async (page, text) => { await page.fill('#bc-input', text); await page.evaluate(() => { sendBusinessChatMessage(); }); };
 const waitWraps = (page, n) => page.waitForFunction((k) => document.querySelectorAll('#bc-messages .msg-wrap').length >= k && !document.getElementById('bc-typing-indicator'), n);
@@ -81,12 +83,13 @@ const lastAssist = (page) => page.evaluate(() => { const w = [...document.queryS
 const tapBtn = (page, kind) => page.evaluate((k) => document.querySelector('[data-w1at="' + k + '"]').click(), kind);
 
 
+const lines = (page) => page.evaluate(() => [...document.querySelectorAll('[data-w1acl]')].map((e) => e.textContent));
 const LINK = (url) => ({ type: 'link_button', label: 'Connect Facebook', url, note: 'Log in to Facebook to connect your ads.' });
 
-test('switch OFF: the new card types are ignored (nothing drawn), the existing confirm card still works', { skip }, async () => {
+test('switch OFF: the new card types draw no button, one plain line says so', { skip }, async () => {
   const { page } = await open({ flag: false, door: () => ({ json: REPLY({ cards: [LINK('https://www.facebook.com/login'), { type: 'attach_request', kind: 'picture', note: 'x' }] }) }) });
   await say(page, 'connect'); await waitWraps(page, 2);
-  assert.deepEqual((await lastAssist(page)).cards, []); await page.close();
+  assert.deepEqual((await lastAssist(page)).cards, []); assert.deepEqual(await lines(page), ['This button is not available yet.']); await page.close();
 });
 
 test('ON: Connect Facebook opens only an https Meta login address in a new tab, never shows the address, then "I have connected" sends a normal message', { skip }, async () => {
@@ -146,4 +149,32 @@ test('ON: a "picture or video" request accepts a picture and sends the same fiel
   assert.match(await page.evaluate(() => document.querySelector('[data-w1aa="attach"]').textContent), /picture or video/);
   await page.setInputFiles('[data-w1aa="file"]', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('x') }); await page.waitForTimeout(800);
   assert.equal(door[1].text, 'media id media-9 (picture)'); assert.equal(door[1].mediaKind, 'picture'); await page.close();
+});
+
+test('ON in the shipped page; a card the app does not know, or a file for something else, gets one plain line in the language of the app and never the ads upload; known cards get none', { skip }, async () => {
+  assert.match(html, /const W1_AA = \{ flag: true,/);
+  const cards = [[LINK('https://www.facebook.com/login'), { type: 'something_new', x: 1 }, { type: 'attach_request', purpose: 'invoice_logo', kind: 'picture', note: 'x' }], [{ type: 'attach_request', kind: 'video' }, { type: 'choices', question: 'Which?', options: [{ label: 'A' }] }], [{ type: 'other' }], []];
+  const { page } = await open({ door: (b, n) => ({ json: REPLY({ cards: cards[n - 1] }) }) });
+  await say(page, 'one'); await waitWraps(page, 2); assert.deepEqual((await lastAssist(page)).cards, ['link_button']); assert.equal((await lines(page)).length, 1); assert.equal(await page.locator('[data-w1aa="file"]').count(), 0);
+  await say(page, 'two'); await waitWraps(page, 4); assert.deepEqual((await lastAssist(page)).cards.sort(), ['attach_request', 'choices']); assert.equal((await lines(page)).length, 1);
+  await page.evaluate(() => { currentLang = 'ar'; }); await say(page, 'three'); await waitWraps(page, 6); const l = await lines(page); assert.equal(l.length, 2); assert.match(l[1], /[\u0600-\u06ff]/);
+  await say(page, 'four'); await waitWraps(page, 8); assert.equal((await lines(page)).length, 2); assert.equal(await page.evaluate(() => Object.keys(W1_ACL_WORDS).sort().join()), 'ar,en,es,fr,tr'); await page.close();
+});
+
+test('a picture with any name is accepted by the upload page (same rule as there); a file that is ready while the assistant still answers goes after that answer', { skip }, async () => {
+  const rule = /^[A-Za-z0-9._ -]{1,80}\.(jpg|jpeg|png)$/i;
+  const ctl = { ads: () => ({ json: { ok: true, media: { id: 'media-7', kind: 'image', state: 'ready' } } }), door: (b, n) => ({ json: n === 1 ? REPLY({ cards: [{ type: 'attach_request', kind: 'picture' }, { type: 'attach_request', kind: 'picture' }, { type: 'attach_request', kind: 'picture' }] }) : REPLY({ reply: 'ok' }) }) };
+  const { page, door, adsCalls } = await open(ctl); await say(page, 'ad'); await waitWraps(page, 2); const f = page.locator('[data-w1aa="file"]');
+  await f.nth(0).setInputFiles({ name: 'WhatsApp Image 2026-12-28 at 10.05.12 (1).jpeg', mimeType: 'image/jpeg', buffer: Buffer.from('x') }); await waitWraps(page, 4);
+  await f.nth(1).setInputFiles({ name: '\u0635\u0648\u0631\u0629.png', mimeType: 'image/png', buffer: Buffer.from('x') }); await waitWraps(page, 6);
+  assert.deepEqual(adsCalls.map((c) => rule.test(c.fileName)), [true, true]); assert.match(adsCalls[0].fileName, /^WhatsApp Image .*\.jpg$/); assert.match(adsCalls[1].fileName, /\.png$/);
+  await page.evaluate(() => { W1_AT.busy = true; }); await f.nth(2).setInputFiles({ name: 'a'.repeat(200) + '.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') }); await page.waitForTimeout(700); assert.equal(adsCalls.length, 3); assert.ok(rule.test(adsCalls[2].fileName)); assert.equal(door.length, 3);
+  await page.evaluate(() => { W1_AT.busy = false; }); await waitWraps(page, 8); assert.equal(door.length, 4); assert.equal(door[3].mediaId, 'media-7'); await page.close();
+});
+
+test('a video goes to the own storage first, then its address to the ads upload; the app waits until Facebook has prepared it, then the assistant gets the id', { skip }, async () => {
+  const { page, door, adsCalls, files } = await open({ ads: (b) => ({ json: { ok: true, media: { id: '123456', kind: 'video', state: b.action === 'media_status' ? 'ready' : 'processing' } } }), door: (b, n) => ({ json: n === 1 ? REPLY({ cards: [{ type: 'attach_request', kind: 'picture_or_video' }] }) : REPLY({ reply: 'ok' }) }) });
+  await page.evaluate(() => { W1_CC_DOOR.media.pollMs = 50; }); await say(page, 'ad'); await waitWraps(page, 2); await page.setInputFiles('[data-w1aa="file"]', { name: 'clip.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') }); await waitWraps(page, 4);
+  assert.equal(files[0].action, 'signUpload'); assert.equal(files[1], 'PUT'); assert.deepEqual(adsCalls.map((c) => c.action), ['upload_media', 'media_status']); assert.equal(adsCalls[0].kind, 'video'); assert.equal(adsCalls[0].fileUrl, 'https://files.test/v.mp4'); assert.equal(adsCalls[1].mediaId, '123456');
+  assert.equal(door[1].mediaId, '123456'); assert.equal(door[1].mediaKind, 'video'); await page.close();
 });

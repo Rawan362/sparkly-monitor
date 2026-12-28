@@ -334,6 +334,7 @@ test('a video goes through the Seller Files door and only its https address reac
   const { page } = await opened(handler, calls);
   await page.click('text=New campaign'); await settle(page);
   // the Seller Files helper is missing: nothing is sent and the screen says so
+  await page.evaluate(() => { window.w1FdUpload = undefined; });
   await page.setInputFiles('#w1-cc-file', { name: 'a.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
   await tap(page, 'Choose a file'); await settle(page);
   assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /Video upload is not available yet/); assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
