@@ -15226,12 +15226,10 @@ window.sendBusinessChatMessage = async function() {
   const attachmentLabel = attachment ? (attachment.kind === 'document' ? '📎 ' + (attachment.fileName || 'File') : attachment.kind === 'image' ? '📷 Photo' : '🎥 Video') : '';
   const displayText = attachment ? (attachmentLabel + (text ? '\n' + text : '')) : text;
   const userMsgEl = renderBcMessage(displayText, 'user');
-  if (attachment) w1AmStaged(userMsgEl, text, attachment);
-  await sendBusinessChatTurn(text, attachment, userMsgEl);
+  await sendBusinessChatTurn(text, attachment, userMsgEl, attachmentLabel);
 };
 
-async function sendBusinessChatTurn(userText, attachment, userMsgEl) {
-  let httpStatus = 0; let answered = false;
+async function sendBusinessChatTurn(userText, attachment, userMsgEl, attachmentLabel) {
   showBcTyping();
   document.getElementById('bc-send-btn').disabled = true;
   try {
@@ -15248,20 +15246,27 @@ async function sendBusinessChatTurn(userText, attachment, userMsgEl) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    httpStatus = res.status;
     const data = await res.json();
-    if (attachment && !data.reply && !data.attachmentUrl) throw new Error('no answer');
-    answered = true;
     hideBcTyping();
     renderBcMessage(data.reply || '...', 'assistant');
     bcHistory = data.chatHistory || [];
-    // The message already shows the file; the address that comes back only lets this device keep its copy.
-    if (attachment && userMsgEl) { if (data.attachmentUrl) w1AmKept(data.attachmentUrl, attachment); else w1AmFailed(userMsgEl, userText, attachment, 'unsaved'); }
+    // Once the file is actually uploaded and a real URL comes back, turn
+    // the already-sent attachment label into an actual clickable link —
+    // this couldn't happen at send time since uploading happens
+    // server-side, after the message was already shown.
+    if (data.attachmentUrl && userMsgEl && attachmentLabel) {
+      const bubble = userMsgEl.querySelector('.ob-msg');
+      if (bubble) {
+        bubble.innerHTML = bubble.innerHTML.replace(
+          escapeHtml(attachmentLabel),
+          `<a href="${data.attachmentUrl}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">${escapeHtml(attachmentLabel)}</a>`
+        );
+      }
+    }
     if (activeConversationId) await loadBusinessChatConversationList(); // refresh title/order after first message
   } catch (e) {
     hideBcTyping();
-    if (attachment && userMsgEl && !answered) w1AmFailed(userMsgEl, userText, attachment, httpStatus === 413 ? 'big' : 'lost');
-    else renderBcMessage('Something went wrong — please try again.', 'assistant');
+    renderBcMessage('Something went wrong — please try again.', 'assistant');
     debugLog('sendBusinessChatTurn failed: ' + (e && e.message));
   } finally {
     document.getElementById('bc-send-btn').disabled = false;
@@ -29373,6 +29378,52 @@ function w1AmFailed(wrap, text, f, why) {
   if (why !== 'big') { const b = document.createElement('button'); b.type = 'button'; b.textContent = w1AmT('again'); b.onclick = function () { if (document.getElementById('bc-send-btn').disabled) return; w1AmNoteOff(wrap); return window.sendBusinessChatTurn(text, f, wrap); }; n.appendChild(b); }
   wrap.querySelector('.ob-msg').after(n); n.scrollIntoView({ block: 'nearest' });
 }
+// A message with a file: shown at once, then sent as before. The older turn itself is not changed; a message of only text still goes through it.
+async function w1AmTurn(userText, attachment, userMsgEl) {
+  let httpStatus = 0; let answered = false;
+  showBcTyping();
+  document.getElementById('bc-send-btn').disabled = true;
+  try {
+    const payload = { chatId: SELLER_CHAT_ID, userText, chatHistory: bcHistory, conversationId: activeConversationId };
+    try { const authToken = await getValidAuthToken(); if (authToken) payload.token = authToken; } catch (e) { /* the older door ignores the token; send without it */ }
+    if (attachment) {   // the same request as the older turn
+      payload.attachmentBase64 = attachment.dataUrl;
+      payload.attachmentMimeType = attachment.mimeType;
+      payload.attachmentKind = attachment.kind;
+      payload.attachmentFileName = attachment.fileName;
+    }
+    const res = await fetch(BUSINESS_CHAT_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    httpStatus = res.status;
+    const data = await res.json();
+    if (attachment && !data.reply && !data.attachmentUrl) throw new Error('no answer');
+    answered = true;
+    hideBcTyping();
+    renderBcMessage(data.reply || '...', 'assistant');
+    bcHistory = data.chatHistory || [];
+    // The message already shows the file; the address that comes back only lets this device keep its copy.
+    if (attachment && userMsgEl) { if (data.attachmentUrl) w1AmKept(data.attachmentUrl, attachment); else w1AmFailed(userMsgEl, userText, attachment, 'unsaved'); }
+    if (activeConversationId) await loadBusinessChatConversationList(); // refresh title/order after first message
+  } catch (e) {
+    hideBcTyping();
+    if (attachment && userMsgEl && !answered) w1AmFailed(userMsgEl, userText, attachment, httpStatus === 413 ? 'big' : 'lost');
+    else renderBcMessage('Something went wrong \u2014 please try again.', 'assistant');
+    debugLog('w1AmTurn failed: ' + (e && e.message));
+  } finally {
+    document.getElementById('bc-send-btn').disabled = false;
+  }
+}
+(function () {
+  const inner = window.sendBusinessChatTurn;
+  window.sendBusinessChatTurn = function (userText, attachment, userMsgEl) {
+    if (!attachment || !userMsgEl) return inner.apply(this, arguments);
+    if (!userMsgEl.querySelector('.w1am-box')) w1AmStaged(userMsgEl, userText, attachment);
+    return w1AmTurn(userText, attachment, userMsgEl);
+  };
+})();
 </script>
 <style>
   .w1am-box { white-space: normal; } .w1am-box video { max-height: 260px; } .w1am-text { margin-top: 8px; }
