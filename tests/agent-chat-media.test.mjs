@@ -45,10 +45,10 @@ async function open(s, phone) {
   await page.evaluate((rows) => {
     SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => 'made-up-token'; window.loadBusinessChatConversationList = async () => {}; window.w1AiBlocked = () => false;
     window.w3BizRead = async (what) => (what === 'messages' ? { ok: true, messages: window.__rows } : null); window.__rows = rows; window.__saved = []; window.triggerBlobDownload = (b, n) => window.__saved.push([n, b.size]);
-    const l = document.getElementById('login-overlay'); if (l) l.remove(); document.querySelectorAll('auth-guard').forEach((e) => e.remove());
+    ['login-overlay', 'landing'].forEach((id) => { const l = document.getElementById(id); if (l) l.remove(); }); document.querySelectorAll('auth-guard').forEach((e) => e.remove());
     // the chat alone on the screen, with its real parents
     let e = document.getElementById('business-chat-tab-content'); while (e && e !== document.body) { e.style.display = 'flex'; e.style.visibility = 'visible'; e = e.parentElement; }
-    document.getElementById('business-chat-tab-content').style.cssText += ';position:fixed;inset:0;z-index:9000;background:#fff'; activeConversationId = 'c1'; showBcEmptyState(false);
+    document.getElementById('business-chat-tab-content').style.cssText += ';position:fixed;inset:0;z-index:9000;background:#fff'; activeConversationId = 'c1'; showBcEmptyState(false); if (innerWidth < 768) document.getElementById('bc-conv-sidebar').classList.add('collapsed');   // as the app does when a chat is opened on a phone
   }, s.rows || []);
   return x;
 }
@@ -91,7 +91,8 @@ test('opened again: the picture with its text; when the server has deleted it, t
   assert.equal(await x.page.locator('.msg-wrap.assistant img').count(), 0); assert.match(await bubble(x, 2).innerText(), /This was not saved/);
   await bubble(x).locator('img').click(); assert.equal((await viewer(x)).src, STORE + '2-bizchat.jpg'); await x.page.keyboard.press('Escape'); assert.equal((await viewer(x)).open, false);
   s.gone = true; await x.page.evaluate(async (u) => { const db = await openMediaDB(); await new Promise((r) => { const t = db.transaction('media', 'readwrite'); t.objectStore('media').delete(u); t.oncomplete = r; }); }, STORE + '3-bizchat.jpg');
-  const again = (n) => n.replace(/bizchat\.jpg/, 'bizchat.jpg'); await reopen(x, rows.map((r) => ({ ...r, content: again(r.content) })));
+  // an address this page has not loaded yet: the browser's own memory cannot stand in for the copy
+  await x.page.evaluate(async ([from, to]) => cacheMediaLocally(to, await getLocalMediaBlob(from)), [STORE + '2-bizchat.jpg', STORE + '9-bizchat.jpg']); await reopen(x, rows.map((r) => ({ ...r, content: r.content.replace('2-bizchat', '9-bizchat').replace('3-bizchat', '10-bizchat') })));
   await bubble(x, 1).getByText('No longer on the server').waitFor(); await x.page.waitForFunction(() => /^blob:/.test(document.querySelector('.msg-wrap.user img').src)); assert.ok(await loaded(bubble(x).locator('img')));
   assert.deepEqual(x.errors, []); await x.page.close();
 });
