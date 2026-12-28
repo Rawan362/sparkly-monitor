@@ -29536,7 +29536,7 @@ function w1PcType(f) { const t = String(f.mimeType || '').split(';')[0].trim().t
 // A type the Seller Files page does not take (for example a table as CSV) goes the older way.
 function w1PcTakes(f) { return !!(W1_PC.flag && W1_AF_KINDS.file.types.indexOf(w1PcType(f)) >= 0); }
 // The chat was changed meanwhile: the file never goes into another chat, and it is said.
-function w1PcMoved(f, wrap) { if (activeConversationId === f.chat && wrap.isConnected) return false; renderBcMessage(w1AmT('moved'), 'assistant'); return true; }
+function w1PcMoved(f, wrap, why) { if (activeConversationId === f.chat && wrap.isConnected) return false; renderBcMessage(w1AmT(why || 'moved'), 'assistant'); return true; }
 function w1PcOlder(text, f, wrap) { document.getElementById('bc-send-btn').disabled = false; return w1PcMoved(f, wrap) ? undefined : w1AmTurn(text, f, wrap); }
 // Saves the file and adds its fields to the turn. A second try does not upload again. False: it was said in the message and nothing goes to the Agent.
 async function w1PcAdd(body, f, text, wrap) {
@@ -29555,8 +29555,8 @@ function w1PcAnswer(r, f, text, wrap) {
   if (r.ok === true) { if (f.saved.url) w1AmKept(f.saved.url, f); return true; }
   if (r.off) return true;   // the older way, see w1PcOlder
   if (r.code === 'bad_file') f.saved = null; if (r.code === 'expired') W1_AT.tempId = null;
-  if (w1PcMoved(f, wrap)) return false;
-  w1AmFailed(wrap, text, f, r.code === 'network' || r.code === 'unreadable' ? 'lost' : r.code === 'busy' ? 'wait' : r.code === 'expired' ? W1_AT_TEXT.tempExpired : r.message); return false;
+  const lost = r.code === 'network' || r.code === 'unreadable'; if (w1PcMoved(f, wrap, lost ? 'lost' : '')) return false;
+  w1AmFailed(wrap, text, f, lost ? 'lost' : r.code === 'busy' ? 'wait' : r.code === 'expired' ? W1_AT_TEXT.tempExpired : r.message); return false;
 }
 // A saved message: the lines about the file are hidden and the file is drawn, only from the folder of this shop.
 function w1PcSaved(wrap, text) {
