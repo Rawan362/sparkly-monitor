@@ -56,5 +56,5 @@ test('a refusal is shown as an error and never becomes the message for the custo
   const r = await open({ reply: 'Test sign in again.', error: 'login_unchecked' }, 'made-up-token'); assert.deepEqual(r.draft, ['', false, false]); assert.match(r.alerts.join(), /Test sign in again\./);
 });
 test('every call to the web business chat page can carry the login', () => {
-  assert.equal((html.match(/fetch\(BUSINESS_CHAT_WEBHOOK_URL/g) || []).length, 2); assert.match(html, /draftBody\.token = draftToken/); assert.match(html, /payload\.token = authToken/);
+  assert.equal((html.match(/fetch\(BUSINESS_CHAT_WEBHOOK_URL/g) || []).length, 3); assert.match(html, /draftBody\.token = draftToken/); assert.equal((html.match(/payload\.token = authToken/g) || []).length, 2);   // the draft, the older turn, and a message with a file
 });
