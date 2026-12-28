@@ -54,7 +54,7 @@ async function open(ctl, size, theme) {
       if (a === 'abort') return route.abort();
       return a.raw !== undefined ? route.fulfill({ status: a.status || 200, contentType: 'text/plain', headers: h, body: a.raw }) : json(a.status || 200, a.json);
     }
-    if (/\/webhook\/seller-ads-chat$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); adsCalls.push(b); const a = ctl.ads(b); return json(a.status || 200, a.json); }
+    if (/\/webhook\/seller-ads-chat$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); adsCalls.push(b); const a = await ctl.ads(b); return json(a.status || 200, a.json); }
     if (/\/webhook\/seller-files$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); files.push(b); return json(200, { ok: true, path: 'web_s1/v.mp4', uploadUrl: 'https://files.test/put', publicUrl: 'https://files.test/v.mp4' }); }
     if (u === 'https://files.test/put') { files.push(m); return json(200, {}); }
     if (/\/webhook\/web-business-chat$/.test(u)) { old.push(JSON.parse(route.request().postData() || '{}')); return json(200, { reply: 'older reply', chatHistory: [] }); }
@@ -177,4 +177,15 @@ test('a video goes to the own storage first, then its address to the ads upload;
   await page.evaluate(() => { W1_CC_DOOR.media.pollMs = 50; }); await say(page, 'ad'); await waitWraps(page, 2); await page.setInputFiles('[data-w1aa="file"]', { name: 'clip.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') }); await waitWraps(page, 4);
   assert.equal(files[0].action, 'signUpload'); assert.equal(files[1], 'PUT'); assert.deepEqual(adsCalls.map((c) => c.action), ['upload_media', 'media_status']); assert.equal(adsCalls[0].kind, 'video'); assert.equal(adsCalls[0].fileUrl, 'https://files.test/v.mp4'); assert.equal(adsCalls[1].mediaId, '123456');
   assert.equal(door[1].mediaId, '123456'); assert.equal(door[1].mediaKind, 'video'); await page.close();
+});
+
+test('the chat is changed while the file is uploaded, or while the assistant still answers: nothing goes into the other chat and it is said', { skip }, async () => {
+  for (const when of ['upload', 'answer']) {
+    let go; const hold = new Promise((r) => { go = r; });
+    const { page, door, adsCalls } = await open({ ads: async () => { if (when === 'upload') await hold; return { json: { ok: true, media: { id: 'media-7', kind: 'image', state: 'ready' } } }; }, door: () => ({ json: REPLY({ cards: [{ type: 'attach_request', kind: 'picture' }] }) }) });
+    await say(page, 'ad'); await waitWraps(page, 2); if (when === 'answer') await page.evaluate(() => { W1_AT.busy = true; });
+    await page.setInputFiles('[data-w1aa="file"]', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('x') }); if (when === 'answer') await page.getByText('after the answer').waitFor(); else await page.waitForTimeout(300);
+    await page.evaluate(() => { activeConversationId = 'other'; document.getElementById('bc-messages').innerHTML = ''; }); go(); await page.getByText('the chat was changed or opened again').waitFor();
+    await page.evaluate(() => { W1_AT.busy = false; }); await page.waitForTimeout(400); assert.equal(adsCalls.length, 1); assert.equal(door.length, 1); assert.equal(await page.evaluate(() => W1_AT.extra), null); await page.close();
+  }
 });
