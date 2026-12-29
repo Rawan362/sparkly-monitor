@@ -40,17 +40,21 @@ async function open({ flag = true, stopped = STOP, resume = 'ok', size } = {}) {
     const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
     const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', headers: h, body: JSON.stringify(obj) });
-    if (/\/webhook\/seller-bot-settings$/.test(u)) {
-      const b = JSON.parse(route.request().postData() || '{}'); if (!b.action) return json(200, {});
+    if (/\/webhook\/seller-customers$/.test(u)) {
+      const b = JSON.parse(route.request().postData() || '{}'); if (!String(b.action).startsWith('guard')) return json(200, {});
       sent.push(b);
-      if (b.action === 'get' && ctl.get === 'hang') return;
-      if (b.action === 'get') return ctl.get === 'down' ? route.abort() : json(200, { ok: true, settings: [], aiStopped: ctl.stopped });
-      if (b.action === 'ai_resume') {
-        if (ctl.resume === 'lost') { ctl.stopped = null; return route.abort(); }
-        if (ctl.resume === 'refused') return json(200, { ok: false, error: 'not_now' });
-        ctl.stopped = null; return json(200, { ok: true });
+      if (b.action === 'guardState' && ctl.get === 'hang') return;
+      if (b.action === 'guardState') {
+        if (ctl.get === 'down') return route.abort();
+        const st = ctl.stopped;
+        return json(200, st === undefined ? { ok: false, error: 'bad_action' } : st === null ? { ok: true, stopped: false, since: null, reason: null, sentence: '' } : { ok: true, stopped: true, since: st.at, reason: st.reason, sentence: ctl.sentence || '' });
       }
-      return json(200, { ok: false });
+      if (b.action === 'guardResume') {
+        if (ctl.resume === 'lost') { ctl.stopped = null; return route.abort(); }
+        if (ctl.resume === 'refused') return json(200, { ok: false, error: 'save_failed', message: 'Not saved, try later.' });
+        ctl.stopped = null; return json(200, { ok: true, message: 'On again.' });
+      }
+      ctl.sentence = b.sentence; return json(200, { ok: true, message: 'Saved.' });
     }
     return json(200, []);
   });
@@ -70,13 +74,13 @@ test('switch off (the default): no bar and nothing is asked', { skip }, async ()
   const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8'); assert.match(src, /const W1_STOP = \{ flag: false,/);
   const { page, sent, bar, errors } = await open({ flag: false });
   await page.evaluate(() => w1StopRead()); await page.waitForTimeout(200);
-  assert.equal(await bar(), null); assert.equal(sent.filter((b) => b.action === 'get').length, 0); assert.deepEqual(errors, []); await page.close();
+  assert.equal(await bar(), null); assert.equal(sent.filter((b) => b.action === 'guardState').length, 0); assert.deepEqual(errors, []); await page.close();
 });
 
 test('stopped shop: a red bar says it is off, that customers get no answer, since when, why and what to do; it does not cover the app', { skip }, async () => {
   for (const size of [{ width: 390, height: 780 }, { width: 1280, height: 800 }]) {
     const { page, bar, top, errors } = await open({ size });
-    const text = await bar(); assert.match(text, /The AI is OFF for your shop\. Customers get no answer\./); assert.match(text, /Off since .*2026/); assert.match(text, /could not be delivered/); assert.match(text, /What to do:/);
+    const text = await bar(); assert.match(text, /Your AI is OFF\./); assert.match(text, /only one short sentence/); assert.match(text, /Off since .*2026/); assert.match(text, /could not be delivered/); assert.match(text, /answer them yourself/);
     assert.doesNotMatch(text, /still answered/i);
     const t = await top(); assert.ok(t.bar > 40); assert.ok(Math.abs(t.app - t.bar) < 1, 'the app starts under the bar');
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true, 'the page does not scroll');
@@ -89,7 +93,7 @@ test('not stopped: no bar; a stop that comes later is found, and a failed read n
   const { page, ctl, bar, top } = await open({ stopped: null });
   assert.equal(await bar(), null); assert.equal((await top()).margin, '0px');
   ctl.stopped = { at: 'not a time', reason: 'something_new' }; await page.evaluate(() => w1StopRead());
-  const text = await bar(); assert.match(text, /The AI is OFF/); assert.doesNotMatch(text, /since|Invalid/);
+  const text = await bar(); assert.match(text, /Your AI is OFF/); assert.doesNotMatch(text, /since|Invalid/);
   ctl.get = 'down'; await page.evaluate(() => w1StopRead()); assert.notEqual(await bar(), null);
   await page.close();
 });
@@ -97,9 +101,10 @@ test('not stopped: no bar; a stop that comes later is found, and a failed read n
 test('the owner turns the AI on again with one tap; the bar leaves only when the server says so', { skip }, async () => {
   for (const resume of ['ok', 'lost', 'refused']) {
     const { page, sent, bar, top } = await open({ resume });
-    await page.click('#w1stop-on'); await page.waitForTimeout(700);
-    assert.equal(sent.filter((b) => b.action === 'ai_resume').length, 1);
-    if (resume === 'refused') { assert.match(await bar(), /still off/); assert.equal(await page.evaluate(() => document.getElementById('w1stop-on').disabled), false); }
+    await page.click('#w1stop-on'); await page.click('#w1stop-no'); assert.equal(sent.filter((b) => b.action === 'guardResume').length, 0, 'No sends nothing');
+    await page.click('#w1stop-on'); await page.click('#w1stop-yes'); await page.waitForTimeout(700);
+    assert.equal(sent.filter((b) => b.action === 'guardResume').length, 1);
+    if (resume === 'refused') { assert.match(await bar(), /Not saved, try later/); assert.equal(await page.evaluate(() => document.getElementById('w1stop-on').disabled), false); }
     else { assert.equal(await bar(), null); assert.equal((await top()).margin, '0px'); }
     await page.close();
   }
@@ -130,10 +135,21 @@ test('an answer without the field, a hung answer and another shop\'s late answer
   const { page, ctl, bar, sent } = await open({});
   ctl.stopped = undefined; await page.evaluate(() => w1StopRead(true)); assert.notEqual(await bar(), null);
   ctl.stopped = { at: '2026-12-29T15:30:00Z', reason: '' }; ctl.get = 'hang';
-  await page.evaluate(() => { W1_STOP.waitMs = 800; w1StopRead(true); }); await page.click('#w1stop-on'); await page.waitForTimeout(200);
-  assert.equal(sent.filter((b) => b.action === 'ai_resume').length, 1, 'the tap is sent at once');
+  await page.evaluate(() => { W1_STOP.waitMs = 800; w1StopRead(true); }); await page.click('#w1stop-on'); await page.click('#w1stop-yes'); await page.waitForTimeout(200);
+  assert.equal(sent.filter((b) => b.action === 'guardResume').length, 1, 'the tap is sent at once');
   await page.waitForTimeout(1600); assert.equal(await page.evaluate(() => document.getElementById('w1stop-on').disabled), false);
+  assert.match(await bar(), /still off/);
   await page.evaluate(() => { SELLER_CHAT_ID = 'web_other'; w1StopRead(true); }); await page.waitForTimeout(100);
   assert.equal(await bar(), null, 'the other shop never sees this bar');
+  await page.close();
+});
+
+test('her own sentence for customers: shown, typed without being wiped by a refresh, saved', { skip }, async () => {
+  const { page, sent, bar } = await open({});
+  await page.click('#w1stop-edit'); await page.fill('#w1stop-text', 'Test sentence'); await page.evaluate(() => w1StopRead(true)); await page.waitForTimeout(300);
+  assert.equal(await page.inputValue('#w1stop-text'), 'Test sentence');
+  await page.click('#w1stop-save'); await page.waitForTimeout(400);
+  assert.equal(sent.find((b) => b.action === 'guardSentence').sentence, 'Test sentence'); assert.match(await bar(), /Saved\./);
+  await page.click('#w1stop-edit'); assert.equal(await page.inputValue('#w1stop-text'), 'Test sentence'); await page.click('#w1stop-cancel');
   await page.close();
 });
