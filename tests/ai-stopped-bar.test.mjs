@@ -43,6 +43,7 @@ async function open({ flag = true, stopped = STOP, resume = 'ok', size } = {}) {
     if (/\/webhook\/seller-bot-settings$/.test(u)) {
       const b = JSON.parse(route.request().postData() || '{}'); if (!b.action) return json(200, {});
       sent.push(b);
+      if (b.action === 'get' && ctl.get === 'hang') return;
       if (b.action === 'get') return ctl.get === 'down' ? route.abort() : json(200, { ok: true, settings: [], aiStopped: ctl.stopped });
       if (b.action === 'ai_resume') {
         if (ctl.resume === 'lost') { ctl.stopped = null; return route.abort(); }
@@ -61,7 +62,7 @@ async function open({ flag = true, stopped = STOP, resume = 'ok', size } = {}) {
   }, flag);
   await page.waitForTimeout(500);
   const bar = () => page.evaluate(() => { const b = document.getElementById('w1stop-bar'); return b ? b.textContent : null; });
-  const top = () => page.evaluate(() => ({ app: document.getElementById('app').getBoundingClientRect().top, bar: (document.getElementById('w1stop-bar') || { offsetHeight: 0 }).offsetHeight, margin: document.getElementById('app').style.marginTop }));
+  const top = () => page.evaluate(() => ({ app: document.getElementById('app').getBoundingClientRect().top, bar: (document.getElementById('w1stop-bar') || { offsetHeight: 0 }).offsetHeight, margin: getComputedStyle(document.getElementById('app')).marginTop }));
   return { page, ctl, sent, errors, bar, top };
 }
 
@@ -85,7 +86,7 @@ test('stopped shop: a red bar says it is off, that customers get no answer, sinc
 
 test('not stopped: no bar; a stop that comes later is found, and a failed read never takes the bar away', { skip }, async () => {
   const { page, ctl, bar, top } = await open({ stopped: null });
-  assert.equal(await bar(), null); assert.equal((await top()).margin, '');
+  assert.equal(await bar(), null); assert.equal((await top()).margin, '0px');
   ctl.stopped = { at: 'not a time', reason: 'something_new' }; await page.evaluate(() => w1StopRead());
   const text = await bar(); assert.match(text, /The AI is OFF/); assert.doesNotMatch(text, /since|Invalid/);
   ctl.get = 'down'; await page.evaluate(() => w1StopRead()); assert.notEqual(await bar(), null);
@@ -98,7 +99,7 @@ test('the owner turns the AI on again with one tap; the bar leaves only when the
     await page.click('#w1stop-on'); await page.waitForTimeout(700);
     assert.equal(sent.filter((b) => b.action === 'ai_resume').length, 1);
     if (resume === 'refused') { assert.match(await bar(), /still off/); assert.equal(await page.evaluate(() => document.getElementById('w1stop-on').disabled), false); }
-    else { assert.equal(await bar(), null); assert.equal((await top()).margin, ''); }
+    else { assert.equal(await bar(), null); assert.equal((await top()).margin, '0px'); }
     await page.close();
   }
 });
@@ -109,4 +110,29 @@ test('Arabic browser: right to left, Arabic words; signing out removes the bar',
   assert.match(await bar(), /\u0627\u0644\u0630\u0643\u0627\u0621/); assert.equal(await page.evaluate(() => document.getElementById('w1stop-bar').dir), 'rtl');
   await page.evaluate(() => { document.getElementById('app').style.display = 'none'; }); await page.waitForTimeout(100);
   assert.equal(await bar(), null); await page.close();
+});
+
+test('the bar never covers a full screen or its close button, nor the admin bar at the bottom', { skip }, async () => {
+  for (const size of [{ width: 390, height: 780 }, { width: 1280, height: 800 }]) {
+    const { page } = await open({ size });
+    const hit = (sel) => page.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!e && !e.closest('#w1stop-bar'); }, sel);
+    assert.equal(await page.evaluate(() => { const b = document.getElementById('w1stop-bar').getBoundingClientRect(); return !!document.elementFromPoint(b.x + 5, b.y + 5).closest('#w1stop-bar'); }), true, 'the bar is seen');
+    await page.evaluate(() => { document.getElementById('profile-overlay').classList.add('open'); }); await page.waitForTimeout(500);
+    assert.equal(await hit('#profile-close'), true);
+    await page.evaluate(() => { document.getElementById('profile-overlay').classList.remove('open'); document.body.classList.add('w1-adm'); w1StopRender(); });
+    assert.equal(await page.evaluate(() => Math.round(document.getElementById('app').getBoundingClientRect().bottom)), size.height - 56);
+    await page.close();
+  }
+});
+
+test('an answer without the field, a hung answer and another shop\'s late answer change nothing wrongly', { skip }, async () => {
+  const { page, ctl, bar, sent } = await open({});
+  ctl.stopped = undefined; await page.evaluate(() => w1StopRead(true)); assert.notEqual(await bar(), null);
+  ctl.stopped = { at: '2026-12-29T15:30:00Z', reason: '' }; ctl.get = 'hang';
+  await page.evaluate(() => { W1_STOP.waitMs = 800; w1StopRead(true); }); await page.click('#w1stop-on'); await page.waitForTimeout(200);
+  assert.equal(sent.filter((b) => b.action === 'ai_resume').length, 1, 'the tap is sent at once');
+  await page.waitForTimeout(1600); assert.equal(await page.evaluate(() => document.getElementById('w1stop-on').disabled), false);
+  await page.evaluate(() => { SELLER_CHAT_ID = 'web_other'; w1StopRead(true); }); await page.waitForTimeout(100);
+  assert.equal(await bar(), null, 'the other shop never sees this bar');
+  await page.close();
 });
