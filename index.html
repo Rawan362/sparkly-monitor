@@ -29558,8 +29558,9 @@ function w1StopRender() {
   if (!W1_STOP.state || W1_STOP.shop !== SELLER_CHAT_ID || !app || app.style.display === 'none') { if (bar) bar.remove(); document.body.classList.remove('w1stop'); return; }
   const w = w1StopWords(); const s = W1_STOP.state;
   if (!bar) { bar = document.createElement('div'); bar.id = 'w1stop-bar'; bar.setAttribute('role', 'alert'); bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:16;box-sizing:border-box;max-height:45vh;overflow:auto;padding:calc(8px + env(safe-area-inset-top, 0px)) 14px 10px;background:#b3261e;color:#fff;font-size:13.5px;line-height:1.35;'; document.body.appendChild(bar); }
-  bar.dir = w === W1_STOP_WORDS.ar ? 'rtl' : 'ltr'; if (W1_STOP.mode === 'sentence' && bar.querySelector('#w1stop-text') && !W1_STOP.busy && !W1_STOP.note) return;   // a refresh never wipes what is being typed
-  bar.textContent = '';
+  bar.dir = w === W1_STOP_WORDS.ar ? 'rtl' : 'ltr'; const fit = function () { document.body.style.setProperty('--w1stop-h', bar.offsetHeight + 'px'); document.body.classList.add('w1stop'); };
+  if (W1_STOP.mode === 'sentence' && bar.querySelector('#w1stop-text') && bar.dataset.busy === String(W1_STOP.busy)) { fit(); return; }   // the typing box is never rebuilt: the phone keyboard stays open
+  bar.textContent = ''; bar.dataset.busy = String(W1_STOP.busy);
   const line = function (text, css) { const d = document.createElement('div'); d.textContent = text; d.style.cssText = css || ''; bar.appendChild(d); return d; };
   line(w.title, 'font-weight:700;font-size:15px;');
   const at = new Date(s.at || ''); const why = { failed_sends: w.failed, empty_replies: w.empty, hard_rule_rewrites: w.rules }[s.reason] || '';
@@ -29580,7 +29581,7 @@ function w1StopRender() {
     t.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border-radius:8px;border:0;font:inherit;font-size:16px;color:#111;background:#fff;'; bar.appendChild(t);
     button(w.save, 'w1stop-save', w1StopSentence, true); button(w.cancel, 'w1stop-cancel', go(''));
   } else { button(w.on, 'w1stop-on', go('sure'), true); button(w.edit, 'w1stop-edit', go('sentence')); }
-  document.body.style.setProperty('--w1stop-h', bar.offsetHeight + 'px'); document.body.classList.add('w1stop');
+  fit();
 }
 // Its own call, so an earlier failed settings save (which stops the other settings calls until reload) cannot freeze the bar.
 async function w1StopCall(action, extra) {
@@ -29612,8 +29613,11 @@ function w1StopSaid(j) { return j && typeof j.message === 'string' ? j.message.s
 async function w1StopResume() {
   if (W1_STOP.busy) return;
   W1_STOP.busy = true; W1_STOP.failed = false; W1_STOP.note = ''; W1_STOP.turn++; w1StopRender();   // an older read cannot undo what follows
+  const shop = SELLER_CHAT_ID; const gone = function () { if (shop === SELLER_CHAT_ID && document.getElementById('app').style.display !== 'none') return false; W1_STOP.busy = false; return true; };   // another shop or signed out meanwhile
   let j = null; try { j = await w1StopCall('guardResume', { confirm: true }); } catch (e) {}
+  if (gone()) return;
   await w1StopRead(true);   // only the server's own answer takes the bar away
+  if (gone()) return;
   W1_STOP.busy = false; W1_STOP.mode = ''; W1_STOP.failed = !!W1_STOP.state; W1_STOP.note = W1_STOP.state && j && j.ok === false ? w1StopSaid(j) : ''; w1StopRender();
   if (!W1_STOP.state && typeof w1WlAsk === 'function') w1WlAsk(null, false);   // the kept chats, where that window is switched on
 }
@@ -29623,7 +29627,7 @@ async function w1StopSentence() {
   W1_STOP.busy = true; W1_STOP.note = ''; w1StopRender();
   let j = null; try { j = await w1StopCall('guardSentence', { sentence: text }); } catch (e) {}
   W1_STOP.busy = false; if (shop !== SELLER_CHAT_ID || !W1_STOP.state) return;
-  if (j && j.ok === true) { W1_STOP.mode = ''; W1_STOP.state.sentence = text; W1_STOP.failed = false; W1_STOP.note = w1StopSaid(j); }
+  if (j && j.ok === true) { W1_STOP.turn++; W1_STOP.readAt = 0; W1_STOP.mode = ''; W1_STOP.state.sentence = text; W1_STOP.failed = false; W1_STOP.note = w1StopSaid(j); }
   else W1_STOP.note = w1StopSaid(j) || w1StopWords().unsaved;
   w1StopRender();
 }

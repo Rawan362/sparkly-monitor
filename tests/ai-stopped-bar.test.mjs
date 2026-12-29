@@ -50,6 +50,7 @@ async function open({ flag = true, stopped = STOP, resume = 'ok', size } = {}) {
         return json(200, st === undefined ? { ok: false, error: 'bad_action' } : st === null ? { ok: true, stopped: false, since: null, reason: null, sentence: '' } : { ok: true, stopped: true, since: st.at, reason: st.reason, sentence: ctl.sentence || '' });
       }
       if (b.action === 'guardResume') {
+        if (ctl.resume === 'slow-refused') { await new Promise((r) => setTimeout(r, 700)); return json(200, { ok: false, error: 'save_failed', message: 'Old shop message' }); }
         if (ctl.resume === 'lost') { ctl.stopped = null; return route.abort(); }
         if (ctl.resume === 'refused') return json(200, { ok: false, error: 'save_failed', message: 'Not saved, try later.' });
         ctl.stopped = null; return json(200, { ok: true, message: 'On again.' });
@@ -151,5 +152,18 @@ test('her own sentence for customers: shown, typed without being wiped by a refr
   await page.click('#w1stop-save'); await page.waitForTimeout(400);
   assert.equal(sent.find((b) => b.action === 'guardSentence').sentence, 'Test sentence'); assert.match(await bar(), /Saved\./);
   await page.click('#w1stop-edit'); assert.equal(await page.inputValue('#w1stop-text'), 'Test sentence'); await page.click('#w1stop-cancel');
+  await page.close();
+});
+
+test('typing survives a failed save and a refresh; a late refusal never reaches another shop', { skip }, async () => {
+  const { page, ctl, bar } = await open({ size: { width: 360, height: 340 } });
+  await page.click('#w1stop-edit'); await page.click('#w1stop-text');
+  await page.evaluate(() => { W1_STOP.note = 'Test note'; W1_STOP.busy = true; w1StopRender(); W1_STOP.busy = false; w1StopRender(); });
+  await page.click('#w1stop-text'); await page.evaluate(async () => { window.dispatchEvent(new Event('resize')); await w1StopRead(true); });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'w1stop-text');
+  assert.equal(await page.evaluate(() => Math.abs(parseFloat(document.body.style.getPropertyValue('--w1stop-h')) - document.getElementById('w1stop-bar').offsetHeight) < 1), true);
+  await page.evaluate(() => { document.getElementById('w1stop-cancel').click(); });
+  ctl.resume = 'slow-refused'; await page.evaluate(() => { document.getElementById('w1stop-on').click(); document.getElementById('w1stop-yes').click(); SELLER_CHAT_ID = 'web_other'; w1StopRead(true); });
+  await page.waitForTimeout(1500); assert.doesNotMatch((await bar()) || '', /Old shop message/);
   await page.close();
 });
