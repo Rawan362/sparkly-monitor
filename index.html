@@ -29534,6 +29534,65 @@ const W1_ACL_WORDS = { en: 'This button is not available yet.', ar: '\u0647\u063
 })();
 </script>
 <!-- w1-agent-card-line:js:end -->
+<!-- w1-ai-stopped:js:start - A red bar while the server has switched the AI off for this shop; it stays until the owner turns the AI on again -->
+<script>
+// Door: seller-bot-settings { action:'get' } -> aiStopped: { at, reason } or null; the owner's tap: { action:'ai_resume' } -> { ok:true }. The seller's own off switch (global_ai_active) never shows this bar.
+const W1_STOP = { flag: false, everyMs: 60000, state: null, reading: false, busy: false, failed: false, timer: null };
+const W1_STOP_WORDS = {
+  en: { title: 'The AI is OFF for your shop. Customers get no answer.', since: 'Off since {time}.', failed: 'Too many replies could not be delivered.', empty: 'Too many replies came out empty.', rules: 'Too many replies broke one of your hard rules.', todo: 'What to do: answer your customers yourself, then turn the AI on again.', on: 'Turn the AI on again', busy: 'Turning on\u2026', no: 'The AI is still off. Please try again.' },
+  ar: { title: '\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u062a\u0648\u0642\u0641 \u0641\u064a \u0645\u062a\u062c\u0631\u0643. \u0627\u0644\u0632\u0628\u0627\u0626\u0646 \u0644\u0627 \u064a\u062d\u0635\u0644\u0648\u0646 \u0639\u0644\u0649 \u0623\u064a \u0631\u062f.', since: '\u0645\u062a\u0648\u0642\u0641 \u0645\u0646\u0630 {time}.', failed: '\u062a\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f.', empty: '\u062e\u0631\u062c \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f \u0641\u0627\u0631\u063a\u064b\u0627.', rules: '\u062e\u0627\u0644\u0641 \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f \u0625\u062d\u062f\u0649 \u0642\u0648\u0627\u0639\u062f\u0643 \u0627\u0644\u0635\u0627\u0631\u0645\u0629.', todo: '\u0645\u0627 \u0627\u0644\u0639\u0645\u0644: \u0631\u062f \u0639\u0644\u0649 \u0632\u0628\u0627\u0626\u0646\u0643 \u0628\u0646\u0641\u0633\u0643\u060c \u062b\u0645 \u0634\u063a\u0651\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u0646 \u062c\u062f\u064a\u062f.', on: '\u0634\u063a\u0651\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u0646 \u062c\u062f\u064a\u062f', busy: '\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u0634\u063a\u064a\u0644\u2026', no: '\u0645\u0627 \u0632\u0627\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u062a\u0648\u0642\u0641\u064b\u0627. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.' },
+  es: { title: 'La IA est\u00e1 APAGADA en tu tienda. Los clientes no reciben respuesta.', since: 'Apagada desde {time}.', failed: 'Demasiadas respuestas no se pudieron entregar.', empty: 'Demasiadas respuestas salieron vac\u00edas.', rules: 'Demasiadas respuestas incumplieron una de tus reglas estrictas.', todo: 'Qu\u00e9 hacer: responde t\u00fa a tus clientes y luego vuelve a encender la IA.', on: 'Encender la IA de nuevo', busy: 'Encendiendo\u2026', no: 'La IA sigue apagada. Int\u00e9ntalo de nuevo.' },
+  fr: { title: 'L\'IA est D\u00c9SACTIV\u00c9E pour votre boutique. Les clients ne re\u00e7oivent aucune r\u00e9ponse.', since: 'D\u00e9sactiv\u00e9e depuis {time}.', failed: 'Trop de r\u00e9ponses n\'ont pas pu \u00eatre envoy\u00e9es.', empty: 'Trop de r\u00e9ponses \u00e9taient vides.', rules: 'Trop de r\u00e9ponses n\'ont pas respect\u00e9 une de vos r\u00e8gles strictes.', todo: 'Que faire : r\u00e9pondez vous-m\u00eame \u00e0 vos clients, puis r\u00e9activez l\'IA.', on: 'R\u00e9activer l\'IA', busy: 'Activation\u2026', no: 'L\'IA est toujours d\u00e9sactiv\u00e9e. Veuillez r\u00e9essayer.' },
+  tr: { title: 'Yapay zek\u00e2 ma\u011fazan\u0131zda KAPALI. M\u00fc\u015fteriler yan\u0131t alam\u0131yor.', since: '{time} tarihinden beri kapal\u0131.', failed: '\u00c7ok say\u0131da yan\u0131t iletilemedi.', empty: '\u00c7ok say\u0131da yan\u0131t bo\u015f \u00e7\u0131kt\u0131.', rules: '\u00c7ok say\u0131da yan\u0131t kesin kurallar\u0131n\u0131zdan birine uymad\u0131.', todo: 'Ne yapmal\u0131: m\u00fc\u015fterilerinize kendiniz yan\u0131t verin, sonra yapay zek\u00e2y\u0131 yeniden a\u00e7\u0131n.', on: 'Yapay zek\u00e2y\u0131 yeniden a\u00e7', busy: 'A\u00e7\u0131l\u0131yor\u2026', no: 'Yapay zek\u00e2 h\u00e2l\u00e2 kapal\u0131. L\u00fctfen tekrar deneyin.' },
+};
+function w1StopWords() { const m = /^([a-z]{2,3})(?:-|$)/i.exec(String((navigator && navigator.language) || '')); return W1_STOP_WORDS[m ? m[1].toLowerCase() : ''] || W1_STOP_WORDS.en; }
+function w1StopShown() { const app = document.getElementById('app'); return !!app && app.style.display !== 'none' && getComputedStyle(app).display !== 'none' && document.visibilityState === 'visible'; }
+function w1StopRender() {
+  const app = document.getElementById('app'); let bar = document.getElementById('w1stop-bar');
+  if (!W1_STOP.state || !app || app.style.display === 'none') { if (bar) bar.remove(); if (app) { app.style.marginTop = ''; app.style.height = ''; } return; }
+  const w = w1StopWords(); const s = W1_STOP.state;
+  if (!bar) { bar = document.createElement('div'); bar.id = 'w1stop-bar'; bar.setAttribute('role', 'alert'); bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:900;box-sizing:border-box;max-height:45vh;overflow:auto;padding:calc(8px + env(safe-area-inset-top, 0px)) 14px 10px;background:#b3261e;color:#fff;font-size:13.5px;line-height:1.35;'; document.body.appendChild(bar); }
+  bar.dir = w === W1_STOP_WORDS.ar ? 'rtl' : 'ltr'; bar.textContent = '';
+  const line = function (text, css) { const d = document.createElement('div'); d.textContent = text; d.style.cssText = css || ''; bar.appendChild(d); return d; };
+  line(w.title, 'font-weight:700;font-size:15px;');
+  const at = new Date(s.at || ''); const why = { failed_sends: w.failed, empty_replies: w.empty, hard_rule_rewrites: w.rules }[s.reason] || '';
+  const second = [isNaN(at.getTime()) ? '' : w.since.replace('{time}', at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })), why].filter(Boolean).join(' ');
+  if (second) line(second);
+  line(w.todo);
+  if (W1_STOP.failed) line(w.no, 'font-weight:600;').id = 'w1stop-no';
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'w1stop-on'; b.textContent = W1_STOP.busy ? w.busy : w.on; b.disabled = W1_STOP.busy; b.onclick = w1StopResume;
+  b.style.cssText = 'min-height:44px;margin-top:6px;padding:8px 16px;border-radius:10px;border:0;background:#fff;color:#8c1d18;font-weight:700;font-size:14px;cursor:pointer;'; bar.appendChild(b);
+  app.style.marginTop = bar.offsetHeight + 'px'; app.style.height = 'calc(100vh - ' + bar.offsetHeight + 'px)';
+}
+async function w1StopRead() {
+  if (!W1_STOP.flag || W1_STOP.reading) return;
+  if (!w1StopShown()) { w1StopRender(); return; }
+  W1_STOP.reading = true;
+  try {
+    const j = await w1BotCall('get'); const s = j && j.aiStopped;   // a failed read keeps what is on screen: the bar never leaves on a guess
+    W1_STOP.state = s && typeof s === 'object' ? { at: String(s.at || ''), reason: String(s.reason || '') } : null;
+    if (!W1_STOP.state) W1_STOP.failed = false;
+  } catch (e) {}
+  W1_STOP.reading = false; w1StopRender();
+}
+async function w1StopResume() {
+  if (W1_STOP.busy) return;
+  W1_STOP.busy = true; W1_STOP.failed = false; w1StopRender();
+  try { await w1BotCall('ai_resume'); } catch (e) {}
+  while (W1_STOP.reading) await new Promise(function (r) { setTimeout(r, 100); });
+  await w1StopRead();   // only the server's own answer takes the bar away
+  W1_STOP.busy = false; W1_STOP.failed = !!W1_STOP.state; w1StopRender();
+}
+(function () {
+  const app = document.getElementById('app'); if (!app) return;
+  let was = app.style.display;
+  new MutationObserver(function () { if (app.style.display !== was) { was = app.style.display; if (was === 'none') { W1_STOP.state = null; w1StopRender(); } else w1StopRead(); } }).observe(app, { attributes: true, attributeFilter: ['style'] });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') w1StopRead(); });
+  window.addEventListener('resize', w1StopRender);
+  W1_STOP.timer = setInterval(w1StopRead, W1_STOP.everyMs);
+})();
+</script>
+<!-- w1-ai-stopped:js:end -->
 <!-- w1-send-to-company:js:start - Order shipping window: send one waiting order to the shipping company, with a preview and one confirm (F3a's doors) -->
 <script>
 // Works inside the order shipping window (W1_OS). Doors: shipping-reads { action:'connections' } -> { connections: [{ id, label, route, state }] }; shipping-carrier-api { action:'createPrepare', connectionId,

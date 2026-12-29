@@ -1,0 +1,112 @@
+// Run with:  node --test tests/ai-stopped-bar.test.mjs
+// Red bar while the server has switched the AI off for this shop (switch W1_STOP, default OFF). The settings door is faked; test data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let chromium = null;
+try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) {
+  try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; }
+}
+const skip = chromium ? false : 'Playwright is not installed';
+let server; let browser; let base;
+test.before(async () => {
+  if (!chromium) return;
+  server = await new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f);
+      if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }); res.end(fs.readFileSync(file));
+    });
+    srv.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+  base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch());
+});
+test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
+
+const STOP = { at: '2026-12-29T15:30:00Z', reason: 'failed_sends' };
+async function open({ flag = true, stopped = STOP, resume = 'ok', size } = {}) {
+  const ctl = { stopped, resume, get: 'ok' }; const sent = []; const errors = [];
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 390, height: 780 } });
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/*', async (route) => {
+    const u = route.request().url(); if (u.startsWith(base)) return route.continue();
+    const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
+    const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', headers: h, body: JSON.stringify(obj) });
+    if (/\/webhook\/seller-bot-settings$/.test(u)) {
+      const b = JSON.parse(route.request().postData() || '{}'); if (!b.action) return json(200, {});
+      sent.push(b);
+      if (b.action === 'get') return ctl.get === 'down' ? route.abort() : json(200, { ok: true, settings: [], aiStopped: ctl.stopped });
+      if (b.action === 'ai_resume') {
+        if (ctl.resume === 'lost') { ctl.stopped = null; return route.abort(); }
+        if (ctl.resume === 'refused') return json(200, { ok: false, error: 'not_now' });
+        ctl.stopped = null; return json(200, { ok: true });
+      }
+      return json(200, { ok: false });
+    }
+    return json(200, []);
+  });
+  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(800);
+  await page.evaluate((fl) => {
+    SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => 'made-up-token';
+    const l = document.getElementById('login-overlay'); if (l) l.remove(); document.querySelectorAll('[id*="land"], [class*="land-"]').forEach((el) => { el.style.display = 'none'; });
+    W1_STOP.flag = fl; document.getElementById('app').style.display = 'flex';
+  }, flag);
+  await page.waitForTimeout(500);
+  const bar = () => page.evaluate(() => { const b = document.getElementById('w1stop-bar'); return b ? b.textContent : null; });
+  const top = () => page.evaluate(() => ({ app: document.getElementById('app').getBoundingClientRect().top, bar: (document.getElementById('w1stop-bar') || { offsetHeight: 0 }).offsetHeight, margin: document.getElementById('app').style.marginTop }));
+  return { page, ctl, sent, errors, bar, top };
+}
+
+test('switch off (the default): no bar and nothing is asked', { skip }, async () => {
+  const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8'); assert.match(src, /const W1_STOP = \{ flag: false,/);
+  const { page, sent, bar, errors } = await open({ flag: false });
+  await page.evaluate(() => w1StopRead()); await page.waitForTimeout(200);
+  assert.equal(await bar(), null); assert.equal(sent.filter((b) => b.action === 'get').length, 0); assert.deepEqual(errors, []); await page.close();
+});
+
+test('stopped shop: a red bar says it is off, that customers get no answer, since when, why and what to do; it does not cover the app', { skip }, async () => {
+  for (const size of [{ width: 390, height: 780 }, { width: 1280, height: 800 }]) {
+    const { page, bar, top, errors } = await open({ size });
+    const text = await bar(); assert.match(text, /The AI is OFF for your shop\. Customers get no answer\./); assert.match(text, /Off since .*2026/); assert.match(text, /could not be delivered/); assert.match(text, /What to do:/);
+    assert.doesNotMatch(text, /still answered/i);
+    const t = await top(); assert.ok(t.bar > 40); assert.ok(Math.abs(t.app - t.bar) < 1, 'the app starts under the bar');
+    assert.equal(await page.evaluate(() => !!document.querySelector('#w1stop-bar .close, #w1stop-bar [aria-label="Close"]')), false);
+    assert.deepEqual(errors, []); await page.close();
+  }
+});
+
+test('not stopped: no bar; a stop that comes later is found, and a failed read never takes the bar away', { skip }, async () => {
+  const { page, ctl, bar, top } = await open({ stopped: null });
+  assert.equal(await bar(), null); assert.equal((await top()).margin, '');
+  ctl.stopped = { at: 'not a time', reason: 'something_new' }; await page.evaluate(() => w1StopRead());
+  const text = await bar(); assert.match(text, /The AI is OFF/); assert.doesNotMatch(text, /since|Invalid/);
+  ctl.get = 'down'; await page.evaluate(() => w1StopRead()); assert.notEqual(await bar(), null);
+  await page.close();
+});
+
+test('the owner turns the AI on again with one tap; the bar leaves only when the server says so', { skip }, async () => {
+  for (const resume of ['ok', 'lost', 'refused']) {
+    const { page, sent, bar, top } = await open({ resume });
+    await page.click('#w1stop-on'); await page.waitForTimeout(700);
+    assert.equal(sent.filter((b) => b.action === 'ai_resume').length, 1);
+    if (resume === 'refused') { assert.match(await bar(), /still off/); assert.equal(await page.evaluate(() => document.getElementById('w1stop-on').disabled), false); }
+    else { assert.equal(await bar(), null); assert.equal((await top()).margin, ''); }
+    await page.close();
+  }
+});
+
+test('Arabic browser: right to left, Arabic words; signing out removes the bar', { skip }, async () => {
+  const { page, bar } = await open({});
+  await page.evaluate(() => { Object.defineProperty(navigator, 'language', { get: () => 'ar-IQ' }); w1StopRender(); });
+  assert.match(await bar(), /\u0627\u0644\u0630\u0643\u0627\u0621/); assert.equal(await page.evaluate(() => document.getElementById('w1stop-bar').dir), 'rtl');
+  await page.evaluate(() => { document.getElementById('app').style.display = 'none'; }); await page.waitForTimeout(100);
+  assert.equal(await bar(), null); await page.close();
+});
