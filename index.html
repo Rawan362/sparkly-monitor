@@ -29536,6 +29536,7 @@ const W1_ACL_WORDS = { en: 'This button is not available yet.', ar: '\u0647\u063
 <!-- w1-agent-card-line:js:end -->
 <!-- w1-ai-stopped:js:start - A red bar while the server has switched the AI off for this shop; it stays until the owner turns the AI on again -->
 <style>
+  body.w1stop { display: flow-root; }   /* or the margin of #app would push the whole page down and make it scroll */
   body.w1stop #app { margin-top: var(--w1stop-h); height: calc(100vh - var(--w1stop-h)); }
   body.w1stop.w1-adm #app { height: calc(100vh - 56px - var(--w1stop-h)); }
 </style>

@@ -79,6 +79,7 @@ test('stopped shop: a red bar says it is off, that customers get no answer, sinc
     const text = await bar(); assert.match(text, /The AI is OFF for your shop\. Customers get no answer\./); assert.match(text, /Off since .*2026/); assert.match(text, /could not be delivered/); assert.match(text, /What to do:/);
     assert.doesNotMatch(text, /still answered/i);
     const t = await top(); assert.ok(t.bar > 40); assert.ok(Math.abs(t.app - t.bar) < 1, 'the app starts under the bar');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true, 'the page does not scroll');
     assert.equal(await page.evaluate(() => !!document.querySelector('#w1stop-bar .close, #w1stop-bar [aria-label="Close"]')), false);
     assert.deepEqual(errors, []); await page.close();
   }
