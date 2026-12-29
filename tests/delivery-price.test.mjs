@@ -49,6 +49,8 @@ async function open({ flag = true, answers = {}, size } = {}) {
       const b = JSON.parse(route.request().postData() || '{}'); if (!b.action) return json(200, {});
       sent.push(b); let a = b.action in answers ? answers[b.action] : def[b.action];
       if (typeof a === 'function') a = a(b); if (a === 'abort') return route.abort();
+      if (a === 'hang') return;
+      if (a && a.wait) { await new Promise((r) => setTimeout(r, a.wait)); a = a.then; }
       return json(200, a || { ok: false, error: 'bad_action' });
     }
     return json(200, []);
@@ -124,4 +126,37 @@ test('a part that is switched off on the server is not shown; a lost save says s
   assert.match(await lost.text('w1dvp-general'), /did not get a confirmation/); assert.doesNotMatch(await lost.text('w1dvp-general'), /Saved\./); await lost.page.close();
   const br = await open({ answers: { productFeeGet: Object.assign({}, FEE, { hasBrackets: true }) } }); await br.product();
   assert.match(await br.text('w1dvp-product'), /by quantity/); assert.equal(await br.page.evaluate(() => !!document.getElementById('w1dvp-psave')), false); await br.page.close();
+});
+
+test('a late answer never lands on another product', { skip }, async () => {
+  const t = await open({ answers: { productFeeSet: (b) => b.confirm ? { wait: 1500, then: { ok: true, undoId: 'p1:x' } } : { ok: false, error: 'needs_confirmation', before: null, after: null } } });
+  await t.product(); await t.put('#w1dvp-phow', 'free'); await t.click('#w1dvp-psave'); await t.page.evaluate(() => document.getElementById('w1dvp-yes').click());
+  await t.page.evaluate(() => openProductForm({ id: 'p2', product_name: 'Other' })); await t.page.waitForTimeout(2200);
+  const text = await t.text('w1dvp-product'); assert.notEqual(text, null); assert.doesNotMatch(text, /Saved\.|Undo/); await t.page.close();
+});
+
+test('one save at a time; no answer is never called "nothing was saved"', { skip }, async () => {
+  const t = await open({ answers: { flatSet: 'hang' } }); await t.general();
+  await t.put('#w1dvp-how', 'one'); await t.put('#w1dvp-amount', '5'); await t.click('#w1dvp-save'); await t.click('#w1dvp-yes');
+  assert.equal(await t.page.evaluate(() => [...document.querySelectorAll('#w1dvp-general [data-w1dvp="form"] button, #w1dvp-general select')].every((e) => e.disabled)), true);
+  await t.page.close();
+  const off = await open({ answers: { flatSet: { ok: false, error: 'not_available' } } }); await off.general();
+  await off.put('#w1dvp-how', 'one'); await off.put('#w1dvp-amount', '5'); await off.click('#w1dvp-save'); await off.click('#w1dvp-yes');
+  assert.match(await off.text('w1dvp-general'), /did not get a confirmation/); assert.doesNotMatch(await off.text('w1dvp-general'), /Nothing was saved/); await off.page.close();
+});
+
+test('the saved way is never replaced on screen by another one; an old card is not left usable', { skip }, async () => {
+  const flat = Object.assign({}, GEN, { type: 'flat', text: '5 AAA per order' });
+  const bad = await open({ answers: { generalGet: flat, flatGet: 'abort' } }); await bad.general();
+  assert.match(await bad.text('w1dvp-general'), /5 AAA per order/); assert.equal(await bad.page.evaluate(() => !!document.getElementById('w1dvp-save')), false); await bad.page.close();
+  const off = await open({ answers: { generalGet: flat, flatGet: { ok: false, error: 'bad_action' } } }); await off.general();
+  assert.equal(await off.page.evaluate(() => document.getElementById('w1dvp-how').value), ''); await off.click('#w1dvp-save'); assert.equal(off.writes().length, 0); await off.page.close();
+  let slow = false; const st = await open({ answers: { generalGet: () => slow ? 'hang' : GEN } }); await st.general(); slow = true;
+  await st.page.evaluate(() => { openShippingWindow('settings'); }); await st.page.waitForTimeout(500); assert.equal(await st.text('w1dvp-general'), null); await st.page.close();
+});
+
+test('a decimal comma is a decimal point only where the device writes it so, and never makes 15 of 1,5', { skip }, async () => {
+  const t = await open(); await t.general();
+  const read = (lang) => t.page.evaluate((l) => { Object.defineProperty(navigator, 'language', { get: () => l, configurable: true }); return [w1DvpNum('1,5'), w1DvpNum('\u0661\u066b\u0665')]; }, lang);
+  assert.deepEqual(await read('fr-FR'), ['1.5', '1.5']); assert.deepEqual(await read('en-US'), ['1,5', '1.5']); await t.page.close();
 });
