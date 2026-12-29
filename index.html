@@ -29618,8 +29618,9 @@ async function w1StopResume() {
 .w1dvp { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); font-size: 14px; color: var(--text); }
 .w1dvp b { display: block; font-size: 15px; } .w1dvp div { margin-top: 6px; }
 .w1dvp label { display: block; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
-.w1dvp select, .w1dvp input { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 4px; font-size: 16px; }
-.w1dvp button { min-height: 44px; margin: 8px 8px 0 0; }
+.w1dvp select, .w1dvp input { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 4px; padding: 8px 12px; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+.w1dvp button { min-height: 44px; margin: 8px 8px 0 0; padding: 8px 18px; font-size: 14px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--w1-edge); border-radius: 10px; cursor: pointer; }
+.w1dvp button:disabled { opacity: .5; }
 .w1dvp .bad { color: var(--w1-danger-text); }
 </style>
 <script>
@@ -29661,6 +29662,7 @@ function w1DvpAsk(card, from, to, note, yes) {
   lock(true);
   w1DvpButton(box, w.yes, 'w1dvp-yes', function () { this.disabled = true; box.textContent = ''; lock(false); yes(); });
   w1DvpButton(box, w.no, 'w1dvp-no', function () { box.textContent = ''; lock(false); });
+  box.scrollIntoView({ block: 'nearest' });   // on a phone the question can be below the fold
 }
 function w1DvpShell(id, title) {
   const card = w1DvpEl('div', '', 'w1dvp'); card.id = id; card.appendChild(w1DvpEl('b', title));
