@@ -29613,7 +29613,7 @@ function w1StopSaid(j) { return j && typeof j.message === 'string' ? j.message.s
 async function w1StopResume() {
   if (W1_STOP.busy) return;
   W1_STOP.busy = true; W1_STOP.failed = false; W1_STOP.note = ''; W1_STOP.turn++; w1StopRender();   // an older read cannot undo what follows
-  const shop = SELLER_CHAT_ID; const gone = function () { if (shop === SELLER_CHAT_ID && document.getElementById('app').style.display !== 'none') return false; W1_STOP.busy = false; return true; };   // another shop or signed out meanwhile
+  const shop = SELLER_CHAT_ID; const gone = function () { if (shop === SELLER_CHAT_ID && document.getElementById('app').style.display !== 'none') return false; W1_STOP.busy = false; w1StopRender(); return true; };   // another shop or signed out meanwhile
   let j = null; try { j = await w1StopCall('guardResume', { confirm: true }); } catch (e) {}
   if (gone()) return;
   await w1StopRead(true);   // only the server's own answer takes the bar away
