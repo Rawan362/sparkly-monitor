@@ -160,3 +160,12 @@ test('a decimal comma is a decimal point only where the device writes it so, and
   const read = (lang) => t.page.evaluate((l) => { Object.defineProperty(navigator, 'language', { get: () => l, configurable: true }); return [w1DvpNum('1,5'), w1DvpNum('\u0661\u066b\u0665')]; }, lang);
   assert.deepEqual(await read('fr-FR'), ['1.5', '1.5']); assert.deepEqual(await read('en-US'), ['1,5', '1.5']); await t.page.close();
 });
+
+test('in another language an unconfirmed or failed save is never called "nothing was saved"', { skip }, async () => {
+  for (const error of ['unconfirmed', 'failed']) {
+    const t = await open({ answers: { flatSet: { ok: false, error, message: 'English server text' } } }); await t.general();
+    await t.page.evaluate(() => { Object.defineProperty(navigator, 'language', { get: () => 'es-ES' }); });
+    await t.put('#w1dvp-how', 'one'); await t.put('#w1dvp-amount', '5'); await t.click('#w1dvp-save'); await t.click('#w1dvp-yes');
+    const text = await t.text('w1dvp-general'); assert.match(text, /No recibimos confirmaci/); assert.doesNotMatch(text, /No se guard|English server text/); await t.page.close();
+  }
+});

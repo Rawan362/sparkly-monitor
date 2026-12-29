@@ -29661,7 +29661,7 @@ function w1DvpNum(v) {
 function w1DvpMsg(card, text, bad) { const m = card.querySelector('[data-w1dvp="msg"]'); m.textContent = text || ''; m.className = bad ? 'bad' : ''; }
 function w1DvpWhy(j) { const w = w1DvpW(); if (j.error === 'lost' || j.error === 'unsure') return w.lost; return w1DvpServer(j.message) || w.failed; }
 // After a yes nobody knows about an answer that did not come, whatever stands in its place: never "nothing was saved".
-function w1DvpSaveWhy(j) { return !j.message || j.error === 'not_available' ? w1DvpW().lost : w1DvpWhy(j); }
+function w1DvpSaveWhy(j) { return !j.message || ['not_available', 'unconfirmed', 'failed'].indexOf(j.error) >= 0 ? w1DvpW().lost : w1DvpWhy(j); }
 function w1DvpLock(card, on) { card.querySelectorAll('[data-w1dvp="form"] input, [data-w1dvp="form"] select, [data-w1dvp="form"] button, [data-w1dvp="after"] button').forEach(function (e) { e.disabled = on; }); }
 // The yes/no question before a change. yes() does the save; the form stays locked until one of the two is tapped.
 function w1DvpAsk(card, from, to, note, yes) {
