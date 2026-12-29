@@ -15074,7 +15074,9 @@ window.editUserMessage = async function(wrapEl) {
 };
 
 function renderBcMessage(text, role, timestamp) {
-  return renderMessageWithActions('bc-messages', text, role, 'business', timestamp);
+  const wrap = renderMessageWithActions('bc-messages', text, role, 'business', timestamp);
+  if (role === 'user') w1AmSaved(wrap, text);   // a saved photo, video or file is shown, not its address
+  return wrap;
 }
 
 function showBcTyping() {
@@ -29301,6 +29303,133 @@ async function w1SfCheck(id) {
 })();
 </script>
 <!-- w1-shipping-first:js:end -->
+<!-- w1-agent-media:js:start - Agent chat: a photo, video or file is shown in the message, live and when the chat is opened again -->
+<script>
+// Only how it is shown. What is sent and what is saved stay as they were: the server saves "<text>\n<sign>ATTACH:<name>|<address>" with the message.
+// Reused from the customer chat: renderAttachmentContent, the photo viewer, and the copy on this device (the server deletes its file after some hours).
+const W1_AM_SAVED = /^([\s\S]*?)\n?(\ud83d\uddbc|\ud83d\udcce|\ud83c\udfa5)\ufe0f?ATTACH:([^\n]*)\|([^|\n]*)$/;
+const W1_AM_URL = /^https:\/\/[^\s"'<>\\&`]+$/;   // no & either: it could stand for a quote inside the picture code of the customer chat
+const W1_AM_WORDS = {
+  en: { lost: 'The upload did not finish. No answer came back, so we cannot tell if this arrived.', unsaved: 'This could not be saved. It will be missing when you open the chat again. "Try again" sends it to the assistant once more.', big: 'This is too big to send here. Please choose a smaller one.', again: 'Try again', gone: 'No longer on the server, and this device has no copy', none: 'This was not saved', open: 'Tap to open', file: 'File', video: 'Video', photo: 'Photo' },
+  ar: { lost: '\u0644\u0645 \u064a\u0643\u062a\u0645\u0644 \u0627\u0644\u0631\u0641\u0639. \u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0643\u0627\u0646 \u0642\u062f \u0648\u0635\u0644.', unsaved: '\u062a\u0639\u0630\u0651\u0631 \u062d\u0641\u0638\u0647. \u0644\u0646 \u064a\u0638\u0647\u0631 \u0639\u0646\u062f \u0641\u062a\u062d \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649. "\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649" \u064a\u0631\u0633\u0644\u0647 \u0625\u0644\u0649 \u0627\u0644\u0645\u0633\u0627\u0639\u062f \u0645\u0631\u0629 \u062b\u0627\u0646\u064a\u0629.', big: '\u0627\u0644\u062d\u062c\u0645 \u0643\u0628\u064a\u0631 \u062c\u062f\u064b\u0627 \u0644\u0644\u0625\u0631\u0633\u0627\u0644 \u0647\u0646\u0627. \u0627\u062e\u062a\u0631 \u0645\u0644\u0641\u064b\u0627 \u0623\u0635\u063a\u0631.', again: '\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649', gone: '\u0644\u0645 \u064a\u0639\u062f \u0645\u0648\u062c\u0648\u062f\u064b\u0627 \u0639\u0644\u0649 \u0627\u0644\u062e\u0627\u062f\u0645\u060c \u0648\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u0633\u062e\u0629 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632', none: '\u0644\u0645 \u064a\u064f\u062d\u0641\u0638', open: '\u0627\u0636\u063a\u0637 \u0644\u0644\u0641\u062a\u062d', file: '\u0645\u0644\u0641', video: '\u0641\u064a\u062f\u064a\u0648', photo: '\u0635\u0648\u0631\u0629' },
+  es: { lost: 'La subida no termin\u00f3. No lleg\u00f3 respuesta, as\u00ed que no sabemos si esto lleg\u00f3.', unsaved: 'No se pudo guardar. No aparecer\u00e1 cuando vuelvas a abrir el chat. "Intentar de nuevo" lo env\u00eda otra vez al asistente.', big: 'Es demasiado grande para enviarlo aqu\u00ed. Elige uno m\u00e1s peque\u00f1o.', again: 'Intentar de nuevo', gone: 'Ya no est\u00e1 en el servidor y este dispositivo no tiene copia', none: 'Esto no se guard\u00f3', open: 'Toca para abrir', file: 'Archivo', video: 'V\u00eddeo', photo: 'Foto' },
+  fr: { lost: 'L\'envoi ne s\'est pas termin\u00e9. Aucune r\u00e9ponse n\'est arriv\u00e9e, nous ne savons donc pas si cela est arriv\u00e9.', unsaved: 'Impossible de l\'enregistrer. Il n\'appara\u00eetra pas quand vous rouvrirez la discussion. \u00ab R\u00e9essayer \u00bb l\'envoie encore une fois \u00e0 l\'assistant.', big: 'C\'est trop lourd pour \u00eatre envoy\u00e9 ici. Choisissez un fichier plus petit.', again: 'R\u00e9essayer', gone: 'N\'est plus sur le serveur, et cet appareil n\'a pas de copie', none: 'Non enregistr\u00e9', open: 'Touchez pour ouvrir', file: 'Fichier', video: 'Vid\u00e9o', photo: 'Photo' },
+  tr: { lost: 'Y\u00fckleme tamamlanmad\u0131. Yan\u0131t gelmedi, bu y\u00fczden ula\u015f\u0131p ula\u015fmad\u0131\u011f\u0131n\u0131 bilmiyoruz.', unsaved: 'Kaydedilemedi. Sohbeti yeniden a\u00e7t\u0131\u011f\u0131n\u0131zda g\u00f6r\u00fcnmeyecek. "Tekrar dene" bunu asistana bir kez daha g\u00f6nderir.', big: 'Buradan g\u00f6ndermek i\u00e7in \u00e7ok b\u00fcy\u00fck. L\u00fctfen daha k\u00fc\u00e7\u00fck bir dosya se\u00e7in.', again: 'Tekrar dene', gone: 'Art\u0131k sunucuda yok ve bu cihazda kopyas\u0131 yok', none: 'Bu kaydedilmedi', open: 'A\u00e7mak i\u00e7in dokunun', file: 'Dosya', video: 'Video', photo: 'Foto\u011fraf' }
+};
+function w1AmT(k) { return (W1_AM_WORDS[currentLang] || W1_AM_WORDS.en)[k]; }
+async function w1AmBlob(dataUrl) { return (await fetch(dataUrl)).blob(); }
+// The file card of the customer chat. Its title is set as text: a file name is never put into the page as code.
+function w1AmCard(box, name, sub, tap) {
+  box.innerHTML = renderAttachmentContent('\ud83d\udcc4 File: File | #'); const a = box.querySelector('a'); a.removeAttribute('onclick'); a.querySelector('.msg-attachment-title').textContent = name; const s = a.querySelector('.msg-attachment-sub'); s.textContent = sub;
+  if (tap) a.onclick = function () { tap(function (t) { s.textContent = t; }); }; else a.style.cursor = 'default';
+}
+// a = { kind, name, url (saved address) or src (the staged file, a data address) }
+function w1AmDraw(box, a) {
+  const url = a.url; box.textContent = '';
+  if (!url && !a.src) { w1AmCard(box, a.name, w1AmT('none')); return; }
+  if (a.kind === 'image') {
+    if (url) { box.innerHTML = renderAttachmentContent('\ud83d\uddbc\ufe0f Photo: ' + url); } else { box.innerHTML = '<div class="msg-attachment-photo"><img></div>'; box.querySelector('img').src = a.src; }
+    const img = box.querySelector('img'); img.alt = w1AmT('photo'); img.style.cursor = 'pointer'; img.removeAttribute('onerror');
+    img.onerror = async function () { img.onerror = null; const b = url ? await getLocalMediaBlob(url) : null; if (b) img.src = URL.createObjectURL(b); else w1AmCard(box, w1AmT('photo'), w1AmT('gone')); };
+    img.onclick = function (e) { e.stopPropagation(); openPhotoViewer(img.src); }; return;
+  }
+  if (a.kind === 'video') {
+    box.innerHTML = url ? renderAttachmentContent('\ud83c\udfa5 Video: ' + url) : '<div class="msg-attachment-photo"><video controls style="max-width:220px;border-radius:10px;display:block;"></video></div>'; const v = box.querySelector('video'); v.playsInline = true;
+    v.onerror = async function () { v.onerror = null; const b = url ? await getLocalMediaBlob(url) : null; if (b) v.src = URL.createObjectURL(b); else if (url) w1AmCard(box, a.name, w1AmT('gone')); };
+    if (!url) w1AmBlob(a.src).then(function (b) { v.src = URL.createObjectURL(b); }, function () { v.src = a.src; }); return;
+  }
+  w1AmCard(box, a.name, w1AmT('open'), async function (say) {
+    let b = null; try { if (url) { const r = await fetch(url); if (r.ok) { b = await r.blob(); cacheMediaLocally(url, b); } } else b = await w1AmBlob(a.src); } catch (e) { b = null; }
+    if (!b && url) b = await getLocalMediaBlob(url); if (!b) { say(w1AmT('gone')); return; } say(w1AmT('open')); await w1AmOpen(b, a.name);
+  });
+}
+// A file opens inside the photo viewer (same window, same close button) when this device can show it there; else it is saved to the device, as in the customer chat.
+async function w1AmOpen(blob, name) {
+  const ext = (/\.([a-z0-9]+)$/i.exec(name) || ['', ''])[1].toLowerCase(); let el = null;
+  if (/^(jpe?g|png|gif|webp)$/.test(ext)) { openPhotoViewer(URL.createObjectURL(blob)); return; }
+  const onlyFirstPage = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // such a device shows one page of a PDF inside a page
+  if (ext === 'pdf' && navigator.pdfViewerEnabled && !onlyFirstPage) { el = document.createElement('iframe'); el.src = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })); el.title = name; }
+  else if (/^(txt|csv|tsv)$/.test(ext)) { el = document.createElement('pre'); el.textContent = await blob.text(); el.onclick = function (e) { e.stopPropagation(); }; }
+  if (!el) { triggerBlobDownload(blob, name); return; }
+  closePhotoViewer(); el.id = 'w1am-file'; document.getElementById('photo-viewer-img').style.display = 'none'; const o = document.getElementById('photo-viewer-overlay'); o.appendChild(el); o.classList.add('open');
+}
+(function () { const close = window.closePhotoViewer; window.closePhotoViewer = function () { const f = document.getElementById('w1am-file'); if (f) f.remove(); document.getElementById('photo-viewer-img').style.display = ''; return close.apply(this, arguments); }; })();
+function w1AmShow(wrap, text, a) {
+  const bubble = wrap.querySelector('.ob-msg'); bubble.textContent = ''; const box = document.createElement('div'); box.className = 'w1am-box'; bubble.appendChild(box);
+  if (text) { const t = document.createElement('div'); t.className = 'w1am-text'; t.textContent = text; bubble.appendChild(t); }
+  const list = wrap.parentElement; const end = function () { if (list && !list.w1amMoved) list.scrollTop = list.scrollHeight; };   // a picture gets its height late: the newest message stays in view
+  if (list) { if (!list.w1amSeen) { list.w1amSeen = true; ['wheel', 'touchmove', 'pointerdown'].forEach(function (n) { list.addEventListener(n, function () { list.w1amMoved = true; }, { passive: true }); }); } list.w1amMoved = false; }
+  box.addEventListener('load', end, true); box.addEventListener('loadedmetadata', end, true); w1AmDraw(box, a); end();
+}
+// A message of the seller as it was saved.
+function w1AmSaved(wrap, text) {
+  const m = W1_AM_SAVED.exec(String(text || '')); if (!m) return; const kind = m[2] === '\ud83d\uddbc' ? 'image' : m[2] === '\ud83c\udfa5' ? 'video' : 'document'; const word = w1AmT(kind === 'image' ? 'photo' : kind === 'video' ? 'video' : 'file');
+  const url = m[4].trim().replace(/ /g, '%20'); w1AmShow(wrap, m[1], { kind: kind, name: kind === 'image' ? word : m[3].trim() || word, url: W1_AM_URL.test(url) ? url : '' });
+}
+function w1AmStaged(wrap, text, f) { w1AmShow(wrap, text, { kind: f.kind, name: f.fileName || w1AmT(f.kind === 'video' ? 'video' : 'file'), src: f.dataUrl }); }
+// The address came back: the picture stays as it is, and this device keeps its copy under that address.
+async function w1AmKept(url, f) { try { if (W1_AM_URL.test(url)) await cacheMediaLocally(url, await w1AmBlob(f.dataUrl)); } catch (e) { /* the server still has it */ } }
+function w1AmNoteOff(wrap) { const n = wrap && wrap.querySelector('.w1am-note'); if (n) n.remove(); }
+function w1AmFailed(wrap, text, f, why) {
+  w1AmNoteOff(wrap); const n = document.createElement('div'); n.className = 'w1am-note'; n.setAttribute('role', 'status'); const t = document.createElement('div'); t.textContent = w1AmT(why); n.appendChild(t);
+  if (why !== 'big') { const b = document.createElement('button'); b.type = 'button'; b.textContent = w1AmT('again'); b.onclick = function () { if (document.getElementById('bc-send-btn').disabled) return; w1AmNoteOff(wrap); return window.sendBusinessChatTurn(text, f, wrap); }; n.appendChild(b); }
+  wrap.querySelector('.ob-msg').after(n); n.scrollIntoView({ block: 'nearest' });
+}
+// A message with a file: shown at once, then sent as before. The older turn itself is not changed; a message of only text still goes through it.
+async function w1AmTurn(userText, attachment, userMsgEl) {
+  let httpStatus = 0; let answered = false;
+  showBcTyping();
+  document.getElementById('bc-send-btn').disabled = true;
+  try {
+    const payload = { chatId: SELLER_CHAT_ID, userText, chatHistory: bcHistory, conversationId: activeConversationId };
+    try { const authToken = await getValidAuthToken(); if (authToken) payload.token = authToken; } catch (e) { /* the older door ignores the token; send without it */ }
+    if (attachment) {   // the same request as the older turn
+      payload.attachmentBase64 = attachment.dataUrl;
+      payload.attachmentMimeType = attachment.mimeType;
+      payload.attachmentKind = attachment.kind;
+      payload.attachmentFileName = attachment.fileName;
+    }
+    const res = await fetch(BUSINESS_CHAT_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    httpStatus = res.status;
+    const data = await res.json();
+    if (attachment && !data.reply && !data.attachmentUrl) throw new Error('no answer');
+    answered = true;
+    hideBcTyping();
+    renderBcMessage(data.reply || '...', 'assistant');
+    bcHistory = data.chatHistory || [];
+    // The message already shows the file; the address that comes back only lets this device keep its copy.
+    if (attachment && userMsgEl) { if (data.attachmentUrl) w1AmKept(data.attachmentUrl, attachment); else w1AmFailed(userMsgEl, userText, attachment, 'unsaved'); }
+    if (activeConversationId) await loadBusinessChatConversationList(); // refresh title/order after first message
+  } catch (e) {
+    hideBcTyping();
+    if (attachment && userMsgEl && !answered) w1AmFailed(userMsgEl, userText, attachment, httpStatus === 413 ? 'big' : 'lost');
+    else renderBcMessage('Something went wrong \u2014 please try again.', 'assistant');
+    debugLog('w1AmTurn failed: ' + (e && e.message));
+  } finally {
+    document.getElementById('bc-send-btn').disabled = false;
+  }
+}
+(function () {
+  const inner = window.sendBusinessChatTurn;
+  window.sendBusinessChatTurn = function (userText, attachment, userMsgEl) {
+    if (!attachment || !userMsgEl) return inner.apply(this, arguments);
+    if (!userMsgEl.querySelector('.w1am-box')) w1AmStaged(userMsgEl, userText, attachment);
+    return w1AmTurn(userText, attachment, userMsgEl);
+  };
+})();
+</script>
+<style>
+  .w1am-box { white-space: normal; } .w1am-box video { max-height: 260px; } .w1am-text { margin-top: 8px; }
+  .w1am-box .msg-attachment-title { overflow-wrap: anywhere; }
+  .w1am-note { font-size: 13px; line-height: 1.45; color: var(--text); margin: 4px 0 6px; } .w1am-note button { min-height: 44px; padding: 0 16px; margin-top: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+  #w1am-file { width: 100%; height: calc(100% - 50px); margin-top: 50px; border: 0; border-radius: 6px; background: #fff; color: #111; } pre#w1am-file { overflow: auto; padding: 14px; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin-bottom: 0; }
+  #photo-viewer-close { z-index: 1; }
+</style>
+<!-- w1-agent-media:js:end -->
 <!-- w1-agent-files:js:start - Agent chat: a file for an Inbox answer, the invoice logo, the WhatsApp profile photo; and a download of the seller's own data -->
 <script>
 // Cards from the Agent (switch W1_AF; OFF: nothing is shown and nothing is called):
