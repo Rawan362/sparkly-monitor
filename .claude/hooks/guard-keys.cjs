@@ -10,9 +10,16 @@ try {
 }
 const command = input.tool_input?.command ?? '';
 if (!/\bgit\s+(-C\s+\S+\s+)?push\b/.test(command)) process.exit(0);
-const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+const project = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+// the folder the push runs in: `cd there && git push` and `git -C there push` push that tree, not the project's
+let dir = input.cwd || project;
+for (const m of command.matchAll(/(?:^|[;&|(]\s*)cd\s+("[^"]+"|'[^']+'|[^\s;&|)]+)|\bgit\s+-C\s+("[^"]+"|'[^']+'|\S+)/g))
+  dir = path.resolve(dir, (m[1] ?? m[2]).replace(/^["']|["']$/g, ''));
 try {
-  execFileSync('node', [path.join(root, 'scripts', 'security', 'check-secrets.cjs')], { cwd: root, stdio: 'pipe' });
+  execFileSync('node', [path.join(project, 'scripts', 'security', 'check-secrets.cjs'), '--branches'], {
+    cwd: dir,
+    stdio: 'pipe'
+  });
 } catch (e) {
   process.stderr.write(`Push blocked.\n${e.stderr ?? e.message}`);
   process.exit(2);

@@ -4,6 +4,8 @@
  *
  *   node scripts/security/check-secrets.cjs                  tracked files + commits not pushed yet
  *   node scripts/security/check-secrets.cjs --range A..B     tracked files + the commits of that range (CI)
+ *   node scripts/security/check-secrets.cjs --push           git's pre-push: every branch being pushed, as git names it on stdin
+ *   node scripts/security/check-secrets.cjs --branches       every local branch's commits not pushed yet
  *
  * A value that is plainly made up (holds "test", "fake", "example", "1234" and the like) passes. Anything else that is not a real key goes into
  * allowed-keys.json as {"file", "hash"} with the hash this script prints; never put the value anywhere.
@@ -87,11 +89,22 @@ function main(argv, root = process.cwd()) {
     for (const f of find(text)) if (!ok(file, f.hash)) found.push({ ...f, file });
   }
   const at = argv.indexOf('--range');
-  const range = at >= 0 ? [argv[at + 1]] : ['HEAD', '--not', '--remotes'];
-  const log = git('log', '-p', '--no-color', '--unified=0', '--format=%x01%h', ...range, '--');
+  let range = at >= 0 ? [argv[at + 1]] : ['HEAD', '--not', '--remotes'];
+  if (argv.includes('--branches')) range = ['HEAD', '--branches', '--not', '--remotes'];
+  if (argv.includes('--push')) {
+    // "<local ref> <local sha> <remote ref> <remote sha>" per ref; an all-zero local sha deletes a branch and adds nothing
+    const tips = fs
+      .readFileSync(0, 'utf8')
+      .split('\n')
+      .map((l) => l.split(' ')[1])
+      .filter((sha) => sha && !/^0+$/.test(sha));
+    if (tips.length) range = [...tips, '--not', '--remotes'];
+  }
+  // --cc: also what was written while a merge was resolved
+  const log = git('log', '-p', '--cc', '--no-color', '--unified=0', '--format=%x01%h', ...range, '--');
   for (const commit of log.split('\x01').slice(1)) {
     const id = commit.slice(0, commit.indexOf('\n'));
-    for (const part of commit.split('\ndiff --git ').slice(1)) {
+    for (const part of commit.split(/\ndiff --(?:git|cc|combined) /).slice(1)) {
       const file = /^\+\+\+ b\/(.*)$/m.exec(part)?.[1];
       if (!file) continue;
       const added = part.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++ '));
