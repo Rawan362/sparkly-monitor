@@ -148,3 +148,14 @@ test('several files: a refused one keeps its reason, the other is not uploaded t
   assert.equal(await y.page.locator('.w1mf-item').count(), 10); assert.match(await chatText(y.page), /at most 10 files/);
   await y.page.close();
 });
+
+test('too big: the size and today\u2019s real limit are said, nothing is uploaded; processing is waited for', { skip }, async () => {
+  const { page, adsCalls } = await start(false);
+  await page.setInputFiles('[data-w1aa="file"]', { name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(9 * 1024 * 1024) });
+  await page.waitForFunction(() => /MB/.test(document.querySelector('[data-card="attach_request"] .w1at-msg').textContent));
+  assert.equal(await page.evaluate(() => document.querySelector('[data-card="attach_request"] .w1at-msg').textContent), 'This photo is 9 MB. Today the most is 8 MB.');
+  assert.equal(adsCalls.length, 0);
+  assert.match(await page.evaluate(() => w1MfTooBig({ type: 'video/mp4', size: 85 * 1024 * 1024 })), /This video is 85 MB\. Today the most is 30 MB\./);
+  assert.ok(await page.evaluate(() => W1_CC_DOOR.media.pollMax >= 1200));
+  await page.close();
+});
