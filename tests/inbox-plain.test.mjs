@@ -58,7 +58,7 @@ test('ON: the customer\u2019s words, the answer and what to do; no system text',
   for (const part of ['What the customer wrote:\nTest words [ok]', 'What the AI answered:\nTest answer\n', 'Rule: Test topic', 'What you need to do:\nChoose below']) assert.ok(text.includes(part), part + ' / ' + text);
   assert.doesNotMatch(text, /SYSTEM|ORDER_CONFIRMED|was broken/);
   const held = await detail(p, { ...CARD, meta: { ...CARD.meta, held: true } });
-  assert.match(held, /held back/);
+  assert.match(held, /held back/); assert.match(held, /Open the chat and answer the customer\./); assert.doesNotMatch(held, /Choose below/);
   const plain = await detail(p, { ...CARD, meta: { ...CARD.meta, held: true, breaks: [] } }); assert.match(plain, /Open the chat and answer the customer\./);
   const whole = await p.evaluate((c) => { openInboxDetail(c); return document.getElementById('inbox-detail').textContent; }, CARD);
   assert.doesNotMatch(whole, /SYSTEM NOTE|ORDER_CONFIRMED/);

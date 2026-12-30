@@ -30773,7 +30773,7 @@ function w1IpDetail(q) {
   const got = m.held ? T.held : w1IpClean(m.final_text); if (got) out.push('', T.answered + ':', got);
   const rules = (Array.isArray(m.breaks) ? m.breaks : []).map(function (b) { return w1IpClean(b && b.topic); }).filter(Boolean);
   if (rules.length) out.push('', T.rule + ': ' + rules.join(', '));
-  out.push('', T.todo + ':', Array.isArray(m.breaks) && m.breaks.length ? T.choose : (m.held ? T.answer : T.check));
+  out.push('', T.todo + ':', m.held ? T.answer : (Array.isArray(m.breaks) && m.breaks.length ? T.choose : T.check));
   return out.join('\n');
 }
 // The quiet "AI log": answers repaired before sending. The button shows only when the server answers the action.
