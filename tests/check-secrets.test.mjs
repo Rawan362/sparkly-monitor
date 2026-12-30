@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
+// inside a git hook GIT_DIR points at the real repository; the git commands below must never reach it
+for (const k of Object.keys(process.env)) if (k.startsWith('GIT_')) delete process.env[k];
+
 const { find } = createRequire(import.meta.url)('../scripts/security/check-secrets.cjs');
 const mixed = 'q7Rk2LmZ9xWv4TnB6cYd8HsJ3pGf5VaE';
 const jwt = role => ['{"alg":"HS256"}', `{"role":"${role}"}`, 'signature-of-this-token'].map(p => Buffer.from(p).toString('base64url')).join('.');
