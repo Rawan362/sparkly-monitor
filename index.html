@@ -31056,30 +31056,34 @@ async function w1BuSend(job) {
   };
   async function big(file, box, alive, say, run) {
     if (W1_BU.job) { say(w1BuWords().other); return null; }   // one at a time
-    const job = W1_BU.job = { file: null, piece: 0, box: box, alive: alive }; const was = M.maxVideoMB;
+    const job = W1_BU.job = { file: null, piece: 0, box: box, alive: alive }; const was = M.maxVideoMB; const wasPhoto = M.maxImageMB;
     try {
       const l = await w1BuLimits();
       if (!alive()) return null;
       if (!l) return await run();
+      if (/^image\//.test(file.type)) {   // a photo goes the usual way; only the limit is the server's (null = Facebook answers)
+        if (l.image && l.image.maxBytes !== undefined) M.maxImageMB = l.image.maxBytes === null ? Infinity : Number(l.image.maxBytes) / 1048576;
+        return await run();
+      }
       const T = w1BuWords(); const ext = String(file.name || '').split('.').pop().toLowerCase();
       if (l.video.types.indexOf(ext) < 0) { say(T.type); return null; }
       const max = l.video.maxBytes === null ? Infinity : Number(l.video.maxBytes);
       if (file.size > max) { say(T.big.replace('{size}', Math.ceil(file.size / 1048576 * 10) / 10).replace('{max}', Math.floor(max / 1048576))); return null; }
       job.file = file; job.piece = Number(l.pieceBytes); M.maxVideoMB = Infinity;
       return await run();
-    } finally { M.maxVideoMB = was; W1_BU.job = null; }
+    } finally { M.maxVideoMB = was; M.maxImageMB = wasPhoto; W1_BU.job = null; }
   }
   const agent = window.w1AaUpload;
   window.w1AaUpload = async function (file, kind, msg) {
     const args = arguments; const self = this; const run = function () { return agent.apply(self, args); };
-    if (!W1_BU.flag || !/^video\//.test(file.type)) return run();
+    if (!W1_BU.flag || !/^(video|image)\//.test(file.type)) return run();
     return big(file, function () { return msg; }, function () { return msg.isConnected; }, function (t) { msg.className = 'w1at-msg bad'; msg.textContent = t; }, run);
   };
   const chat = window.w1CcUpload;
   window.w1CcUpload = async function (f) {
     const args = arguments; const self = this; const run = function () { return chat.apply(self, args); };
     const file = f && f.files && f.files[0];
-    if (!W1_BU.flag || !file || !/^video\//.test(file.type) || W1_CC.busy) return run();
+    if (!W1_BU.flag || !file || !/^(video|image)\//.test(file.type) || W1_CC.busy) return run();
     const at = W1_CC.run || 0;
     const kept = function () { return chat.call(self, { files: [file] }); };   // the input may be cleared while the server is asked
     return big(file, function () { return document.getElementById('w1-cc-media-state'); }, function () { return (W1_CC.run || 0) === at; }, w1CcMediaMsg, kept);

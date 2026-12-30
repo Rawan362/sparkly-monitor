@@ -173,3 +173,13 @@ test('a busy server: the same photo is sent again, only with the switch on', { s
   assert.equal(await x.page.evaluate(async () => { W1_BU.flag = true; return (await w1CcPost('upload_media', {})).media.id; }), 'p1'); assert.equal(n, 3);
   await x.page.close();
 });
+
+test('photo limit comes from the server too', { skip }, async () => {
+  const x = await start(false);
+  await x.page.evaluate(() => { W1_BU.flag = true; });
+  await x.page.route(await x.page.evaluate(() => W1_CC_DOOR.url), (route) => { const b = route.request().postDataJSON(); route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b.action === 'upload_limits' ? { ok: true, pieceBytes: 1000, video: { types: ['mp4'], maxBytes: null }, image: { types: ['png'], maxBytes: 30 * 1048576 } } : { ok: true, media: { id: 'ph9', kind: 'image', state: 'ready' } }) }); });
+  const run = (mb) => x.page.evaluate(async (n) => { const box = document.createElement('div'); document.body.appendChild(box); const r = await w1AaUpload(new File([new Uint8Array(n * 1048576)], 'p.png', { type: 'image/png' }), 'picture', box); return [r, box.textContent, W1_CC_DOOR.media.maxImageMB]; }, mb);
+  const ok = await run(9); assert.equal(ok[0], 'ph9'); assert.equal(ok[2], 8);
+  const no = await run(31); assert.equal(no[0], null); assert.match(no[1], /31 MB, too big\. Today the most is 30 MB/);
+  await x.page.close();
+});
