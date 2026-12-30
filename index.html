@@ -30856,15 +30856,36 @@ const W1_MF_TEXT = {
 };
 function w1MfWords() { return W1_MF_TEXT[typeof currentLang === 'string' && W1_MF_TEXT[currentLang] ? currentLang : 'en']; }
 const W1_MF_LINE = /^media id ([A-Za-z0-9_-]{1,100}) \((picture|video)\)[ \t]*$/gm;
+// Name and a small picture are kept on this device, per shop, so they are still there after a reload (the newest 30).
+function w1MfKey() { return 'w1mf_seen_' + SELLER_CHAT_ID; }
+function w1MfStored() { try { return JSON.parse(localStorage.getItem(w1MfKey()) || '{}') || {}; } catch (e) { return {}; } }
+function w1MfFind(id) { return W1_MF.seen[id] || w1MfStored()[id] || null; }
+function w1MfKeep(id, a) {
+  W1_MF.seen[id] = a;
+  try { const all = w1MfStored(); delete all[id]; all[id] = a; const keys = Object.keys(all); keys.slice(0, Math.max(0, keys.length - 30)).forEach(function (k) { delete all[k]; }); localStorage.setItem(w1MfKey(), JSON.stringify(all)); } catch (e) { /* kept for this visit only */ }
+}
+async function w1MfThumb(file) {
+  if (!/^image\//.test(file.type)) return '';
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, 180 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close(); return c.toDataURL('image/jpeg', 0.7);
+  } catch (e) { return ''; }
+}
 // Her own saved message keeps the line (the Agent reads it). On screen the line is replaced by the picture and its name.
 function w1MfShow(wrap, text) {
   const found = Array.from(String(text || '').matchAll(W1_MF_LINE)); const bubble = found.length && wrap && wrap.querySelector('.ob-msg'); if (!bubble) return;
   const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(/\n{2,}/g, '\n').trim(); bubble.textContent = '';
+  const names = [];
   found.forEach(function (f) {
-    const kind = f[2]; const a = W1_MF.seen[f[1]]; const row = document.createElement('div'); row.className = 'w1mf-sent';
-    if (a && a.url) { const m = document.createElement(kind === 'video' ? 'video' : 'img'); m.src = a.url; if (kind === 'video') { m.muted = true; m.playsInline = true; m.preload = 'metadata'; } m.style.cssText = 'display:block;max-width:180px;max-height:180px;border-radius:10px;'; row.appendChild(m); }
-    const t = document.createElement('div'); t.dir = 'auto'; t.textContent = (a && a.name) || (kind === 'video' ? T.video : T.photo); row.appendChild(t); bubble.appendChild(row);
+    const a = w1MfFind(f[1]); const row = document.createElement('div'); row.className = 'w1mf-sent';
+    if (a && /^data:image\/jpeg;base64,/.test(a.thumb || '')) { const m = document.createElement('img'); m.src = a.thumb; m.alt = ''; m.style.cssText = 'display:block;max-width:180px;max-height:180px;border-radius:10px;'; row.appendChild(m); }
+    const t = document.createElement('div'); t.dir = 'auto'; t.style.overflowWrap = 'anywhere'; t.textContent = (a && a.name) || (f[2] === 'video' ? T.video : T.photo); names.push(t.textContent); row.appendChild(t); bubble.appendChild(row);
   });
+  // Copy gives what she sees; Edit would put the id into the text box, so it is not offered here. Retry still sends the saved text.
+  const copy = wrap.querySelector('.msg-action-btn[title="Copy"]');
+  if (copy) copy.onclick = function () { navigator.clipboard.writeText(names.concat(rest ? [rest] : []).join('\n')).catch(function () {}); };
+  const edit = wrap.querySelector('.msg-action-btn[title="Edit"]'); if (edit) edit.remove();
   if (rest) { const t = document.createElement('div'); t.textContent = rest; bubble.appendChild(t); }
 }
 function w1MfCard(c) {
@@ -30881,11 +30902,12 @@ function w1MfCard(c) {
   let items = [];
   const redraw = function () { send.style.display = items.length ? '' : 'none'; if (items.length) pick.textContent = T.add; };
   const add = function (file) {
+    if (items.some(function (i) { return i.file.name === file.name && i.file.size === file.size && i.file.lastModified === file.lastModified; })) return;   // the same file once
     const url = URL.createObjectURL(file); const video = /^video\//.test(file.type);
     const row = w1AtEl('div', '', ''); row.className = 'w1mf-item'; row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0;';
     const thumb = document.createElement(video ? 'video' : 'img'); thumb.src = url; if (video) { thumb.muted = true; thumb.preload = 'metadata'; } thumb.style.cssText = 'width:48px;height:48px;object-fit:cover;border-radius:8px;flex:none;';
     const mid = w1AtEl('div', '', ''); mid.style.cssText = 'flex:1;min-width:0;';
-    const name = w1AtEl('div', file.name.slice(0, 80), ''); name.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; name.dir = 'auto';
+    const name = w1AtEl('div', file.name.slice(0, 80), ''); name.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;'; name.dir = 'auto';
     const state = w1AtEl('div', T.waiting, 'w1at-msg'); mid.appendChild(name); mid.appendChild(state);
     const x = w1AtEl('button', '\u2715', ''); x.type = 'button'; x.setAttribute('aria-label', T.remove); x.style.cssText = 'min-width:44px;min-height:44px;flex:none;';
     const item = { file: file, url: url, id: '', row: row, state: state, x: x };
@@ -30899,7 +30921,7 @@ function w1MfCard(c) {
     f.value = ''; redraw();
   });
   send.onclick = async function () {
-    if (W1_AA.busy || !items.length) return; W1_AA.busy = true; send.disabled = true; pick.disabled = true; msg.textContent = '';
+    if (W1_AA.busy || !items.length) return; W1_AA.busy = true; send.disabled = true; pick.disabled = true; msg.textContent = ''; items.forEach(function (i) { i.x.disabled = true; });
     const chat = activeConversationId; const here = function () { return activeConversationId === chat && card.isConnected; };
     try {
       let failed = 0;
@@ -30914,16 +30936,16 @@ function w1MfCard(c) {
       while (W1_AT.busy && here()) await new Promise(function (ok) { setTimeout(ok, 200); });
       if (!here()) { const m = document.getElementById('bc-messages'); if (m) { m.appendChild(w1AtEl('div', W1_AF_TEXT.moved, 'w1at-note')); w1AtScroll(); } return; }
       const lines = ready.map(function (i) { return 'media id ' + i.id + ' (' + (/^video\//.test(i.file.type) ? 'video' : 'picture') + ')'; });
-      btns.style.display = 'none'; list.style.display = 'none';
+      btns.style.display = 'none'; list.style.display = 'none'; list.textContent = ''; items.forEach(function (i) { URL.revokeObjectURL(i.url); });
       W1_AT.extra = { mediaId: ready[0].id, mediaKind: /^video\//.test(ready[0].file.type) ? 'video' : 'picture' }; await w1AaSay(lines.join('\n'));
-    } finally { W1_AA.busy = false; send.disabled = false; pick.disabled = false; W1_AT.extra = null; }
+    } finally { W1_AA.busy = false; send.disabled = false; pick.disabled = false; items.forEach(function (i) { i.x.disabled = false; }); W1_AT.extra = null; }
   };
   btns.appendChild(pick); btns.appendChild(send); card.appendChild(btns); card.appendChild(msg); return card;
 }
 (function () {
   const render = window.renderBcMessage; const upload = window.w1AaUpload; const card = window.w1AaAttachCard;
   window.renderBcMessage = function (text, role) { const wrap = render.apply(this, arguments); if (role === 'user') w1MfShow(wrap, text); return wrap; };
-  window.w1AaUpload = async function (file) { const id = await upload.apply(this, arguments); if (id) W1_MF.seen[id] = { url: URL.createObjectURL(file), name: String(file.name || '').slice(0, 80) }; return id; };
+  window.w1AaUpload = async function (file) { const id = await upload.apply(this, arguments); if (id) w1MfKeep(id, { thumb: await w1MfThumb(file), name: String(file.name || '').slice(0, 80) }); return id; };
   window.w1AaAttachCard = function (c) { return W1_MF.flag ? w1MfCard(c) : card.apply(this, arguments); };
 })();
 </script>

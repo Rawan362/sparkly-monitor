@@ -101,6 +101,15 @@ test('one file: her message shows the picture and its name; the Agent still gets
   assert.match(await mine(page), /pump\.png/); assert.doesNotMatch(await chatText(page), /media id|abcdef0123/);
   await page.waitForTimeout(300);
   assert.ok(JSON.stringify(door[1]).includes(ID(1)));
+  // Copy and Edit never bring the id back; the name and picture are still there after a reload of the screen.
+  const last = await page.evaluate(async (id) => {
+    let copied = ''; navigator.clipboard.writeText = async (v) => { copied = v; };
+    W1_MF.seen = {}; renderBcMessage('media id ' + id + ' (picture)', 'user');
+    const w = [...document.querySelectorAll('#bc-messages .msg-wrap.user')].pop();
+    w.querySelector('.msg-action-btn[title="Copy"]').click();
+    return { copied, edit: !!w.querySelector('.msg-action-btn[title="Edit"]'), text: w.querySelector('.ob-msg').textContent, img: !!w.querySelector('.ob-msg img') };
+  }, ID(1));
+  assert.deepEqual(last, { copied: 'pump.png', edit: false, text: 'pump.png', img: true });
   await page.evaluate(() => { renderBcMessage('media id abcdef0123456789abcdef0123456789 (video)', 'user'); });
   assert.match(await mine(page), /Video/); assert.doesNotMatch(await mine(page), /abcdef|media id/);
   await page.close();
