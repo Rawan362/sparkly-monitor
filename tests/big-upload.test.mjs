@@ -99,7 +99,7 @@ const VIDEO = { name: 'long.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(SI
 function bigDoor(log, opts) {
   let fail = opts.fail || 0;
   return (b) => {
-    if (b.action === 'upload_limits') return { json: opts.off ? { ok: false, code: 'unknown_action' } : { ok: true, pieceBytes: PIECE, video: { types: ['mp4', 'mov'], maxBytes: opts.max === undefined ? null : opts.max }, image: { types: ['jpg'], maxBytes: 100 } } };
+    if (b.action === 'upload_limits') return { json: opts.off ? { ok: false, code: 'unknown' } : { ok: true, pieceBytes: PIECE, video: { types: ['mp4', 'mov'], maxBytes: opts.max === undefined ? null : opts.max }, image: { types: ['jpg'], maxBytes: 100 } } };
     log.push(b.action === 'video_piece' ? 'piece@' + b.offset + ':' + Buffer.from(b.dataBase64, 'base64').length : b.action);
     if (b.action === 'video_start') return { json: { ok: true, upload: { sessionId: 's1', videoId: 'v1', start: 0, end: PIECE } } };
     if (b.action === 'video_piece') { if (b.offset === PIECE && fail-- > 0) return { status: 502, json: {} }; const n = Math.min(SIZE, b.offset + PIECE); return { json: { ok: true, start: n, end: Math.min(SIZE, n + PIECE) } }; }
@@ -162,5 +162,14 @@ test('Ads chat screen: pieces, and Close while the connection is lost frees it',
   await x.page.evaluate(() => w1CcClose());
   await x.page.waitForFunction(() => window.__done && !W1_CC.busy && !W1_BU.job);
   assert.equal(log.at(-1), 'video_cancel');
+  await x.page.close();
+});
+
+test('a busy server: the same photo is sent again, only with the switch on', { skip }, async () => {
+  let n = 0;
+  const x = await start(false, () => ({ json: ++n < 3 ? { ok: false, code: 'busy' } : { ok: true, media: { id: 'p1', kind: 'image', state: 'ready' } } }));
+  await x.page.evaluate(() => { W1_BU.waitMs = 50; });
+  assert.equal(await x.page.evaluate(async () => (await w1CcPost('upload_media', {})).code), 'busy'); assert.equal(n, 1);
+  assert.equal(await x.page.evaluate(async () => { W1_BU.flag = true; return (await w1CcPost('upload_media', {})).media.id; }), 'p1'); assert.equal(n, 3);
   await x.page.close();
 });

@@ -31047,7 +31047,12 @@ async function w1BuSend(job) {
   window.w1FdUpload = async function (folder, file) { if (W1_BU.job && W1_BU.job.file === file) return { publicUrl: 'w1big:video' }; return store.apply(this, arguments); };
   window.w1CcPost = async function (action, extra) {
     if (action === W1_CC_DOOR.actions.upload && W1_BU.job && extra && extra[W1_CC_FIELDS.fileUrl] === 'w1big:video') return w1BuSend(W1_BU.job);
-    return post.apply(this, arguments);
+    let r = await post.apply(this, arguments);
+    // "busy" means the server did not take the file yet: the same one is sent again shortly (about a minute at most).
+    for (let n = 0; W1_BU.flag && action === W1_CC_DOOR.actions.upload && r && r.code === 'busy' && n < 20; n++) {
+      await new Promise(function (res) { setTimeout(res, W1_BU.waitMs); }); r = await post.apply(this, arguments);
+    }
+    return r;
   };
   async function big(file, box, alive, say, run) {
     if (W1_BU.job) { say(w1BuWords().other); return null; }   // one at a time
