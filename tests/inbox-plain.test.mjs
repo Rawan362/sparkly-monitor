@@ -24,14 +24,14 @@ test.after(async () => { if (browser) await browser.close(); if (server) server.
 const CARD = { id: 7, kind: 'rule_alert', status: 'pending', phone_number: '100', created_at: '2026-01-01T00:00:00Z', question: 'NORMAL (soft) rule "Test topic" was broken [SYSTEM NOTE: internal]', meta: { customer_text: 'Test words [ok]', final_text: 'Test answer [ORDER_CONFIRMED]', held: false, breaks: [{ topic: 'Test topic' }] } };
 const OLD = { id: 8, kind: 'question', status: 'pending', phone_number: '101', created_at: '2026-01-01T00:00:00Z', question: 'Is it in stock? [SELLER RULES CHECK - obey [one] rule]' };
 
-async function open(on) {
+async function open(on, logOff) {
   const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } });
   await page.route('**/*', (route) => {
     const u = route.request().url(); if (u.startsWith(base)) return route.continue();
     const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     const json = (body) => route.fulfill({ status: 200, headers: h, contentType: 'application/json', body: JSON.stringify(body) });
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
-    if (/seller-inbox-read$/.test(u)) { const b = JSON.parse(route.request().postData()); return json(b.action === 'inboxList' ? { ok: true, questions: [CARD, OLD] } : { ok: true }); }
+    if (/seller-inbox-read$/.test(u)) { const b = JSON.parse(route.request().postData()); if (b.action === 'aiLog') return json(logOff ? { ok: false, error: 'bad_action' } : { ok: true, entries: [{ id: 1, created_at: '2026-01-01T00:00:00Z', phone_number: '100', topic: 'Test topic', wrong_text: 'Wrong [ORDER_CONFIRMED]', final_text: 'Right' }] }); return json(b.action === 'inboxList' ? { ok: true, questions: [CARD, OLD] } : { ok: true }); }
     return json([]);
   });
   await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(400);
@@ -61,5 +61,17 @@ test('ON: the customer\u2019s words, the answer and what to do; no system text',
   assert.match(held, /held back/); assert.match(held, /Open the chat and answer the customer\./);
   const old = await detail(p, OLD);
   assert.match(old, /Is it in stock\?/); assert.doesNotMatch(old, /SELLER RULES|obey/);
+  await p.close();
+});
+
+test('AI log: hidden while the server does not answer it, else a window with X and Done', { skip }, async () => {
+  const off = await open(true, true); await off.waitForTimeout(300); assert.equal(await off.locator('#w1ip-open').count(), 0); await off.close();
+  const p = await open(true); await p.waitForFunction(() => !!document.getElementById('w1ip-open'));
+  for (const close of ['w1ip-x', 'w1ip-done']) {
+    await p.evaluate(() => document.getElementById('w1ip-open').click()); await p.waitForFunction(() => !!document.getElementById('w1ip-log'));
+    const text = await p.evaluate(() => document.getElementById('w1ip-log').textContent);
+    assert.ok(text.includes('The AI first wrote:\nWrong') && text.includes('The customer got:\nRight'), text); assert.doesNotMatch(text, /ORDER_CONFIRMED/);
+    await p.evaluate((id) => document.getElementById(id).click(), close); assert.equal(await p.locator('#w1ip-log').count(), 0);
+  }
   await p.close();
 });
