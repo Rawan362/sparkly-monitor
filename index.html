@@ -7463,7 +7463,7 @@ async function loadConversations() {
     .map(c => {
       const st = statusMap[c.phone_number] || {};
       return {
-        ...c,
+        ...w1NoMarks(c),
         previewText: previewFor(c),
         channel: c.channel || 'whatsapp',
         aiActive: st.ai_active !== false,
@@ -9750,8 +9750,18 @@ function fillMediaQuotes() {
 })();
 // </media-quote>
 
+// <w1-no-marks:js:start> the server's own hidden marks (two or more capital words joined by "_", with or without ": text") are never shown.
+// Only the shop's side is cleaned; what the customer wrote stays exactly as written. Nothing stored is changed.
+function w1NoMarks(m) {
+  if (!m || m.role === 'user' || typeof m.message !== 'string' || m.message.indexOf('[') < 0) return m;
+  const t = m.message.replace(/\[[A-Z]+(?:_[A-Z0-9]+)+(?::(?:\[[^\]]*\]|[^\[\]])*)?\]/g, '');
+  return t === m.message ? m : Object.assign({}, m, { message: t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() });
+}
+// <w1-no-marks:js:end>
+
 function renderBubble(m) {
   if (m.kind === 'call_recording') return renderCallRecordingCard(m);
+  const shown = w1NoMarks(m); if (shown !== m && !shown.message) return ''; m = shown;   // a message that was only a mark has no bubble
   const isOut = m.role === 'assistant';
   const isNote = (m.message || '').startsWith('📩 Customer:');
   const time = new Date(m.timestamp).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
