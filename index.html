@@ -31076,7 +31076,8 @@ async function w1BuSend(job) {
     const file = f && f.files && f.files[0];
     if (!W1_BU.flag || !file || !/^video\//.test(file.type) || W1_CC.busy) return run();
     const at = W1_CC.run || 0;
-    return big(file, function () { return document.getElementById('w1-cc-media-state'); }, function () { return (W1_CC.run || 0) === at; }, w1CcMediaMsg, run);
+    const kept = function () { return chat.call(self, { files: [file] }); };   // the input may be cleared while the server is asked
+    return big(file, function () { return document.getElementById('w1-cc-media-state'); }, function () { return (W1_CC.run || 0) === at; }, w1CcMediaMsg, kept);
   };
 })();
 </script>
