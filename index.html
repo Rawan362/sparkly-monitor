@@ -29549,6 +29549,113 @@ const W1_ACL_WORDS = { en: 'This button is not available yet.', ar: '\u0647\u063
 })();
 </script>
 <!-- w1-agent-card-line:js:end -->
+<!-- w1-ai-stopped:js:start - A red bar while the server has switched the AI off for this shop; it stays until the owner turns the AI on again -->
+<style>
+  body.w1stop { display: flow-root; }   /* or the margin of #app would push the whole page down and make it scroll */
+  body.w1stop #app { margin-top: var(--w1stop-h); height: calc(100vh - var(--w1stop-h)); }
+  body.w1stop.w1-adm #app { height: calc(100vh - 56px - var(--w1stop-h)); }
+</style>
+<script>
+// Door (TF, the guard repair): POST /webhook/seller-customers { token, action }. guardState -> { ok, stopped, since, reason, sentence }; guardResume -> { ok, message } (not_stopped, save_failed, read_failed); guardSentence { sentence } -> { ok, message }.
+// The bar shows only on ok and stopped. The seller's own off switch (global_ai_active) never shows it.
+const W1_STOP = { flag: false, url: 'https://sparklly.site/webhook/seller-customers', mode: '', draft: '', note: '', everyMs: 60000, waitMs: 15000, state: null, shop: '', turn: 0, readAt: 0, busy: false, failed: false, timer: null };
+const W1_STOP_WORDS = {
+  en: { title: 'Your AI is OFF.', since: 'Off since {time}.', failed: 'Too many replies could not be delivered.', empty: 'Too many replies came out empty.', rules: 'Too many replies broke one of your hard rules.', todo: 'Your customers get only one short sentence. Their messages are kept: answer them yourself.', on: 'Turn the AI on again', busy: 'Turning on\u2026', no: 'The AI is still off. Please try again.', sure: 'Turn the AI on again now?', yes: 'Yes, turn it on', no2: 'No', edit: 'Change the sentence customers get', sentence: 'Sentence for your customers (empty = the standard one)', save: 'Save', cancel: 'Cancel', unsaved: 'We could not confirm it was saved. Try again.' },
+  ar: { title: '\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u062a\u0648\u0642\u0641.', since: '\u0645\u062a\u0648\u0642\u0641 \u0645\u0646\u0630 {time}.', failed: '\u062a\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f.', empty: '\u062e\u0631\u062c \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f \u0641\u0627\u0631\u063a\u064b\u0627.', rules: '\u062e\u0627\u0644\u0641 \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f \u0625\u062d\u062f\u0649 \u0642\u0648\u0627\u0639\u062f\u0643 \u0627\u0644\u0635\u0627\u0631\u0645\u0629.', todo: '\u0632\u0628\u0627\u0626\u0646\u0643 \u064a\u062d\u0635\u0644\u0648\u0646 \u0639\u0644\u0649 \u062c\u0645\u0644\u0629 \u0642\u0635\u064a\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u0641\u0642\u0637. \u0631\u0633\u0627\u0626\u0644\u0647\u0645 \u0645\u062d\u0641\u0648\u0638\u0629: \u0631\u062f \u0639\u0644\u064a\u0647\u0645 \u0628\u0646\u0641\u0633\u0643.', on: '\u0634\u063a\u0651\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u0646 \u062c\u062f\u064a\u062f', busy: '\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u0634\u063a\u064a\u0644\u2026', no: '\u0645\u0627 \u0632\u0627\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u062a\u0648\u0642\u0641\u064b\u0627. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', sure: '\u0647\u0644 \u062a\u0634\u063a\u0651\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0627\u0644\u0622\u0646\u061f', yes: '\u0646\u0639\u0645\u060c \u0634\u063a\u0651\u0644\u0647', no2: '\u0644\u0627', edit: '\u063a\u064a\u0651\u0631 \u0627\u0644\u062c\u0645\u0644\u0629 \u0627\u0644\u062a\u064a \u062a\u0635\u0644 \u0644\u0644\u0632\u0628\u0627\u0626\u0646', sentence: '\u0627\u0644\u062c\u0645\u0644\u0629 \u0644\u0632\u0628\u0627\u0626\u0646\u0643 (\u0641\u0627\u0631\u063a = \u0627\u0644\u062c\u0645\u0644\u0629 \u0627\u0644\u0639\u0627\u062f\u064a\u0629)', save: '\u062d\u0641\u0638', cancel: '\u0625\u0644\u063a\u0627\u0621', unsaved: '\u0644\u0645 \u0646\u062a\u0623\u0643\u062f \u0645\u0646 \u0627\u0644\u062d\u0641\u0638. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.' },
+  es: { title: 'Tu IA est\u00e1 APAGADA.', since: 'Apagada desde {time}.', failed: 'Demasiadas respuestas no se pudieron entregar.', empty: 'Demasiadas respuestas salieron vac\u00edas.', rules: 'Demasiadas respuestas incumplieron una de tus reglas estrictas.', todo: 'Tus clientes reciben solo una frase corta. Sus mensajes se guardan: resp\u00f3ndeles t\u00fa.', on: 'Encender la IA de nuevo', busy: 'Encendiendo\u2026', no: 'La IA sigue apagada. Int\u00e9ntalo de nuevo.', sure: '\u00bfEncender la IA ahora?', yes: 'S\u00ed, encender', no2: 'No', edit: 'Cambiar la frase que reciben los clientes', sentence: 'Frase para tus clientes (vac\u00eda = la normal)', save: 'Guardar', cancel: 'Cancelar', unsaved: 'No pudimos confirmar que se guard\u00f3. Int\u00e9ntalo de nuevo.' },
+  fr: { title: 'Votre IA est D\u00c9SACTIV\u00c9E.', since: 'D\u00e9sactiv\u00e9e depuis {time}.', failed: 'Trop de r\u00e9ponses n\'ont pas pu \u00eatre envoy\u00e9es.', empty: 'Trop de r\u00e9ponses \u00e9taient vides.', rules: 'Trop de r\u00e9ponses n\'ont pas respect\u00e9 une de vos r\u00e8gles strictes.', todo: 'Vos clients ne re\u00e7oivent qu\'une courte phrase. Leurs messages sont conserv\u00e9s : r\u00e9pondez-leur vous-m\u00eame.', on: 'R\u00e9activer l\'IA', busy: 'Activation\u2026', no: 'L\'IA est toujours d\u00e9sactiv\u00e9e. Veuillez r\u00e9essayer.', sure: 'R\u00e9activer l\'IA maintenant ?', yes: 'Oui, r\u00e9activer', no2: 'Non', edit: 'Changer la phrase envoy\u00e9e aux clients', sentence: 'Phrase pour vos clients (vide = la phrase habituelle)', save: 'Enregistrer', cancel: 'Annuler', unsaved: 'Nous n\'avons pas pu confirmer l\'enregistrement. R\u00e9essayez.' },
+  tr: { title: 'Yapay zek\u00e2n\u0131z KAPALI.', since: '{time} tarihinden beri kapal\u0131.', failed: '\u00c7ok say\u0131da yan\u0131t iletilemedi.', empty: '\u00c7ok say\u0131da yan\u0131t bo\u015f \u00e7\u0131kt\u0131.', rules: '\u00c7ok say\u0131da yan\u0131t kesin kurallar\u0131n\u0131zdan birine uymad\u0131.', todo: 'M\u00fc\u015fterileriniz yaln\u0131zca k\u0131sa bir c\u00fcmle al\u0131yor. Mesajlar\u0131 saklan\u0131yor: onlara kendiniz yan\u0131t verin.', on: 'Yapay zek\u00e2y\u0131 yeniden a\u00e7', busy: 'A\u00e7\u0131l\u0131yor\u2026', no: 'Yapay zek\u00e2 h\u00e2l\u00e2 kapal\u0131. L\u00fctfen tekrar deneyin.', sure: 'Yapay zek\u00e2 \u015fimdi a\u00e7\u0131ls\u0131n m\u0131?', yes: 'Evet, a\u00e7', no2: 'Hay\u0131r', edit: 'M\u00fc\u015fterilere giden c\u00fcmleyi de\u011fi\u015ftir', sentence: 'M\u00fc\u015fterileriniz i\u00e7in c\u00fcmle (bo\u015f = standart c\u00fcmle)', save: 'Kaydet', cancel: 'Vazge\u00e7', unsaved: 'Kaydedildi\u011fi do\u011frulanamad\u0131. Tekrar deneyin.' },
+};
+function w1StopWords() { const m = /^([a-z]{2,3})(?:-|$)/i.exec(String((navigator && navigator.language) || '')); return W1_STOP_WORDS[m ? m[1].toLowerCase() : ''] || W1_STOP_WORDS.en; }
+function w1StopShown() { const app = document.getElementById('app'); return !!app && app.style.display !== 'none' && getComputedStyle(app).display !== 'none' && document.visibilityState === 'visible'; }
+function w1StopRender() {
+  const app = document.getElementById('app'); let bar = document.getElementById('w1stop-bar');
+  if (!W1_STOP.state || W1_STOP.shop !== SELLER_CHAT_ID || !app || app.style.display === 'none') { if (bar) bar.remove(); document.body.classList.remove('w1stop'); return; }
+  const w = w1StopWords(); const s = W1_STOP.state;
+  if (!bar) { bar = document.createElement('div'); bar.id = 'w1stop-bar'; bar.setAttribute('role', 'alert'); bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:16;box-sizing:border-box;max-height:45vh;overflow:auto;padding:calc(8px + env(safe-area-inset-top, 0px)) 14px 10px;background:#b3261e;color:#fff;font-size:13.5px;line-height:1.35;'; document.body.appendChild(bar); }
+  bar.dir = w === W1_STOP_WORDS.ar ? 'rtl' : 'ltr'; const fit = function () { document.body.style.setProperty('--w1stop-h', bar.offsetHeight + 'px'); document.body.classList.add('w1stop'); };
+  if (W1_STOP.mode === 'sentence' && bar.querySelector('#w1stop-text') && bar.dataset.busy === String(W1_STOP.busy)) { fit(); return; }   // the typing box is never rebuilt: the phone keyboard stays open
+  bar.textContent = ''; bar.dataset.busy = String(W1_STOP.busy);
+  const line = function (text, css) { const d = document.createElement('div'); d.textContent = text; d.style.cssText = css || ''; bar.appendChild(d); return d; };
+  line(w.title, 'font-weight:700;font-size:15px;');
+  const at = new Date(s.at || ''); const why = { failed_sends: w.failed, empty_replies: w.empty, hard_rule_rewrites: w.rules }[s.reason] || '';
+  const second = [isNaN(at.getTime()) ? '' : w.since.replace('{time}', at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })), why].filter(Boolean).join(' ');
+  if (second) line(second);
+  line(w.todo);
+  if (W1_STOP.note) line(W1_STOP.note, 'font-weight:600;').id = 'w1stop-note';
+  else if (W1_STOP.failed) line(w.no, 'font-weight:600;').id = 'w1stop-note';
+  const button = function (text, id, fn, main) {
+    const x = document.createElement('button'); x.type = 'button'; x.id = id; x.textContent = text; x.disabled = W1_STOP.busy; x.onclick = fn;
+    x.style.cssText = 'min-height:44px;margin:6px 8px 0 0;padding:8px 16px;border-radius:10px;border:1px solid #fff;font-weight:700;font-size:14px;cursor:pointer;background:' + (main ? '#fff;color:#8c1d18;' : 'transparent;color:#fff;'); bar.appendChild(x); return x;
+  };
+  const go = function (mode) { return function () { W1_STOP.mode = mode; W1_STOP.note = ''; if (mode === 'sentence') W1_STOP.draft = s.sentence || ''; w1StopRender(); }; };
+  if (W1_STOP.mode === 'sure') { line(w.sure, 'font-weight:700;margin-top:6px;'); button(W1_STOP.busy ? w.busy : w.yes, 'w1stop-yes', w1StopResume, true); button(w.no2, 'w1stop-no', go('')); }
+  else if (W1_STOP.mode === 'sentence') {
+    line(w.sentence, 'margin-top:6px;');
+    const t = document.createElement('textarea'); t.id = 'w1stop-text'; t.maxLength = 500; t.rows = 2; t.value = W1_STOP.draft; t.dir = 'auto'; t.oninput = function () { W1_STOP.draft = t.value; };
+    t.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border-radius:8px;border:0;font:inherit;font-size:16px;color:#111;background:#fff;'; bar.appendChild(t);
+    button(w.save, 'w1stop-save', w1StopSentence, true); button(w.cancel, 'w1stop-cancel', go(''));
+  } else { button(w.on, 'w1stop-on', go('sure'), true); button(w.edit, 'w1stop-edit', go('sentence')); }
+  fit();
+}
+// Its own call, so an earlier failed settings save (which stops the other settings calls until reload) cannot freeze the bar.
+async function w1StopCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) return null;
+  const stop = new AbortController(); const t = setTimeout(function () { stop.abort(); }, W1_STOP.waitMs);
+  try {
+    const r = await fetch(W1_STOP.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})), signal: stop.signal });
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+function w1StopForget() { W1_STOP.turn++; W1_STOP.state = null; W1_STOP.shop = ''; W1_STOP.failed = false; W1_STOP.readAt = 0; W1_STOP.mode = ''; W1_STOP.note = ''; W1_STOP.draft = ''; }
+async function w1StopRead(now) {
+  if (!W1_STOP.flag) return;
+  if (W1_STOP.shop && W1_STOP.shop !== SELLER_CHAT_ID) { w1StopForget(); w1StopRender(); }
+  if (!w1StopShown() || (now !== true && Date.now() - W1_STOP.readAt < W1_STOP.waitMs)) { w1StopRender(); return; }
+  const turn = ++W1_STOP.turn; const shop = SELLER_CHAT_ID; W1_STOP.readAt = Date.now();
+  try {
+    const j = await w1StopCall('guardState');
+    // Only an ok answer changes anything: a failed, late or older answer (an older server says bad_action) changes nothing.
+    if (turn === W1_STOP.turn && shop === SELLER_CHAT_ID && j && j.ok === true && typeof j.stopped === 'boolean') {
+      W1_STOP.state = j.stopped ? { at: String(j.since || ''), reason: String(j.reason || ''), sentence: String(j.sentence || '').slice(0, 500) } : null; W1_STOP.shop = shop;
+      if (!j.stopped) { W1_STOP.failed = false; W1_STOP.mode = ''; W1_STOP.note = ''; }
+    }
+  } catch (e) {}
+  if (turn === W1_STOP.turn) W1_STOP.readAt = 0;
+  w1StopRender();
+}
+function w1StopSaid(j) { return j && typeof j.message === 'string' ? j.message.slice(0, 300) : ''; }
+async function w1StopResume() {
+  if (W1_STOP.busy) return;
+  W1_STOP.busy = true; W1_STOP.failed = false; W1_STOP.note = ''; W1_STOP.turn++; w1StopRender();   // an older read cannot undo what follows
+  const shop = SELLER_CHAT_ID; const gone = function () { if (shop === SELLER_CHAT_ID && document.getElementById('app').style.display !== 'none') return false; W1_STOP.busy = false; w1StopRender(); return true; };   // another shop or signed out meanwhile
+  let j = null; try { j = await w1StopCall('guardResume', { confirm: true }); } catch (e) {}
+  if (gone()) return;
+  await w1StopRead(true);   // only the server's own answer takes the bar away
+  if (gone()) return;
+  W1_STOP.busy = false; W1_STOP.mode = ''; W1_STOP.failed = !!W1_STOP.state; W1_STOP.note = W1_STOP.state && j && j.ok === false ? w1StopSaid(j) : ''; w1StopRender();
+  if (!W1_STOP.state && typeof w1WlAsk === 'function') w1WlAsk(null, false);   // the kept chats, where that window is switched on
+}
+async function w1StopSentence() {
+  if (W1_STOP.busy) return;
+  const shop = SELLER_CHAT_ID; const text = W1_STOP.draft.trim().slice(0, 500);
+  W1_STOP.busy = true; W1_STOP.note = ''; w1StopRender();
+  let j = null; try { j = await w1StopCall('guardSentence', { sentence: text }); } catch (e) {}
+  W1_STOP.busy = false; if (shop !== SELLER_CHAT_ID || !W1_STOP.state) return;
+  if (j && j.ok === true) { W1_STOP.turn++; W1_STOP.readAt = 0; W1_STOP.mode = ''; W1_STOP.state.sentence = text; W1_STOP.failed = false; W1_STOP.note = w1StopSaid(j); }
+  else W1_STOP.note = w1StopSaid(j) || w1StopWords().unsaved;
+  w1StopRender();
+}
+(function () {
+  const app = document.getElementById('app'); if (!app) return;
+  let was = app.style.display;
+  new MutationObserver(function () { if (app.style.display !== was) { was = app.style.display; if (was === 'none') { w1StopForget(); w1StopRender(); } else w1StopRead(true); } }).observe(app, { attributes: true, attributeFilter: ['style'] });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') w1StopRead(true); });
+  window.addEventListener('resize', w1StopRender);
+  W1_STOP.timer = setInterval(w1StopRead, W1_STOP.everyMs);
+})();
+</script>
+<!-- w1-ai-stopped:js:end -->
 <!-- w1-send-to-company:js:start - Order shipping window: send one waiting order to the shipping company, with a preview and one confirm (F3a's doors) -->
 <script>
 // Works inside the order shipping window (W1_OS). Doors: shipping-reads { action:'connections' } -> { connections: [{ id, label, route, state }] }; shipping-carrier-api { action:'createPrepare', connectionId,
