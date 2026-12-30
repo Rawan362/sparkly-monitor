@@ -137,3 +137,30 @@ test('Cancel tells the server and sends nothing; a too big file or an off server
   await c.page.waitForFunction(() => !W1_AA.busy && document.querySelector('[data-card="attach_request"] .w1at-msg').textContent.length > 0);
   assert.ok(!c.log.includes('video_start'), c.log.join()); await c.page.close();
 });
+
+test('the card disappears while the connection is lost: freed and cancelled; a second upload meanwhile is refused', { skip }, async () => {
+  const { page, log } = await attach({ fail: 9 });
+  await page.waitForSelector('[data-w1bu="go"]');
+  const second = await page.evaluate(async () => { const box = document.createElement('div'); document.body.appendChild(box); const r = await w1AaUpload(new File(['x'], 'b.mp4', { type: 'video/mp4' }), 'video', box); return [r, box.textContent, W1_CC_DOOR.media.maxVideoMB === Infinity]; });
+  assert.deepEqual(second, [null, 'Another upload is still running.', true]);
+  await page.evaluate(() => document.querySelector('[data-card="attach_request"]').remove());
+  await page.waitForFunction(() => !W1_AA.busy && !W1_BU.job);
+  assert.equal(log.at(-1), 'video_cancel'); assert.equal(await page.evaluate(() => W1_CC_DOOR.media.maxVideoMB), 30);
+  await page.close();
+});
+test('Ads chat screen: pieces, and Close while the connection is lost frees it', { skip }, async () => {
+  const log = []; const x = await start(false); const answer = bigDoor(log, { fail: 9 });
+  await x.page.evaluate(() => { W1_BU.flag = true; });
+  await x.page.route(await x.page.evaluate(() => W1_CC_DOOR.url), (route) => { const a = answer(route.request().postDataJSON()); route.fulfill({ status: a.status || 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(a.json) }); });
+  await x.page.evaluate(([size]) => {
+    const box = document.createElement('div'); box.id = 'w1-cc-media-state'; document.body.appendChild(box);
+    const input = { files: [new File([new Uint8Array(size)], 'ad.mp4', { type: 'video/mp4' })] }; W1_CC.busy = false; W1_CC.mediaLocked = false; window.__done = false;
+    w1CcUpload(input).then(() => { window.__done = true; });
+  }, [SIZE]);
+  await x.page.waitForSelector('[data-w1bu="go"]');
+  assert.equal(await x.page.evaluate(() => W1_CC.busy), true);
+  await x.page.evaluate(() => w1CcClose());
+  await x.page.waitForFunction(() => window.__done && !W1_CC.busy && !W1_BU.job);
+  assert.equal(log.at(-1), 'video_cancel');
+  await x.page.close();
+});
