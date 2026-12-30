@@ -55,10 +55,14 @@ test('ON: the customer\u2019s words, the answer and what to do; no system text',
   const p = await open(true);
   assert.deepEqual(await listText(p), ['Test words [ok]', 'Is it in stock?']);
   const text = await detail(p, CARD);
-  for (const part of ['What the customer wrote:\nTest words [ok]', 'What the AI answered:\nTest answer\n', 'Rule: Test topic', 'What you need to do:\nRead the answer.']) assert.ok(text.includes(part), part + ' / ' + text);
+  for (const part of ['What the customer wrote:\nTest words [ok]', 'What the AI answered:\nTest answer\n', 'Rule: Test topic', 'What you need to do:\nChoose below']) assert.ok(text.includes(part), part + ' / ' + text);
   assert.doesNotMatch(text, /SYSTEM|ORDER_CONFIRMED|was broken/);
   const held = await detail(p, { ...CARD, meta: { ...CARD.meta, held: true } });
-  assert.match(held, /held back/); assert.match(held, /Open the chat and answer the customer\./);
+  assert.match(held, /held back/);
+  const plain = await detail(p, { ...CARD, meta: { ...CARD.meta, held: true, breaks: [] } }); assert.match(plain, /Open the chat and answer the customer\./);
+  const whole = await p.evaluate((c) => { openInboxDetail(c); return document.getElementById('inbox-detail').textContent; }, CARD);
+  assert.doesNotMatch(whole, /SYSTEM NOTE|ORDER_CONFIRMED/);
+  assert.match(await detail(p, { ...CARD, kind: 'chat_needed', status: 'lesson' }), /You solved/);
   const old = await detail(p, OLD);
   assert.match(old, /Is it in stock\?/); assert.doesNotMatch(old, /SELLER RULES|obey/);
   await p.close();
@@ -67,6 +71,9 @@ test('ON: the customer\u2019s words, the answer and what to do; no system text',
 test('AI log: hidden while the server does not answer it, else a window with X and Done', { skip }, async () => {
   const off = await open(true, true); await off.waitForTimeout(300); assert.equal(await off.locator('#w1ip-open').count(), 0); await off.close();
   const p = await open(true); await p.waitForFunction(() => !!document.getElementById('w1ip-open'));
+  await p.evaluate(() => document.getElementById('w1ip-open').click()); await p.waitForTimeout(400);
+  assert.equal(await p.locator('#w1ip-log').count(), 0, 'no window when the Inbox is not on screen');
+  await p.evaluate(() => { for (let e = document.getElementById('inbox-list'); e && e !== document.body; e = e.parentElement) e.style.setProperty('display', 'block', 'important'); });
   for (const close of ['w1ip-x', 'w1ip-done']) {
     await p.evaluate(() => document.getElementById('w1ip-open').click()); await p.waitForFunction(() => !!document.getElementById('w1ip-log'));
     const text = await p.evaluate(() => document.getElementById('w1ip-log').textContent);
