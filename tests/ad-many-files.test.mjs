@@ -153,3 +153,13 @@ test('a failed or unclear Confirm can never be sent again; only the campaign is 
     await page.close();
   }
 });
+
+test('closing the screen while files upload leaves nothing stuck', { skip }, async () => {
+  const calls = []; const { page } = await opened(door(() => ({ json: { ok: true } })), calls);
+  await flag(page); await page.click('text=New campaign'); await settle(page);
+  await page.setInputFiles('#w1-cc-file', [PNG('a.png'), PNG('b.png')]); await tap(page, 'Choose a file'); await settle(page);
+  await page.evaluate(() => { const up = window.w1AaUpload; window.w1AaUpload = async function () { w1CcClose(); return up.apply(this, arguments); }; });
+  await page.locator('[data-w1am="send"]').evaluate((e) => e.click()); await settle(page);
+  assert.deepEqual(await page.evaluate(() => [W1_CC.busy, W1_AM.sending]), [false, false]);
+  await page.close();
+});

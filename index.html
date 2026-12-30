@@ -31129,7 +31129,7 @@ async function w1AmSend() {
       if (!id) { w1CcMediaMsg(w1AmWords().failed); return; }
       it.id = id; it.state.textContent = '\u2713';
     }
-  } finally { if ((W1_CC.run || 0) === run) { W1_CC.busy = false; W1_AM.sending = false; } }
+  } finally { if (W1_AM.sending) { W1_CC.busy = false; W1_AM.sending = false; } }   // closed or not; a new chat already released it
   const list = W1_AM.items.map(function (it) { return { id: it.id, kind: it.video ? F.upKindVideo : 'image' }; });
   const names = W1_AM.items.map(function (it) { return it.file.name; }).join(', ');
   const bubble = { who: 'you', text: names }; W1_CC.log.push(bubble);
