@@ -112,6 +112,9 @@ test('one file: her message shows the picture and its name; the Agent still gets
   assert.deepEqual(last, { copied: 'pump.png', edit: false, text: 'pump.png', img: true });
   await page.evaluate(() => { renderBcMessage('media id abcdef0123456789abcdef0123456789 (video)', 'user'); });
   assert.match(await mine(page), /Video/); assert.doesNotMatch(await mine(page), /abcdef|media id/);
+  await page.evaluate(() => { renderBcMessage('please use this\nmedia ref web_s1/inbox-answers/123_abc.jpg (picture)\nfile name: pump two.jpg', 'user'); });
+  assert.match(await mine(page), /pump two\.jpg/); assert.match(await mine(page), /please use this/); assert.doesNotMatch(await mine(page), /media ref|inbox-answers|file name/);
+  await page.evaluate(() => { renderBcMessage('file name: typed by me', 'user'); }); assert.match(await mine(page), /file name: typed by me/);
   await page.close();
 });
 test('several files: choose three, remove one, one message with both, no id on screen', { skip }, async () => {
