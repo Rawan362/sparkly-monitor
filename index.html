@@ -25333,7 +25333,7 @@ async function w1CcPost(action, extra, url) {
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', message: typeof j.message === 'string' ? j.message : '', key: typeof j.key === 'string' ? j.key : '' };
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: typeof j.message === 'string' ? j.message : '', key: typeof j.key === 'string' ? j.key : '', ...(Array.isArray(j.done) ? { done: j.done } : {}) };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -31093,13 +31093,13 @@ async function w1BuSend(job) {
 <!-- w1-big-upload:js:end -->
 <!-- w1-ad-many:js:start - several files in one ad on the Ads screen, and one Confirm for a separate ad each. Behind W1_MF (OFF) and the server's manyFiles. -->
 <script>
-const W1_AM = { many: false, items: [], plan: null, max: 10 };
+const W1_AM = { many: false, items: [], plan: null, max: 10, tried: null, sending: false };
 const W1_AM_TEXT = {
-  en: { send: 'Send these files', remove: 'Remove', max: 'At most 10 files.', failed: 'Fix or remove the file that failed.', all: 'Create all, paused', confirm: 'Confirm', cancel: 'Cancel', campaign: 'Campaign', adset: 'Ad set', ad: 'Ad', perDay: 'Most per day', cap: 'Daily limit', done: 'Everything was made, and it is paused.' },
-  ar: { send: '\u0625\u0631\u0633\u0627\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u0644\u0641\u0627\u062a', remove: '\u0625\u0632\u0627\u0644\u0629', max: '10 \u0645\u0644\u0641\u0627\u062a \u0643\u062d\u062f \u0623\u0642\u0635\u0649.', failed: '\u0623\u0635\u0644\u062d \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0630\u064a \u0641\u0634\u0644 \u0623\u0648 \u0623\u0632\u0644\u0647.', all: '\u0623\u0646\u0634\u0626 \u0627\u0644\u0643\u0644\u060c \u0645\u062a\u0648\u0642\u0641\u064b\u0627', confirm: '\u062a\u0623\u0643\u064a\u062f', cancel: '\u0625\u0644\u063a\u0627\u0621', campaign: '\u0627\u0644\u062d\u0645\u0644\u0629', adset: '\u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0629 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u064a\u0629', ad: '\u0627\u0644\u0625\u0639\u0644\u0627\u0646', perDay: '\u0627\u0644\u0623\u0642\u0635\u0649 \u064a\u0648\u0645\u064a\u064b\u0627', cap: '\u0627\u0644\u062d\u062f \u0627\u0644\u064a\u0648\u0645\u064a', done: '\u062a\u0645 \u0625\u0646\u0634\u0627\u0621 \u0643\u0644 \u0634\u064a\u0621\u060c \u0648\u0647\u0648 \u0645\u062a\u0648\u0642\u0641.' },
-  es: { send: 'Enviar estos archivos', remove: 'Quitar', max: 'Como m\u00e1ximo 10 archivos.', failed: 'Corrige o quita el archivo que fall\u00f3.', all: 'Crear todo, en pausa', confirm: 'Confirmar', cancel: 'Cancelar', campaign: 'Campa\u00f1a', adset: 'Conjunto de anuncios', ad: 'Anuncio', perDay: 'M\u00e1ximo por d\u00eda', cap: 'L\u00edmite diario', done: 'Se cre\u00f3 todo y est\u00e1 en pausa.' },
-  fr: { send: 'Envoyer ces fichiers', remove: 'Retirer', max: '10 fichiers au maximum.', failed: 'Corrigez ou retirez le fichier en \u00e9chec.', all: 'Tout cr\u00e9er, en pause', confirm: 'Confirmer', cancel: 'Annuler', campaign: 'Campagne', adset: 'Ensemble de publicit\u00e9s', ad: 'Publicit\u00e9', perDay: 'Maximum par jour', cap: 'Limite quotidienne', done: 'Tout a \u00e9t\u00e9 cr\u00e9\u00e9, en pause.' },
-  tr: { send: 'Bu dosyalar\u0131 g\u00f6nder', remove: 'Kald\u0131r', max: 'En fazla 10 dosya.', failed: 'Ba\u015far\u0131s\u0131z dosyay\u0131 d\u00fczeltin veya kald\u0131r\u0131n.', all: 'Hepsini duraklat\u0131lm\u0131\u015f olu\u015ftur', confirm: 'Onayla', cancel: '\u0130ptal', campaign: 'Kampanya', adset: 'Reklam seti', ad: 'Reklam', perDay: 'G\u00fcnl\u00fck en fazla', cap: 'G\u00fcnl\u00fck s\u0131n\u0131r', done: 'Hepsi olu\u015fturuldu ve duraklat\u0131ld\u0131.' },
+  en: { stopped: 'It did not finish, or no clear answer came. Check Ads Manager before you try again.', turnAll: 'Turn on switches on all {n} ads.', send: 'Send these files', remove: 'Remove', max: 'At most 10 files.', failed: 'Fix or remove the file that failed.', all: 'Create all, paused', confirm: 'Confirm', cancel: 'Cancel', campaign: 'Campaign', adset: 'Ad set', ad: 'Ad', perDay: 'Most per day', cap: 'Daily limit', done: 'Everything was made, and it is paused.' },
+  ar: { stopped: '\u0644\u0645 \u064a\u0643\u062a\u0645\u0644 \u0627\u0644\u0623\u0645\u0631 \u0623\u0648 \u0644\u0645 \u064a\u0635\u0644 \u0631\u062f \u0648\u0627\u0636\u062d. \u062a\u062d\u0642\u0651\u0642 \u0645\u0646 \u0645\u062f\u064a\u0631 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062a \u0642\u0628\u0644 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', turnAll: '\u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u064a\u0634\u063a\u0651\u0644 \u0643\u0644 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062a ({n}).', send: '\u0625\u0631\u0633\u0627\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u0644\u0641\u0627\u062a', remove: '\u0625\u0632\u0627\u0644\u0629', max: '10 \u0645\u0644\u0641\u0627\u062a \u0643\u062d\u062f \u0623\u0642\u0635\u0649.', failed: '\u0623\u0635\u0644\u062d \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0630\u064a \u0641\u0634\u0644 \u0623\u0648 \u0623\u0632\u0644\u0647.', all: '\u0623\u0646\u0634\u0626 \u0627\u0644\u0643\u0644\u060c \u0645\u062a\u0648\u0642\u0641\u064b\u0627', confirm: '\u062a\u0623\u0643\u064a\u062f', cancel: '\u0625\u0644\u063a\u0627\u0621', campaign: '\u0627\u0644\u062d\u0645\u0644\u0629', adset: '\u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0629 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u064a\u0629', ad: '\u0627\u0644\u0625\u0639\u0644\u0627\u0646', perDay: '\u0627\u0644\u0623\u0642\u0635\u0649 \u064a\u0648\u0645\u064a\u064b\u0627', cap: '\u0627\u0644\u062d\u062f \u0627\u0644\u064a\u0648\u0645\u064a', done: '\u062a\u0645 \u0625\u0646\u0634\u0627\u0621 \u0643\u0644 \u0634\u064a\u0621\u060c \u0648\u0647\u0648 \u0645\u062a\u0648\u0642\u0641.' },
+  es: { stopped: 'No termin\u00f3, o no lleg\u00f3 una respuesta clara. Revisa el Administrador de anuncios antes de volver a intentarlo.', turnAll: 'Activar enciende los {n} anuncios.', send: 'Enviar estos archivos', remove: 'Quitar', max: 'Como m\u00e1ximo 10 archivos.', failed: 'Corrige o quita el archivo que fall\u00f3.', all: 'Crear todo, en pausa', confirm: 'Confirmar', cancel: 'Cancelar', campaign: 'Campa\u00f1a', adset: 'Conjunto de anuncios', ad: 'Anuncio', perDay: 'M\u00e1ximo por d\u00eda', cap: 'L\u00edmite diario', done: 'Se cre\u00f3 todo y est\u00e1 en pausa.' },
+  fr: { stopped: 'Cela n\u2019a pas abouti, ou aucune r\u00e9ponse claire n\u2019est arriv\u00e9e. V\u00e9rifiez le Gestionnaire de publicit\u00e9s avant de r\u00e9essayer.', turnAll: 'Activer allume les {n} publicit\u00e9s.', send: 'Envoyer ces fichiers', remove: 'Retirer', max: '10 fichiers au maximum.', failed: 'Corrigez ou retirez le fichier en \u00e9chec.', all: 'Tout cr\u00e9er, en pause', confirm: 'Confirmer', cancel: 'Annuler', campaign: 'Campagne', adset: 'Ensemble de publicit\u00e9s', ad: 'Publicit\u00e9', perDay: 'Maximum par jour', cap: 'Limite quotidienne', done: 'Tout a \u00e9t\u00e9 cr\u00e9\u00e9, en pause.' },
+  tr: { stopped: '\u0130\u015flem bitmedi ya da net bir yan\u0131t gelmedi. Yeniden denemeden \u00f6nce Reklam Y\u00f6neticisi\u2019ni kontrol edin.', turnAll: 'A\u00e7mak {n} reklam\u0131n t\u00fcm\u00fcn\u00fc a\u00e7ar.', send: 'Bu dosyalar\u0131 g\u00f6nder', remove: 'Kald\u0131r', max: 'En fazla 10 dosya.', failed: 'Ba\u015far\u0131s\u0131z dosyay\u0131 d\u00fczeltin veya kald\u0131r\u0131n.', all: 'Hepsini duraklat\u0131lm\u0131\u015f olu\u015ftur', confirm: 'Onayla', cancel: '\u0130ptal', campaign: 'Kampanya', adset: 'Reklam seti', ad: 'Reklam', perDay: 'G\u00fcnl\u00fck en fazla', cap: 'G\u00fcnl\u00fck s\u0131n\u0131r', done: 'Hepsi olu\u015fturuldu ve duraklat\u0131ld\u0131.' },
 };
 function w1AmWords() { return W1_AM_TEXT[typeof currentLang === 'string' ? currentLang : 'en'] || W1_AM_TEXT.en; }
 function w1AmOn() { return W1_MF.flag === true && W1_AM.many; }
@@ -31120,7 +31120,7 @@ function w1AmList() {
 }
 async function w1AmSend() {
   if (W1_CC.busy || !W1_AM.items.length) return; const run = W1_CC.run || 0; const F = W1_CC_FIELDS;
-  W1_CC.busy = true;
+  const q = W1_CC.q; W1_CC.busy = true; W1_AM.sending = true;
   try {
     for (const it of W1_AM.items.slice()) {
       if (it.id) continue;
@@ -31129,17 +31129,29 @@ async function w1AmSend() {
       if (!id) { w1CcMediaMsg(w1AmWords().failed); return; }
       it.id = id; it.state.textContent = '\u2713';
     }
-  } finally { W1_CC.busy = false; }
+  } finally { if ((W1_CC.run || 0) === run) { W1_CC.busy = false; W1_AM.sending = false; } }
   const list = W1_AM.items.map(function (it) { return { id: it.id, kind: it.video ? F.upKindVideo : 'image' }; });
   const names = W1_AM.items.map(function (it) { return it.file.name; }).join(', ');
   const bubble = { who: 'you', text: names }; W1_CC.log.push(bubble);
-  const one = list.length === 1; w1AmClear();
+  const one = list.length === 1;
   await w1CcTurn(W1_CC_DOOR.actions.answer, { [F.key]: one ? W1_CC_DOOR.mediaKey : 'files', [F.value]: one ? list[0] : list }, bubble);
+  if ((W1_CC.run || 0) !== run) return;
+  if (W1_CC.draft && W1_CC.draft.media && W1_CC.draft.media.id === list[0].id) { w1AmClear(); w1CcDraw(); }
+  else if (!W1_CC.q) { W1_CC.q = q; w1CcDraw(); }   // the answer did not get through: the files stay, already uploaded
 }
+// What was already sent, kept for this exact draft (also when the screen is closed before the answer comes).
+function w1AmTried() { return W1_AM.tried && W1_AM.tried.key === JSON.stringify(W1_CC.draft) ? W1_AM.tried : null; }
 // One ad per file cannot be made step by step: one Confirm on the changes door makes the campaign, the ad set and every ad, all paused.
 function w1AmDrawChain() {
-  const host = document.getElementById('w1-cc-steps'); if (!host || W1_CC.steps.campaign !== 'todo') return;
-  host.textContent = ''; const T = w1AmWords(); const p = W1_AM.plan;
+  const host = document.getElementById('w1-cc-steps'); if (!host) return; const T = w1AmWords(); const t = w1AmTried();
+  if (t) {   // one Confirm was already sent for exactly this ad: it is never offered again
+    if (t.ok) { const n = w1CcEl('div', T.turnAll.replace('{n}', t.ads), 'font-size:13.5px;font-weight:600;margin-top:6px;'); n.id = 'w1am-turnall'; host.appendChild(n); return; }
+    host.textContent = ''; const stop = w1CcEl('div', T.stopped, 'font-size:13.5px;margin-top:6px;'); stop.id = 'w1am-stopped'; host.appendChild(stop);
+    if (W1_CC.created.length) host.appendChild(w1CcBtn(W1_CC_TEXT.removeMade, function () { w1CcRemoveMade(); }));
+    return;
+  }
+  if (W1_CC.steps.campaign !== 'todo') return;
+  host.textContent = ''; const p = W1_AM.plan;
   if (!p) { const b = w1CcBtn(T.all, function () { w1AmPrepare(); }); b.dataset.w1am = 'all'; b.disabled = !!W1_CC.summary.noLimit; host.appendChild(b); return; }
   const s = p.summary; const cur = w1CcStr(s.currency); const box = w1CcEl('div', '', 'border:1px solid var(--border);border-radius:10px;padding:10px;'); box.id = 'w1am-plan';
   (Array.isArray(s.steps) ? s.steps : []).forEach(function (st) { const money = w1CcNum(st.dailyBudget, cur); box.appendChild(w1CcEl('div', (T[st.level] || st.level) + ': ' + w1CcStr(st.name) + (money ? ' - ' + money : ''), 'font-size:13.5px;margin-top:2px;')); });
@@ -31160,23 +31172,31 @@ async function w1AmPrepare() {
 }
 // ONE call per tap: the plan is dropped first, whatever the answer.
 async function w1AmConfirm() {
-  if (W1_CC.busy || !W1_AM.plan) return; const F = W1_CC_FIELDS; const p = W1_AM.plan; const run = W1_CC.run || 0; W1_AM.plan = null; W1_CC.busy = true;
+  if (W1_CC.busy || !W1_AM.plan || w1AmTried()) return; const F = W1_CC_FIELDS; const p = W1_AM.plan; const run = W1_CC.run || 0; W1_AM.plan = null; W1_CC.busy = true;
+  const d = p.change[F.draftArg]; const t = W1_AM.tried = { key: JSON.stringify(d), ok: false, ads: 1 + d.moreFiles.length, made: [] };
   try {
     const r = await w1CcPost('confirm_chain', { [F.token]: p.token, [F.change]: p.change }, W1_CC_DOOR.changesUrl);
-    if ((W1_CC.run || 0) !== run) return;
-    const good = r.ok === true && r.status === 'done' && r.verified === true;
-    const made = good ? r.steps : r.done;
-    (Array.isArray(made) ? made : []).forEach(function (m) { if (!m || !m.id) return; W1_CC.created.push({ kind: m.level, id: String(m.id) }); if (good) W1_CC.steps[m.level] = 'done'; });
-    if (!good) { if (W1_CC.created.length) W1_CC.steps.campaign = 'failed'; w1CcPush('us', w1CcErrorText(r.ok === true ? { code: 'unverified' } : r)); }
-    else w1CcPush('us', w1AmWords().done);
+    t.ok = r.ok === true && r.status === 'done' && r.verified === true;
+    // the campaign is what is turned on and what is removed: removing it takes everything under it
+    t.made = (Array.isArray(t.ok ? r.steps : r.done) ? (t.ok ? r.steps : r.done) : []).filter(function (m) { return m && m.id && m.level === 'campaign'; }).map(function (m) { return { kind: m.level, id: String(m.id) }; });
+    if ((W1_CC.run || 0) !== run && !w1AmTried()) return;
+    w1AmApply();
+    w1CcPush('us', t.ok ? w1AmWords().done : w1CcErrorText(r.ok === true ? { code: 'unverified' } : r));
   } finally { W1_CC.busy = false; }
   w1CcDraw();
 }
+function w1AmApply() {
+  const t = w1AmTried(); if (!t || !W1_CC.summary || !W1_CC.steps) return;
+  if (t.made.length && !W1_CC.created.length && !t.removed) W1_CC.created = t.made.slice();
+  if (t.ok) { W1_CC.steps.campaign = 'done'; W1_CC.steps.adset = 'done'; W1_CC.steps.ad = 'done'; }
+}
 (function () {
-  const handle = window.w1CcHandle; const draw = window.w1CcDraw; const reset = window.w1CcReset; const upload = window.w1CcUpload;
+  const remove = window.w1CcRemoveMade; const handle = window.w1CcHandle; const draw = window.w1CcDraw; const reset = window.w1CcReset; const upload = window.w1CcUpload;
   window.w1CcHandle = function (r) { W1_AM.many = !!r && r.manyFiles === true; return handle.apply(this, arguments); };
-  window.w1CcReset = function () { w1AmClear(); return reset.apply(this, arguments); };
+  window.w1CcReset = function () { w1AmClear(); if (W1_AM.sending) { W1_AM.sending = false; W1_CC.busy = false; } return reset.apply(this, arguments); };
+  window.w1CcRemoveMade = function () { const t = w1AmTried(); if (t) t.removed = true; return remove.apply(this, arguments); };
   window.w1CcDraw = function () {
+    if (w1AmSeparate()) w1AmApply();
     const out = draw.apply(this, arguments);
     if (w1AmOn() && W1_CC.q && W1_CC.q.kind === 'media') { const f = document.getElementById('w1-cc-file'); if (f) f.multiple = true; if (W1_AM.items.length) w1AmList(); }
     if (w1AmSeparate()) w1AmDrawChain();

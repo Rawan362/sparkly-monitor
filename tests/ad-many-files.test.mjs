@@ -119,6 +119,37 @@ test('two files: previews, remove, one answer with the list; separate ads are ma
   const sent = calls.find((c) => c.action === 'confirm_chain');
   assert.equal(sent.confirmToken, 'tok'); assert.deepEqual(sent.change, { draft: DRAFT2 }); assert.equal(calls.filter((c) => c.action === 'confirm_chain').length, 1);
   assert.match(await page.textContent('#w1-cc-body'), /Everything was made, and it is paused\./);
+  assert.match(await page.textContent('#w1am-turnall'), /all 2 ads/);
+  assert.equal(await page.locator('[data-w1am="all"]').count(), 0);
   assert.deepEqual(await page.evaluate(() => [W1_CC.steps.campaign, W1_CC.steps.ad, W1_CC.steps.turn_on]), ['done', 'done', 'todo']);
   await page.close();
+});
+
+test('a failed or unclear Confirm can never be sent again; only the campaign is offered for removal; files stay if the answer is lost', { skip }, async () => {
+  for (const reply of [{ json: { ok: false, code: 'adFailed', message: 'It stopped at the ad.', done: [{ level: 'campaign', id: 'c1' }, { level: 'adset', id: 's1' }] } }, { status: 500, json: { nothing: 1 } }]) {
+    const calls = []; let lost = 1;
+    const base = door((b) => {
+      if (b.action === 'prepare_chain') return { json: { ok: true, confirmToken: 'tok', summary: { currency: 'USD', steps: [{ level: 'campaign', name: 'C' }] } } };
+      if (b.action === 'confirm_chain') return reply;
+      return { json: { ok: true } };
+    });
+    const { page } = await opened((b) => (b.action === 'answer' && b.key === 'files' && lost-- > 0 ? { json: { ok: false, code: 'failed' } } : base(b)), calls);
+    await flag(page); await page.click('text=New campaign'); await settle(page);
+    await page.setInputFiles('#w1-cc-file', [PNG('a.png'), PNG('b.png')]); await tap(page, 'Choose a file'); await settle(page);
+    await page.locator('[data-w1am="send"]').evaluate((e) => e.click()); await settle(page);
+    assert.equal(await page.locator('.w1am-item').count(), 2, 'the files stay');
+    await page.locator('[data-w1am="send"]').evaluate((e) => e.click()); await settle(page);
+    assert.equal(calls.filter((c) => c.action === 'upload_media').length, 2, 'not uploaded twice');
+    await tap(page, 'A separate ad each'); await settle(page);
+    await page.locator('[data-w1am="all"]').evaluate((e) => e.click()); await settle(page);
+    await page.locator('[data-w1am="confirm"]').evaluate((e) => e.click()); await settle(page);
+    assert.equal(await page.locator('#w1am-stopped').count(), 1);
+    assert.equal(await page.locator('[data-w1am="all"], [data-w1-cc-step]').count(), 0);
+    await page.evaluate(() => { w1CcStepsInit(); w1CcDraw(); });
+    assert.equal(await page.locator('[data-w1am="all"], [data-w1-cc-step]').count(), 0);
+    const made = await page.evaluate(() => W1_CC.created.map((m) => m.kind));
+    assert.deepEqual(made, reply.json.done ? ['campaign'] : []);
+    assert.equal(calls.filter((c) => c.action === 'confirm_chain').length, 1);
+    await page.close();
+  }
 });
