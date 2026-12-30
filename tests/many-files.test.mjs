@@ -159,3 +159,18 @@ test('too big: the size and today\u2019s real limit are said, nothing is uploade
   assert.ok(await page.evaluate(() => W1_CC_DOOR.media.pollMax >= 1200));
   await page.close();
 });
+
+test('long processing: Cancel frees the buttons; a removed card stops asking', { skip }, async () => {
+  const { page, adsCalls, door } = await start(false, () => ({ json: { ok: true, media: { id: 'v1', kind: 'image', state: 'processing' } } }));
+  await page.evaluate(() => { W1_CC_DOOR.media.pollMs = 100; });
+  await page.setInputFiles('[data-w1aa="file"]', file('a.png'));
+  await page.click('[data-w1mf="cancel"]');
+  await page.waitForFunction(() => !W1_AA.busy);
+  assert.equal(door.length, 1, 'nothing is sent');
+  await page.setInputFiles('[data-w1aa="file"]', file('b.png'));
+  await page.waitForSelector('[data-w1mf="cancel"]');
+  await page.evaluate(() => { document.querySelector('[data-card="attach_request"]').remove(); });
+  await page.waitForFunction(() => !W1_AA.busy);
+  const n = adsCalls.length; await page.waitForTimeout(500); assert.equal(adsCalls.length, n);
+  await page.close();
+});

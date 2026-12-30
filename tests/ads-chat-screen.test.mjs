@@ -380,6 +380,19 @@ test('a video over 30 MB (the storage limit) is refused on the screen and nothin
   assert.match(await page.$eval('#w1-cc-media-state', (e) => e.textContent), /too big/); assert.equal(calls.filter((c) => c.action === 'upload_media').length, 0);
 });
 
+test('closing the screen or starting again ends the wait for a processing video: buttons free, no answer into the new draft', { skip }, async () => {
+  const calls = []; const processing = { json: { ok: true, media: { id: 'v9', kind: 'video', state: 'processing' } } };
+  const { page } = await opened((b) => (b.action === 'checklist' ? { json: { fields: [] } } : b.action === 'upload_media' || b.action === 'media_status' ? processing : { json: { step: 'ask', gap: { key: 'media', question: 'Pick' }, remaining: 1 } }), calls);
+  await page.click('text=New campaign'); await settle(page);
+  await page.evaluate(() => { W1_CC_DOOR.media.pollMs = 100; window.w1FdUpload = async () => ({ publicUrl: 'https://files.example.test/p/v.mp4' }); });
+  await page.setInputFiles('#w1-cc-file', { name: 'a.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(1024) });
+  await tap(page, 'Choose a file'); await page.waitForFunction(() => W1_CC.busy);
+  await page.waitForTimeout(400); await page.evaluate(() => w1CcClose());
+  await page.waitForFunction(() => !W1_CC.busy);
+  const n = calls.length; await page.waitForTimeout(500); assert.equal(calls.length, n);
+  await page.close();
+});
+
 // ---- the final door contract (F2): value shapes, connect and set_cap gaps, the daily limit through the changes door ----
 const ASK = (key, extra) => ({ json: { ok: true, step: 'ask', gap: Object.assign({ key, code: 'need_' + key, question: 'Question for ' + key + '?' }, extra || {}), remaining: 1, draft: {} } });
 
