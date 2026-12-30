@@ -30844,5 +30844,89 @@ function w1RlBar() {
 })();
 </script>
 <!-- w1-calm-reload:js:end -->
+<!-- w1-many-files:js:start - ad files in the Agent chat: her message shows the picture and its name, never "media id"; several files at once behind switch W1_MF (OFF) -->
+<script>
+const W1_MF = { flag: false, max: 10, seen: {} };
+const W1_MF_TEXT = {
+  en: { photo: 'Photo', video: 'Video', add: 'Add more', remove: 'Remove', send: 'Send these files', max: 'You can send at most {n} files at once. The others were left out.', waiting: 'Waiting', done: 'Ready', none: 'No file is ready to send.' },
+  ar: { photo: '\u0635\u0648\u0631\u0629', video: '\u0641\u064a\u062f\u064a\u0648', add: '\u0623\u0636\u0641 \u0627\u0644\u0645\u0632\u064a\u062f', remove: '\u0625\u0632\u0627\u0644\u0629', send: '\u0623\u0631\u0633\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u0644\u0641\u0627\u062a', max: '\u064a\u0645\u0643\u0646\u0643 \u0625\u0631\u0633\u0627\u0644 {n} \u0645\u0644\u0641\u0627\u062a \u0643\u062d\u062f \u0623\u0642\u0635\u0649 \u0641\u064a \u0627\u0644\u0645\u0631\u0629 \u0627\u0644\u0648\u0627\u062d\u062f\u0629. \u0644\u0645 \u062a\u062a\u0645 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0628\u0627\u0642\u064a.', waiting: '\u0641\u064a \u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631', done: '\u062c\u0627\u0647\u0632', none: '\u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0644\u0641 \u062c\u0627\u0647\u0632 \u0644\u0644\u0625\u0631\u0633\u0627\u0644.' },
+  es: { photo: 'Foto', video: 'V\u00eddeo', add: 'A\u00f1adir m\u00e1s', remove: 'Quitar', send: 'Enviar estos archivos', max: 'Puedes enviar como m\u00e1ximo {n} archivos a la vez. Los dem\u00e1s no se a\u00f1adieron.', waiting: 'En espera', done: 'Listo', none: 'No hay ning\u00fan archivo listo para enviar.' },
+  fr: { photo: 'Photo', video: 'Vid\u00e9o', add: 'Ajouter', remove: 'Retirer', send: 'Envoyer ces fichiers', max: 'Vous pouvez envoyer au maximum {n} fichiers \u00e0 la fois. Les autres n\u2019ont pas \u00e9t\u00e9 ajout\u00e9s.', waiting: 'En attente', done: 'Pr\u00eat', none: 'Aucun fichier pr\u00eat \u00e0 envoyer.' },
+  tr: { photo: 'Foto\u011fraf', video: 'Video', add: 'Daha ekle', remove: 'Kald\u0131r', send: 'Bu dosyalar\u0131 g\u00f6nder', max: 'Tek seferde en fazla {n} dosya g\u00f6nderebilirsiniz. Di\u011ferleri eklenmedi.', waiting: 'Bekliyor', done: 'Haz\u0131r', none: 'G\u00f6nderilecek haz\u0131r dosya yok.' }
+};
+function w1MfWords() { return W1_MF_TEXT[typeof currentLang === 'string' && W1_MF_TEXT[currentLang] ? currentLang : 'en']; }
+const W1_MF_LINE = /^media id ([A-Za-z0-9_-]{1,100}) \((picture|video)\)[ \t]*$/gm;
+// Her own saved message keeps the line (the Agent reads it). On screen the line is replaced by the picture and its name.
+function w1MfShow(wrap, text) {
+  const found = Array.from(String(text || '').matchAll(W1_MF_LINE)); const bubble = found.length && wrap && wrap.querySelector('.ob-msg'); if (!bubble) return;
+  const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(/\n{2,}/g, '\n').trim(); bubble.textContent = '';
+  found.forEach(function (f) {
+    const kind = f[2]; const a = W1_MF.seen[f[1]]; const row = document.createElement('div'); row.className = 'w1mf-sent';
+    if (a && a.url) { const m = document.createElement(kind === 'video' ? 'video' : 'img'); m.src = a.url; if (kind === 'video') { m.muted = true; m.playsInline = true; m.preload = 'metadata'; } m.style.cssText = 'display:block;max-width:180px;max-height:180px;border-radius:10px;'; row.appendChild(m); }
+    const t = document.createElement('div'); t.dir = 'auto'; t.textContent = (a && a.name) || (kind === 'video' ? T.video : T.photo); row.appendChild(t); bubble.appendChild(row);
+  });
+  if (rest) { const t = document.createElement('div'); t.textContent = rest; bubble.appendChild(t); }
+}
+function w1MfCard(c) {
+  const T = w1MfWords(); const kind = c.kind === 'video' ? 'video' : c.kind === 'picture_or_video' ? 'either' : 'picture';
+  const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', 'attach_request');
+  const note = w1AtSafe(c.note, 300); if (note) card.appendChild(w1AtEl('div', note, 'w1at-sub'));
+  const f = document.createElement('input'); f.type = 'file'; f.multiple = true; f.style.display = 'none'; f.setAttribute('data-w1mf', 'file');
+  f.accept = kind === 'video' ? 'video/mp4,video/quicktime' : kind === 'either' ? 'image/jpeg,image/png,video/mp4,video/quicktime' : 'image/jpeg,image/png'; card.appendChild(f);
+  const list = w1AtEl('div', '', ''); card.appendChild(list);
+  const msg = w1AtEl('div', '', 'w1at-msg'); msg.setAttribute('role', 'status');
+  const btns = w1AtEl('div', '', 'w1at-btns');
+  const pick = w1AtEl('button', kind === 'video' ? W1_AA_TEXT.video : kind === 'either' ? W1_AA_TEXT.either : W1_AA_TEXT.picture, 'w1at-primary'); pick.type = 'button'; pick.setAttribute('data-w1mf', 'pick');
+  const send = w1AtEl('button', T.send); send.type = 'button'; send.setAttribute('data-w1mf', 'send'); send.style.display = 'none';
+  let items = [];
+  const redraw = function () { send.style.display = items.length ? '' : 'none'; if (items.length) pick.textContent = T.add; };
+  const add = function (file) {
+    const url = URL.createObjectURL(file); const video = /^video\//.test(file.type);
+    const row = w1AtEl('div', '', ''); row.className = 'w1mf-item'; row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0;';
+    const thumb = document.createElement(video ? 'video' : 'img'); thumb.src = url; if (video) { thumb.muted = true; thumb.preload = 'metadata'; } thumb.style.cssText = 'width:48px;height:48px;object-fit:cover;border-radius:8px;flex:none;';
+    const mid = w1AtEl('div', '', ''); mid.style.cssText = 'flex:1;min-width:0;';
+    const name = w1AtEl('div', file.name.slice(0, 80), ''); name.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; name.dir = 'auto';
+    const state = w1AtEl('div', T.waiting, 'w1at-msg'); mid.appendChild(name); mid.appendChild(state);
+    const x = w1AtEl('button', '\u2715', ''); x.type = 'button'; x.setAttribute('aria-label', T.remove); x.style.cssText = 'min-width:44px;min-height:44px;flex:none;';
+    const item = { file: file, url: url, id: '', row: row, state: state, x: x };
+    x.onclick = function () { if (W1_AA.busy) return; items = items.filter(function (i) { return i !== item; }); row.remove(); URL.revokeObjectURL(url); msg.textContent = ''; redraw(); };
+    row.appendChild(thumb); row.appendChild(mid); row.appendChild(x); list.appendChild(row); items.push(item);
+  };
+  pick.onclick = function () { if (!W1_AA.busy) f.click(); };
+  f.addEventListener('change', function () {
+    if (W1_AA.busy) return; const chosen = Array.from(f.files || []); const room = Math.max(0, W1_MF.max - items.length); msg.textContent = '';
+    chosen.slice(0, room).forEach(add); if (chosen.length > room) { msg.className = 'w1at-msg bad'; msg.textContent = T.max.replace('{n}', W1_MF.max); }
+    f.value = ''; redraw();
+  });
+  send.onclick = async function () {
+    if (W1_AA.busy || !items.length) return; W1_AA.busy = true; send.disabled = true; pick.disabled = true; msg.textContent = '';
+    const chat = activeConversationId; const here = function () { return activeConversationId === chat && card.isConnected; };
+    try {
+      let failed = 0;
+      for (const item of items) {   // one after the other; a file that is already up is never uploaded again
+        if (item.id || !here()) continue;
+        item.state.textContent = ''; const id = await w1AaUpload(item.file, kind, item.state);
+        if (id) { item.id = id; item.state.className = 'w1at-msg'; item.state.textContent = T.done; } else failed++;
+      }
+      const ready = items.filter(function (i) { return i.id; });
+      if (failed) return;   // the reason stands beside the file; she removes it or taps Send again
+      if (!ready.length) { msg.className = 'w1at-msg bad'; msg.textContent = T.none; return; }
+      while (W1_AT.busy && here()) await new Promise(function (ok) { setTimeout(ok, 200); });
+      if (!here()) { const m = document.getElementById('bc-messages'); if (m) { m.appendChild(w1AtEl('div', W1_AF_TEXT.moved, 'w1at-note')); w1AtScroll(); } return; }
+      const lines = ready.map(function (i) { return 'media id ' + i.id + ' (' + (/^video\//.test(i.file.type) ? 'video' : 'picture') + ')'; });
+      btns.style.display = 'none'; list.style.display = 'none';
+      W1_AT.extra = { mediaId: ready[0].id, mediaKind: /^video\//.test(ready[0].file.type) ? 'video' : 'picture' }; await w1AaSay(lines.join('\n'));
+    } finally { W1_AA.busy = false; send.disabled = false; pick.disabled = false; W1_AT.extra = null; }
+  };
+  btns.appendChild(pick); btns.appendChild(send); card.appendChild(btns); card.appendChild(msg); return card;
+}
+(function () {
+  const render = window.renderBcMessage; const upload = window.w1AaUpload; const card = window.w1AaAttachCard;
+  window.renderBcMessage = function (text, role) { const wrap = render.apply(this, arguments); if (role === 'user') w1MfShow(wrap, text); return wrap; };
+  window.w1AaUpload = async function (file) { const id = await upload.apply(this, arguments); if (id) W1_MF.seen[id] = { url: URL.createObjectURL(file), name: String(file.name || '').slice(0, 80) }; return id; };
+  window.w1AaAttachCard = function (c) { return W1_MF.flag ? w1MfCard(c) : card.apply(this, arguments); };
+})();
+</script>
+<!-- w1-many-files:js:end -->
 </body>
 </html>
