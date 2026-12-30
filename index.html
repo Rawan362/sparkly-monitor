@@ -9015,7 +9015,7 @@ window.loadOlderThreadMessages = async function(phone) {
     const olderCards = useDoorOlder ? w3CallCardsFromRows(doorOlder.calls) : await fetchCallRecordingCards(phone, older.length >= 100 ? older[0].timestamp : null, oldest);
 
     const hiddenIds = getLocallyDeletedIds();
-    const visibleOlder = mergeCallCards(older, olderCards).filter(m => !hiddenIds.has(String(m.id)));
+    const visibleOlder = mergeCallCards(older, olderCards).filter(m => !hiddenIds.has(String(m.id))).filter(w1HasWords);
 
     const box = document.getElementById('messages');
     const oldScrollHeight = box.scrollHeight;
@@ -9074,7 +9074,7 @@ function tryIncrementalThreadUpdate(phone, rows, callCards, isTypingNow, deliver
   const nowFlags = threadFlagsMap(rows);
   for (const id in known) { if (id in nowFlags && nowFlags[id] !== known[id]) return false; }   // a message already on screen was starred/pinned: full rebuild
   const hidden = getLocallyDeletedIds();
-  const visible = mergeCallCards(rows, callCards).filter(function(m) { return !hidden.has(String(m.id)); });
+  const visible = mergeCallCards(rows, callCards).filter(function(m) { return !hidden.has(String(m.id)); }).filter(w1HasWords);
   const domRows = Array.prototype.slice.call(box.querySelectorAll('.msg-row[data-msg-id]'));
   const domIds = domRows.map(function(el) { return el.getAttribute('data-msg-id'); });
   const newIds = visible.map(function(m) { return String(m.id); });
@@ -9403,7 +9403,7 @@ async function loadThread(phone, silent) {
   let lastDate = null;
   let bubblesHtml = '';
   const hiddenIds = getLocallyDeletedIds();
-  const visibleThreadRows = mergeCallCards(rows, callCards).filter(m => !hiddenIds.has(String(m.id)));
+  const visibleThreadRows = mergeCallCards(rows, callCards).filter(m => !hiddenIds.has(String(m.id))).filter(w1HasWords);
   window._threadOldestLoaded = window._threadOldestLoaded || {};
   window._threadHasMoreOlder = window._threadHasMoreOlder || {};
   window._threadOldestLoaded[phone] = visibleThreadRows.length > 0 ? visibleThreadRows[0].timestamp : null;
@@ -9690,7 +9690,7 @@ function markOptimisticSent(tempId) {
 // placeholder that fillMediaQuotes fills from the quoted message once that message has been drawn; if it has not (older than
 // what is loaded) the box stays hidden, as before.
 function replyQuoteHtmlFor(m) {
-  const quoteSrc = m.reply_to_text || m.replyToText || '';
+  const quoteSrc = w1NoMarksText(m.reply_to_text || m.replyToText || '');
   if (quoteSrc) return `<div class="msg-reply-quote" onclick="event.stopPropagation(); jumpToQuoted('${escapeHtml(m.reply_to_wa_id || '')}')">${escapeHtml(quoteSrc.slice(0, 80))}</div>`;
   if (m.reply_to_wa_id) return `<div class="msg-reply-quote msg-reply-quote-media" data-quote-wa="${escapeHtml(m.reply_to_wa_id)}" hidden onclick="event.stopPropagation(); jumpToQuoted('${escapeHtml(m.reply_to_wa_id)}')"></div>`;
   return '';
@@ -9755,8 +9755,10 @@ function fillMediaQuotes() {
 function w1NoMarks(m) {
   if (!m || m.role === 'user' || typeof m.message !== 'string' || m.message.indexOf('[') < 0) return m;
   const t = m.message.replace(/\[[A-Z]+(?:_[A-Z0-9]+)+(?::(?:\[[^\]]*\]|[^\[\]])*)?\]/g, '');
-  return t === m.message ? m : Object.assign({}, m, { message: t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() });
+  return t === m.message ? m : Object.assign({}, m, { message: t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\s*\|\s*$/, '').trim() });
 }
+function w1HasWords(m) { return w1NoMarks(m) === m || !!w1NoMarks(m).message; }   // a row that was only a mark is not a message
+function w1NoMarksText(text) { return w1NoMarks({ message: String(text || '') }).message; }
 // <w1-no-marks:js:end>
 
 function renderBubble(m) {
@@ -14032,7 +14034,7 @@ function setupInboxKind(q) {
     document.getElementById('inbox-lesson-text').value = '';
     document.getElementById('inbox-lesson-context').textContent = 'Last messages in this chat:\n…loading';
     sb('conversations?phone_number=eq.' + encodeURIComponent(q.phone_number) + '&seller_id=eq.' + SELLER_CHAT_ID + '&select=role,message&order=timestamp.desc&limit=8').then(rows => {
-      const lines = (rows || []).reverse().map(r => (r.role === 'user' ? 'Customer: ' : 'You/AI: ') + String(r.message || '').slice(0, 140));
+      const lines = (rows || []).reverse().map(r => (r.role === 'user' ? 'Customer: ' : 'You/AI: ') + String(w1NoMarks(r).message || '').slice(0, 140));
       document.getElementById('inbox-lesson-context').textContent = 'Last messages in this chat:\n' + lines.join('\n');
     }).catch(() => { document.getElementById('inbox-lesson-context').textContent = ''; });
   }
