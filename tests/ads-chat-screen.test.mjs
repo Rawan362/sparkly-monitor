@@ -393,6 +393,21 @@ test('closing the screen or starting again ends the wait for a processing video:
   await page.close();
 });
 
+test('a ready answer that arrives after the screen was closed is not put into the draft', { skip }, async () => {
+  const calls = [];
+  const { page } = await opened((b) => (b.action === 'checklist' ? { json: { fields: [] } } : { json: { step: 'ask', gap: { key: 'media', question: 'Pick' }, remaining: 1 } }), calls);
+  await page.click('text=New campaign'); await settle(page);
+  await page.evaluate(() => {
+    const post = window.w1CcPost;
+    window.w1CcPost = async (action, payload) => { if (action !== 'upload_media') return post(action, payload); w1CcClose(); return { ok: true, media: { id: 'late1', kind: 'image', state: 'ready' } }; };
+  });
+  const before = calls.length;
+  await page.setInputFiles('#w1-cc-file', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.alloc(64) });
+  await tap(page, 'Choose a file'); await settle(page);
+  assert.equal(calls.length, before); assert.equal(await page.evaluate(() => W1_CC.busy), false);
+  await page.close();
+});
+
 // ---- the final door contract (F2): value shapes, connect and set_cap gaps, the daily limit through the changes door ----
 const ASK = (key, extra) => ({ json: { ok: true, step: 'ask', gap: Object.assign({ key, code: 'need_' + key, question: 'Question for ' + key + '?' }, extra || {}), remaining: 1, draft: {} } });
 

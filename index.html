@@ -25587,6 +25587,7 @@ async function w1CcUpload(f) {
       if (!sm) { w1CcMediaMsg(T.mediaFailed); return; }
       state = w1CcStr(sm[F.mediaState]); n++;
     }
+    if ((W1_CC.run || 0) !== run) { w1CcMediaMsg(''); return; }   // the draft this file was for is gone
     if (state !== F.ready) { w1CcMediaMsg(T.mediaFailed); return; }
     w1CcMediaMsg(T.mediaReady + file.name);
   } finally { W1_CC.busy = false; }
