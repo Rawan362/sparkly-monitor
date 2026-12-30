@@ -22,14 +22,13 @@ test('ordinary brackets and the customer\u2019s own text stay', () => {
 });
 
 test('the bubble and the chat list both use it', () => {
-  assert.match(html, /const shown = w1NoMarks\(m\);/);
-  assert.match(html, /\.\.\.w1NoMarks\(c\),/);
+  assert.match(html, /w1NoMarks\(c\)/);
 });
 
 test('quotes, mark-only rows and a photo with a mark', () => {
-  assert.equal(ctx.w1NoMarksText('Sure [ORDER_CONFIRMED]'), 'Sure');
+  assert.equal(ctx.w1CleanRow({ role: 'user', message: 'ok', reply_to_text: 'Sure [ORDER_CONFIRMED]' }).reply_to_text, 'Sure');
   assert.equal(ctx.w1HasWords({ role: 'assistant', message: '[ORDER_CONFIRMED]' }), false);
   assert.equal(ctx.w1HasWords({ role: 'assistant', message: '' }), true);
   assert.equal(shown('\uD83D\uDDBC\uFE0F Photo: https://x.test/a.jpg | [ORDER_CONFIRMED]'), '\uD83D\uDDBC\uFE0F Photo: https://x.test/a.jpg');
-  assert.equal((html.match(/\.filter\(w1HasWords\)/g) || []).length, 3);
+  assert.equal((html.match(/\.filter\(w1HasWords\)\.map\(w1CleanRow\)/g) || []).length, 3);
 });

@@ -7463,7 +7463,7 @@ async function loadConversations() {
     .map(c => {
       const st = statusMap[c.phone_number] || {};
       return {
-        ...w1NoMarks(c),
+        ...c,
         previewText: previewFor(c),
         channel: c.channel || 'whatsapp',
         aiActive: st.ai_active !== false,
@@ -7560,7 +7560,7 @@ function renderConvoList() {
             <span class="convo-time">${timeAgo(c.timestamp)}</span>
           </div>
           <div class="convo-preview-row">
-            <span class="convo-preview" dir="auto">${c.role === 'user' ? '' : '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:2px;opacity:0.6;"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>'}${escapeHtml(c.previewText != null ? c.previewText : c.message).slice(0, 46)}</span>
+            <span class="convo-preview" dir="auto">${c.role === 'user' ? '' : '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:2px;opacity:0.6;"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>'}${escapeHtml(c.previewText != null ? c.previewText : w1NoMarks(c).message).slice(0, 46)}</span>
             <span style="display:flex;align-items:center;gap:6px;">
               ${isUnread ? '<span class="unread-badge"></span>' : ''}
               <span class="status-dot ${c.aiActive ? 'live' : 'paused'}"></span>
@@ -9015,7 +9015,7 @@ window.loadOlderThreadMessages = async function(phone) {
     const olderCards = useDoorOlder ? w3CallCardsFromRows(doorOlder.calls) : await fetchCallRecordingCards(phone, older.length >= 100 ? older[0].timestamp : null, oldest);
 
     const hiddenIds = getLocallyDeletedIds();
-    const visibleOlder = mergeCallCards(older, olderCards).filter(m => !hiddenIds.has(String(m.id))).filter(w1HasWords);
+    const visibleOlder = mergeCallCards(older, olderCards).filter(m => !hiddenIds.has(String(m.id))).filter(w1HasWords).map(w1CleanRow);
 
     const box = document.getElementById('messages');
     const oldScrollHeight = box.scrollHeight;
@@ -9074,7 +9074,7 @@ function tryIncrementalThreadUpdate(phone, rows, callCards, isTypingNow, deliver
   const nowFlags = threadFlagsMap(rows);
   for (const id in known) { if (id in nowFlags && nowFlags[id] !== known[id]) return false; }   // a message already on screen was starred/pinned: full rebuild
   const hidden = getLocallyDeletedIds();
-  const visible = mergeCallCards(rows, callCards).filter(function(m) { return !hidden.has(String(m.id)); }).filter(w1HasWords);
+  const visible = mergeCallCards(rows, callCards).filter(function(m) { return !hidden.has(String(m.id)); }).filter(w1HasWords).map(w1CleanRow);
   const domRows = Array.prototype.slice.call(box.querySelectorAll('.msg-row[data-msg-id]'));
   const domIds = domRows.map(function(el) { return el.getAttribute('data-msg-id'); });
   const newIds = visible.map(function(m) { return String(m.id); });
@@ -9403,7 +9403,7 @@ async function loadThread(phone, silent) {
   let lastDate = null;
   let bubblesHtml = '';
   const hiddenIds = getLocallyDeletedIds();
-  const visibleThreadRows = mergeCallCards(rows, callCards).filter(m => !hiddenIds.has(String(m.id))).filter(w1HasWords);
+  const visibleThreadRows = mergeCallCards(rows, callCards).filter(m => !hiddenIds.has(String(m.id))).filter(w1HasWords).map(w1CleanRow);
   window._threadOldestLoaded = window._threadOldestLoaded || {};
   window._threadHasMoreOlder = window._threadHasMoreOlder || {};
   window._threadOldestLoaded[phone] = visibleThreadRows.length > 0 ? visibleThreadRows[0].timestamp : null;
@@ -9690,7 +9690,7 @@ function markOptimisticSent(tempId) {
 // placeholder that fillMediaQuotes fills from the quoted message once that message has been drawn; if it has not (older than
 // what is loaded) the box stays hidden, as before.
 function replyQuoteHtmlFor(m) {
-  const quoteSrc = w1NoMarksText(m.reply_to_text || m.replyToText || '');
+  const quoteSrc = m.reply_to_text || m.replyToText || '';
   if (quoteSrc) return `<div class="msg-reply-quote" onclick="event.stopPropagation(); jumpToQuoted('${escapeHtml(m.reply_to_wa_id || '')}')">${escapeHtml(quoteSrc.slice(0, 80))}</div>`;
   if (m.reply_to_wa_id) return `<div class="msg-reply-quote msg-reply-quote-media" data-quote-wa="${escapeHtml(m.reply_to_wa_id)}" hidden onclick="event.stopPropagation(); jumpToQuoted('${escapeHtml(m.reply_to_wa_id)}')"></div>`;
   return '';
@@ -9758,12 +9758,15 @@ function w1NoMarks(m) {
   return t === m.message ? m : Object.assign({}, m, { message: t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\s*\|\s*$/, '').trim() });
 }
 function w1HasWords(m) { return w1NoMarks(m) === m || !!w1NoMarks(m).message; }   // a row that was only a mark is not a message
-function w1NoMarksText(text) { return w1NoMarks({ message: String(text || '') }).message; }
+// The rows of an open chat are cleaned before they are drawn: the message and the stored text of a quoted one.
+function w1CleanRow(m) {
+  const r = w1NoMarks(m); const q = r && r.reply_to_text;
+  return q ? Object.assign({}, r, { reply_to_text: w1NoMarks({ message: String(q) }).message }) : r;
+}
 // <w1-no-marks:js:end>
 
 function renderBubble(m) {
   if (m.kind === 'call_recording') return renderCallRecordingCard(m);
-  const shown = w1NoMarks(m); if (shown !== m && !shown.message) return ''; m = shown;   // a message that was only a mark has no bubble
   const isOut = m.role === 'assistant';
   const isNote = (m.message || '').startsWith('📩 Customer:');
   const time = new Date(m.timestamp).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
