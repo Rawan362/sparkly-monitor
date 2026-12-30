@@ -28331,9 +28331,9 @@ async function w1AdmOpenSeller() {
 </style>
 <script>
 // Every door name and field name is in the ONE block below. The door is the AI rules door (seller-process-rules); the Agent chat saves to the same rules.
-const W1_MR_DOOR = { url: 'https://sparklly.site/webhook/seller-process-rules', actions: { list: 'list', add: 'add', edit: 'edit', remove: 'remove', strict: 'set_strict', undo: 'undo' }, fields: { rules: 'rules', rule: 'rule', id: 'id', text: 'text', product: 'product', topic: 'topic', strict: 'strict', compiled: 'compiled', ruleId: 'ruleId', undoId: 'undoId', confirm: 'confirm', digest: 'digest', preview: 'preview', willRemove: 'willRemove' } };
-const W1_MR = { flag: true, rules: [], undo: null, busy: false, editing: null, seq: 0 };
-const W1_MR_TEXT = { tooLong: 'This rule is too long. Please make it shorter or split it into two rules.', onlyFor: 'Applies only to: ', exceptFor: 'Applies to everything except: ', customerChip: 'Customer: ', open: 'My rules...', title: 'My rules', intro: 'These are the rules you taught the AI, in your own words. The AI follows them for your business and they win over the general defaults. A newer rule on the same point replaces the older one.', loading: 'Loading...', empty: 'No rules yet. Tell the Agent a rule, or add one here.', notAvailable: 'This is not available yet.', relogin: 'Please log in again.', failed: 'We could not load your rules. Try again.', saveFailed: 'That did not save. Nothing was changed. Try again.', add: 'Add a rule', edit: 'Edit', remove: 'Remove', undo: 'Undo', done: 'Done', close: 'Close', save: 'Save', cancel: 'Cancel', text: 'The rule, in your own words', product: 'Only for this product (optional)', productChip: 'Product: ', notPrepared: 'The AI has not prepared this yet.', strictOn: 'Strict: on', strictOff: 'Strict: off', strictHelp: 'Strict means the AI must never break this rule.', sure: 'Remove this rule?', yes: 'Yes, remove', saved: 'Saved.', removed: 'Removed.', undone: 'Undone.', badText: 'Write the rule in at least 5 characters.', errors: { not_logged_in: 'Please log in again.', topic_exists: 'You already have a rule on this point. Edit it instead.', half_saved: 'Only a part of this may be saved. Tap Undo to put it back, or close this window, open it again and check the rule.', too_many: 'You have the most rules allowed. Remove one first.', not_found: 'That rule is not there any more. Reload your rules.', changed: 'That rule changed. Reload your rules and try again.', not_compiled: 'The AI has not prepared this rule yet.', digest_required: 'Try again.', unconfirmed: 'We did not get a confirmation in time. Reload your rules before you try again.', undo_unavailable: 'We could not keep an undo copy, so nothing was changed.', nothing_to_undo: 'There is nothing to undo.', save_failed: 'That did not save. Nothing was changed. Try again.', not_available: 'This is not available yet.', bad_input: 'That text cannot be saved. Check the rule and try again.' } };
+const W1_MR_DOOR = { url: 'https://sparklly.site/webhook/seller-process-rules', actions: { list: 'list', add: 'add', edit: 'edit', remove: 'remove', strict: 'set_strict', undo: 'undo', pause: 'pause', resume: 'resume' }, fields: { rules: 'rules', rule: 'rule', id: 'id', text: 'text', product: 'product', topic: 'topic', strict: 'strict', compiled: 'compiled', ruleId: 'ruleId', undoId: 'undoId', confirm: 'confirm', digest: 'digest', preview: 'preview', willRemove: 'willRemove', paused: 'paused', lastCorrected: 'lastCorrected' } };
+const W1_MR = { flag: true, rules: [], paused: null, undo: null, busy: false, editing: null, seq: 0 };
+const W1_MR_TEXT = { tooLong: 'This rule is too long. Please make it shorter or split it into two rules.', onlyFor: 'Applies only to: ', exceptFor: 'Applies to everything except: ', customerChip: 'Customer: ', open: 'My rules...', turnOff: 'Turn off', turnOn: 'Turn on', isOff: 'Off - the AI does not follow this rule', lastUsed: 'Last corrected an answer: ', turnedOff: 'Turned off.', turnedOn: 'Turned on.', title: 'My rules', intro: 'These are the rules you taught the AI, in your own words. The AI follows them for your business and they win over the general defaults. A newer rule on the same point replaces the older one.', loading: 'Loading...', empty: 'No rules yet. Tell the Agent a rule, or add one here.', notAvailable: 'This is not available yet.', relogin: 'Please log in again.', failed: 'We could not load your rules. Try again.', saveFailed: 'That did not save. Nothing was changed. Try again.', add: 'Add a rule', edit: 'Edit', remove: 'Remove', undo: 'Undo', done: 'Done', close: 'Close', save: 'Save', cancel: 'Cancel', text: 'The rule, in your own words', product: 'Only for this product (optional)', productChip: 'Product: ', notPrepared: 'The AI has not prepared this yet.', strictOn: 'Strict: on', strictOff: 'Strict: off', strictHelp: 'Strict means the AI must never break this rule.', sure: 'Remove this rule?', yes: 'Yes, remove', saved: 'Saved.', removed: 'Removed.', undone: 'Undone.', badText: 'Write the rule in at least 5 characters.', errors: { not_logged_in: 'Please log in again.', topic_exists: 'You already have a rule on this point. Edit it instead.', half_saved: 'Only a part of this may be saved. Tap Undo to put it back, or close this window, open it again and check the rule.', too_many: 'You have the most rules allowed. Remove one first.', not_found: 'That rule is not there any more. Reload your rules.', changed: 'That rule changed. Reload your rules and try again.', not_compiled: 'The AI has not prepared this rule yet.', digest_required: 'Try again.', unconfirmed: 'We did not get a confirmation in time. Reload your rules before you try again.', undo_unavailable: 'We could not keep an undo copy, so nothing was changed.', nothing_to_undo: 'There is nothing to undo.', save_failed: 'That did not save. Nothing was changed. Try again.', not_available: 'This is not available yet.', bad_input: 'That text cannot be saved. Check the rule and try again.' } };
 function w1MrEl(tag, text, cls, id) { const e = document.createElement(tag); if (text != null && text !== '') e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
 async function w1MrCall(action, extra) {
   let token = null; try { token = await getValidAuthToken(); } catch (e) { token = null; }
@@ -28362,13 +28362,20 @@ function w1MrDraw() {
     const chips = w1MrEl('div', '', 'w1mr-row'); const limit = w1MrSplit(r[F.text]).label; if (limit) chips.appendChild(w1MrEl('span', limit, 'w1mr-chip'));
     if (r[F.product]) { const cu = /^customer:(.*)$/.exec(String(r[F.product])); chips.appendChild(w1MrEl('span', cu ? W1_MR_TEXT.customerChip + cu[1] : W1_MR_TEXT.productChip + r[F.product], 'w1mr-chip')); }
     if (r[F.compiled] !== true) chips.appendChild(w1MrEl('span', W1_MR_TEXT.notPrepared, 'w1mr-chip')); box.appendChild(chips);
+    const used = new Date(r[F.lastCorrected] || ''); if (!isNaN(used)) box.appendChild(w1MrEl('p', W1_MR_TEXT.lastUsed + used.toLocaleDateString(), 'w1mr-note'));
     const acts = w1MrEl('div', '', 'w1mr-row');
     const e = w1MrEl('button', W1_MR_TEXT.edit, 'w1mr-btn'); e.type = 'button'; e.addEventListener('click', function () { w1MrForm(r); }); acts.appendChild(e);
     if (r[F.compiled] === true) { const s = w1MrEl('button', r[F.strict] === true ? W1_MR_TEXT.strictOn : W1_MR_TEXT.strictOff, 'w1mr-btn'); s.type = 'button'; s.setAttribute('aria-pressed', r[F.strict] === true ? 'true' : 'false'); s.title = W1_MR_TEXT.strictHelp; s.addEventListener('click', function () { w1MrStrict(r); }); acts.appendChild(s); }
     const d = w1MrEl('button', W1_MR_TEXT.remove, 'w1mr-btn'); d.type = 'button'; d.addEventListener('click', function () { w1MrAsk(box, r); }); acts.appendChild(d);
+    if (W1_MR.paused) { const off = w1MrEl('button', W1_MR_TEXT.turnOff, 'w1mr-btn'); off.type = 'button'; off.dataset.w1mr = 'pause'; off.addEventListener('click', function () { w1MrPause(W1_MR_DOOR.actions.pause, r[F.id]); }); acts.appendChild(off); }
     box.appendChild(acts); list.appendChild(box);
   });
-  if (!W1_MR.rules.length) w1MrNote(W1_MR_TEXT.empty, '');
+  (W1_MR.paused || []).forEach(function (r) {   // a rule that is off stays visible, and only offers to be turned on
+    const box = w1MrEl('div', '', 'w1mr-item'); box.setAttribute('data-paused', String(r[F.id]));
+    const t = w1MrEl('p', w1MrSplit(r[F.text]).text, 'w1mr-text'); t.style.opacity = '0.6'; box.appendChild(t); box.appendChild(w1MrEl('p', W1_MR_TEXT.isOff, 'w1mr-note'));
+    const on = w1MrEl('button', W1_MR_TEXT.turnOn, 'w1mr-btn'); on.type = 'button'; on.dataset.w1mr = 'resume'; on.addEventListener('click', function () { w1MrPause(W1_MR_DOOR.actions.resume, r[F.id]); }); box.appendChild(on); list.appendChild(box);
+  });
+  if (!W1_MR.rules.length && !(W1_MR.paused || []).length) w1MrNote(W1_MR_TEXT.empty, '');
   const u = document.getElementById('w1mr-undo'); if (u) u.style.display = W1_MR.undo ? '' : 'none';
 }
 function w1MrAsk(box, r) {
@@ -28383,10 +28390,11 @@ function w1MrForm(r) {
 }
 async function w1MrLoad() {
   const seq = ++W1_MR.seq; w1MrNote(W1_MR_TEXT.loading, ''); W1_MR.busy = true;
-  try { const j = await w1MrCall(W1_MR_DOOR.actions.list); if (seq !== W1_MR.seq) return; W1_MR.rules = Array.isArray(j[W1_MR_DOOR.fields.rules]) ? j[W1_MR_DOOR.fields.rules] : []; W1_MR.busy = false; w1MrNote('', ''); w1MrDraw(); const a = document.getElementById('w1mr-addbtn'); if (a) a.disabled = false; }
-  catch (e) { if (seq !== W1_MR.seq) return; W1_MR.busy = false; W1_MR.rules = []; w1MrDraw(); w1MrNote(e && e.message ? e.message : W1_MR_TEXT.failed, 'error'); }
+  try { const j = await w1MrCall(W1_MR_DOOR.actions.list); if (seq !== W1_MR.seq) return; w1MrTake(j); W1_MR.busy = false; w1MrNote('', ''); w1MrDraw(); const a = document.getElementById('w1mr-addbtn'); if (a) a.disabled = false; }
+  catch (e) { if (seq !== W1_MR.seq) return; W1_MR.busy = false; W1_MR.rules = []; W1_MR.paused = null; w1MrDraw(); w1MrNote(e && e.message ? e.message : W1_MR_TEXT.failed, 'error'); }
 }
-async function w1MrReload() { try { const j = await w1MrCall(W1_MR_DOOR.actions.list); W1_MR.rules = Array.isArray(j[W1_MR_DOOR.fields.rules]) ? j[W1_MR_DOOR.fields.rules] : []; } catch (e) { /* the list stays as it is */ } w1MrDraw(); }
+async function w1MrReload() { try { const j = await w1MrCall(W1_MR_DOOR.actions.list); w1MrTake(j); } catch (e) { /* the list stays as it is */ } w1MrDraw(); }
+function w1MrTake(j) { const F = W1_MR_DOOR.fields; W1_MR.rules = Array.isArray(j[F.rules]) ? j[F.rules] : []; W1_MR.paused = Array.isArray(j[F.paused]) ? j[F.paused] : null; }
 function w1MrKeepUndo(j) { const id = j && j[W1_MR_DOOR.fields.undoId]; W1_MR.undo = typeof id === 'string' && id ? id : null; }
 async function w1MrSave() {
   if (W1_MR.busy) return; const F = W1_MR_DOOR.fields; const A = W1_MR_DOOR.actions; const text = document.getElementById('w1mr-ftext').value.trim();
@@ -28407,6 +28415,11 @@ async function w1MrRemove(id) {
 async function w1MrStrict(r) {
   if (W1_MR.busy) return; const F = W1_MR_DOOR.fields; W1_MR.busy = true; w1MrNote('', '');
   try { const j = await w1MrCall(W1_MR_DOOR.actions.strict, { [F.ruleId]: r[F.id], [F.strict]: r[F.strict] !== true }); w1MrKeepUndo(j); W1_MR.busy = false; await w1MrReload(); w1MrNote(W1_MR_TEXT.saved, ''); }
+  catch (e) { W1_MR.busy = false; w1MrNote(e && e.message ? e.message : W1_MR_TEXT.saveFailed, 'error'); }
+}
+async function w1MrPause(action, id) {
+  if (W1_MR.busy) return; W1_MR.busy = true; w1MrNote('', '');
+  try { const j = await w1MrCall(action, { [W1_MR_DOOR.fields.ruleId]: id }); w1MrKeepUndo(j); W1_MR.busy = false; await w1MrReload(); w1MrNote(action === W1_MR_DOOR.actions.pause ? W1_MR_TEXT.turnedOff : W1_MR_TEXT.turnedOn, ''); }
   catch (e) { W1_MR.busy = false; w1MrNote(e && e.message ? e.message : W1_MR_TEXT.saveFailed, 'error'); }
 }
 async function w1MrUndo() {
@@ -28432,7 +28445,7 @@ function w1MrBuild() {
   const d = w1MrEl('button', W1_MR_TEXT.done, '', 'w1mr-done'); d.type = 'button'; d.addEventListener('click', w1MrClose); box.appendChild(d);
   o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o && !document.getElementById('w1mr-form').classList.contains('open')) w1MrClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1MrClose(); }); document.body.appendChild(o);
 }
-function w1MrOpen() { if (!W1_MR.flag) return; w1MrBuild(); W1_MR.rules = []; W1_MR.undo = null; W1_MR.editing = null; const f = document.getElementById('w1mr-form'); if (f) f.classList.remove('open'); const a = document.getElementById('w1mr-addbtn'); if (a) a.disabled = true; w1MrDraw(); document.getElementById('w1mr-overlay').classList.add('open'); w1MrLoad(); if (typeof w1MsOpen === 'function') w1MsOpen(); }
+function w1MrOpen() { if (!W1_MR.flag) return; w1MrBuild(); W1_MR.rules = []; W1_MR.paused = null; W1_MR.undo = null; W1_MR.editing = null; const f = document.getElementById('w1mr-form'); if (f) f.classList.remove('open'); const a = document.getElementById('w1mr-addbtn'); if (a) a.disabled = true; w1MrDraw(); document.getElementById('w1mr-overlay').classList.add('open'); w1MrLoad(); if (typeof w1MsOpen === 'function') w1MsOpen(); }
 window.w1MrOpen = w1MrOpen;
 document.addEventListener('DOMContentLoaded', function () {
   if (!W1_MR.flag) return; const sel = document.getElementById('biz-reply-delay'); const row = sel && sel.parentNode; if (!row || !row.parentNode) return;

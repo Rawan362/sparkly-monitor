@@ -117,3 +117,29 @@ test('the answer to a new rule is lost, and so is the check after it: it may be 
   await page.route('**/webhook/seller-process-rules', (route) => { if (route.request().method() === 'OPTIONS') return route.fallback(); const b = JSON.parse(route.request().postData()); if (b.action === 'add') { sent++; return route.abort(); } return sent ? route.abort() : route.fallback(); });
   await page.evaluate(async () => { w1MrForm(null); document.getElementById('w1mr-ftext').value = 'A new test rule'; await w1MrSave(); }); assert.equal(sent, 1); assert.match(await page.locator('p#w1mr-note').innerText(), /did not get a confirmation/); await page.close();
 });
+
+test('turn off and on: only when the server sends paused rules; a paused rule shows as off; last corrected is shown', { skip }, async () => {
+  let paused = []; let rules = [{ id: 'r1', topic: 'a', text: 'Test rule one', product: null, strict: false, compiled: true, lastCorrected: '2026-03-05T10:00:00Z' }];
+  const { page, seen } = await open(true, (b) => {
+    if (b.action === 'list') return { json: { ok: true, rules, paused, guidelines: [] } };
+    if (b.action === 'pause') { paused = [{ id: 'r1', topic: 'a', text: 'Test rule one', product: null }]; rules = []; return { json: { ok: true, undoId: 'u1' } }; }
+    if (b.action === 'resume') { rules = [{ id: 'r1', topic: 'a', text: 'Test rule one', product: null, strict: false, compiled: true, lastCorrected: null }]; paused = []; return { json: { ok: true, undoId: 'u2' } }; }
+    return { json: { ok: true } };
+  });
+  await page.evaluate(() => w1MrOpen()); await page.waitForSelector('[data-rule="r1"]');
+  assert.match(await page.textContent('[data-rule="r1"]'), /Last corrected an answer: .*2026/);
+  await page.click('[data-w1mr="pause"]'); await page.waitForSelector('[data-paused="r1"]');
+  assert.match(await page.textContent('[data-paused="r1"]'), /Off - the AI does not follow this rule/);
+  assert.equal(await page.locator('[data-rule="r1"]').count(), 0);
+  assert.deepEqual(seen.bodies.find((b) => b.action === 'pause'), { token: 'test-token', action: 'pause', ruleId: 'r1' });
+  await page.click('[data-w1mr="resume"]'); await page.waitForSelector('[data-rule="r1"]');
+  assert.equal(await page.locator('[data-paused]').count(), 0);
+  assert.doesNotMatch(await page.textContent('[data-rule="r1"]'), /Last corrected/);
+  await page.close();
+});
+test('no paused list from the server: no on/off button', { skip }, async () => {
+  const { page } = await open(true, () => ({ json: { ok: true, rules: [{ id: 'r1', topic: 'a', text: 'Test rule one', product: null, strict: false, compiled: true }] } }));
+  await page.evaluate(() => w1MrOpen()); await page.waitForSelector('[data-rule="r1"]');
+  assert.equal(await page.locator('[data-w1mr="pause"]').count(), 0);
+  await page.close();
+});
