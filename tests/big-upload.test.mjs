@@ -1,0 +1,139 @@
+// Run with:  node --test tests/big-upload.test.mjs
+// Big video upload in pieces, behind switch W1_BU (OFF). Server pages are faked; test data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { withDoorQuestion } from './door-question.mjs';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let chromium = null;
+try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) {
+  try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; }
+}
+const skip = chromium ? false : 'Playwright is not installed';
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+
+function makeServer() {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0];
+      const file = path.join(root, f);
+      if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
+      res.end(fs.readFileSync(file));
+    });
+    srv.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+}
+let server; let browser; let base;
+test.before(async () => { if (!chromium) return; server = await makeServer(); base = 'http://127.0.0.1:' + server.address().port; browser = withDoorQuestion(await chromium.launch()); });
+test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
+
+const T = 'made-up-token';
+const REPLY = (over) => Object.assign({ ok: true, conversationId: 'conv-1', reply: 'Done, I raised the price.', cards: [] }, over || {});
+async function open(ctl, size, theme) {
+  ctl = Object.assign({ flag: true, door: () => ({ json: REPLY() }), delay: 0, ads: () => ({ json: { ok: false, code: 'not_available' }, status: 503 }) }, ctl || {});
+  const adsCalls = []; const files = [];
+  const door = []; const old = []; const page = await browser.newPage({ serviceWorkers: 'block', viewport: size || { width: 420, height: 900 } });
+  await page.route('**/*', async (route) => {
+    const u = route.request().url(); const m = route.request().method();
+    if (u.startsWith(base)) return route.continue();
+    const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
+    const json = (status, obj) => route.fulfill({ status, contentType: 'application/json', headers: h, body: JSON.stringify(obj) });
+    if (/\/webhook\/seller-agent$/.test(u)) {
+      const b = JSON.parse(route.request().postData() || '{}'); door.push(b);
+      if (ctl.delay) await new Promise((r) => setTimeout(r, ctl.delay));
+      const a = ctl.door(b, door.length);
+      if (a === 'abort') return route.abort();
+      return a.raw !== undefined ? route.fulfill({ status: a.status || 200, contentType: 'text/plain', headers: h, body: a.raw }) : json(a.status || 200, a.json);
+    }
+    if (/\/webhook\/seller-ads-chat$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); adsCalls.push(b); const a = await ctl.ads(b); return json(a.status || 200, a.json); }
+    if (/\/webhook\/seller-files$/.test(u)) { const b = JSON.parse(route.request().postData() || '{}'); files.push(b); return json(200, { ok: true, path: 'web_s1/v.mp4', uploadUrl: 'https://files.test/put', publicUrl: 'https://files.test/v.mp4' }); }
+    if (u === 'https://files.test/put') { files.push(m); return json(200, {}); }
+    if (/\/webhook\/web-business-chat$/.test(u)) { old.push(JSON.parse(route.request().postData() || '{}')); return json(200, { reply: 'older reply', chatHistory: [] }); }
+    return json(200, []);
+  });
+  await page.goto(base + '/index.html'); await page.waitForLoadState('load'); await page.waitForTimeout(800);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      await page.evaluate(([th, fl]) => {
+        SELLER_CHAT_ID = 'web_s1'; window.getValidAuthToken = async () => 'made-up-token';
+        const l = document.getElementById('login-overlay'); if (l) l.remove(); document.querySelectorAll('[id*="land"], [class*="land-"]').forEach((el) => { el.style.display = 'none'; });
+        document.getElementById('app').style.display = 'flex'; if (th) document.documentElement.setAttribute('data-theme', th);
+        document.getElementById('chats-tab-content').style.display = 'none'; document.getElementById('business-chat-tab-content').style.display = 'flex'; document.getElementById('app').classList.add('wide-panel-mode');
+        window.__r = []; ['loadProducts', 'loadOrders', 'loadOrdersBox', 'loadInboxList', 'checkInboxDot', 'loadConversations', 'loadBizSettings', 'loadBusinessChatConversationList'].forEach((n) => { window[n] = async () => { window.__r.push(n); }; });
+        window.goToChats = () => { window.__chat = ['goToChats']; }; window.selectConvo = (p) => { window.__chat.push(p); };
+        W1_AT.flag = true; if (!fl) W1_AA.flag = false; w1AtApply(); showBcEmptyState(false);
+      }, [theme || '', ctl.flag]);
+      break;
+    } catch (e) { if (attempt === 5) throw e; await page.waitForTimeout(500); }
+  }
+  return { page, door, old, ctl, adsCalls, files };
+}
+
+const CARD = { type: 'attach_request', kind: 'picture_or_video', note: 'Attach for the ad.' };
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const file = (name) => ({ name, mimeType: 'image/png', buffer: PNG });
+const ID = (n) => 'abcdef0123456789abcdef012345678' + n;
+async function start(many, ads) {
+  let n = 0;
+  const x = await open({ ads: ads || (() => { n++; return { json: { ok: true, media: { id: ID(n), kind: 'image', state: 'ready' } } }; }), door: (b, k) => ({ json: k === 1 ? REPLY({ cards: [CARD] }) : REPLY({ reply: 'ok' }) }) });
+  await x.page.evaluate((m) => { const side = document.getElementById('bc-conv-sidebar'); if (side) side.style.display = 'none'; W1_MF.flag = m; return window.sendBusinessChatTurn('make an ad'); }, many);
+  await x.page.waitForSelector('[data-card="attach_request"]');
+  return x;
+}
+const chatText = (p) => p.evaluate(() => document.querySelector('#bc-messages').textContent);
+const mine = (p) => p.evaluate(() => [...document.querySelectorAll('#bc-messages .msg-wrap.user')].pop().textContent);
+
+test('switch OFF, ASCII', () => {
+  const js = html.slice(html.indexOf('w1-big-upload:js:start'), html.indexOf('w1-big-upload:js:end'));
+  assert.match(js, /const W1_BU = \{ flag: false,/); assert.match(js, /^[\x00-\x7f]*$/);
+});
+const PIECE = 1000, SIZE = 2500;
+const VIDEO = { name: 'long.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(SIZE, 7) };
+function bigDoor(log, opts) {
+  let fail = opts.fail || 0;
+  return (b) => {
+    if (b.action === 'upload_limits') return { json: opts.off ? { ok: false, code: 'unknown_action' } : { ok: true, pieceBytes: PIECE, video: { types: ['mp4', 'mov'], maxBytes: opts.max === undefined ? null : opts.max }, image: { types: ['jpg'], maxBytes: 100 } } };
+    log.push(b.action === 'video_piece' ? 'piece@' + b.offset + ':' + Buffer.from(b.dataBase64, 'base64').length : b.action);
+    if (b.action === 'video_start') return { json: { ok: true, upload: { sessionId: 's1', videoId: 'v1', start: 0, end: PIECE } } };
+    if (b.action === 'video_piece') { if (b.offset === PIECE && fail-- > 0) return { status: 502, json: {} }; const n = Math.min(SIZE, b.offset + PIECE); return { json: { ok: true, start: n, end: Math.min(SIZE, n + PIECE) } }; }
+    if (b.action === 'video_finish') return { json: { ok: true, media: { id: 'vid9', kind: 'video', state: 'ready' } } };
+    return { json: { ok: true } };
+  };
+}
+const attach = async (opts) => {
+  const log = []; const x = await start(false); const answer = bigDoor(log, opts);
+  await x.page.evaluate(() => { W1_BU.flag = true; window.__stored = 0; });
+  await x.page.route(await x.page.evaluate(() => W1_CC_DOOR.url), (route) => { const a = answer(route.request().postDataJSON()); route.fulfill({ status: a.status || 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(a.json) }); });
+  await x.page.setInputFiles('[data-w1aa="file"]', VIDEO);
+  return { ...x, log };
+};
+const cardText = (p) => p.evaluate(() => document.querySelector('[data-card="attach_request"] .w1at-msg').textContent);
+test('pieces in order; a lost connection waits for Continue and sends the same piece again', { skip }, async () => {
+  const { page, door, log } = await attach({ fail: 1 });
+  await page.waitForSelector('[data-w1bu="go"]'); assert.match(await cardText(page), /Connection lost at 40%/);
+  await page.click('[data-w1bu="go"]');
+  await page.waitForFunction(() => document.querySelector('#bc-messages .w1mf-sent'));
+  assert.deepEqual(log, ['video_start', 'piece@0:1000', 'piece@1000:1000', 'piece@1000:1000', 'piece@2000:500', 'video_finish']);
+  await page.waitForTimeout(300); assert.ok(JSON.stringify(door[1]).includes('vid9'));
+  assert.equal(await page.evaluate(() => W1_CC_DOOR.media.maxVideoMB), 30);
+  await page.close();
+});
+test('Cancel tells the server and sends nothing; a too big file or an off server', { skip }, async () => {
+  const a = await attach({ fail: 9 });
+  await a.page.click('[data-w1bu="cancel"]'); await a.page.waitForFunction(() => !W1_AA.busy);
+  assert.equal(a.log.at(-1), 'video_cancel'); assert.equal(await cardText(a.page), 'Upload cancelled.'); assert.equal(a.door.length, 1);
+  await a.page.close();
+  const b = await attach({ max: 2048 });
+  await b.page.waitForFunction(() => /too big/.test(document.querySelector('[data-card="attach_request"] .w1at-msg').textContent));
+  assert.deepEqual(b.log, []); await b.page.close();
+  const c = await attach({ off: true });
+  await c.page.waitForFunction(() => !W1_AA.busy && document.querySelector('[data-card="attach_request"] .w1at-msg').textContent.length > 0);
+  assert.ok(!c.log.includes('video_start'), c.log.join()); await c.page.close();
+});
