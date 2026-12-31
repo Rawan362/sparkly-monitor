@@ -183,3 +183,12 @@ test('photo limit comes from the server too', { skip }, async () => {
   const no = await run(31); assert.equal(no[0], null); assert.match(no[1], /31 MB, too big\. Today the most is 30 MB/);
   await x.page.close();
 });
+
+test('a server that is not ready (503) is busy for an upload: the same photo is sent again; with the switch off nothing changes', { skip }, async () => {
+  let n = 0;
+  const x = await start(false, () => (++n < 3 ? { status: 503, json: {} } : { json: { ok: true, media: { id: 'p1', kind: 'image', state: 'ready' } } }));
+  assert.equal(await x.page.evaluate(async () => (await w1CcPost('upload_media', {})).off), true); assert.equal(n, 1);
+  await x.page.evaluate(() => { W1_BU.flag = true; W1_BU.waitMs = 20; });
+  assert.equal(await x.page.evaluate(async () => (await w1CcPost('upload_media', {})).ok), true); assert.equal(n, 3);
+  await x.page.close();
+});
