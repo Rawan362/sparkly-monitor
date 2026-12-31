@@ -227,6 +227,7 @@ test('a failed test and refusals are said in plain words and nothing is resent',
     const { page } = await openApp(FLOW({ test: door }), calls);
     await load(page); await toHosts(page);
     await tap(page, '[data-w1-sc="These addresses are right"]'); await page.waitForSelector('#w1-sc-key-0');
+    await page.waitForFunction(() => !W1_SC.busy);   // the key box is drawn while the list is still being read again
     await fill(page, 'w1-sc-key-0', 'k'); await tap(page, '[data-w1-sc="Save key"]'); await page.waitForFunction(() => { const e = document.getElementById('w1-sc-track'); return e && !e.disabled; });
     await fill(page, 'w1-sc-track', 'T1'); await tap(page, '[data-w1-sc="Test"]');
     await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('w1-sc-msg').textContent), re.source);

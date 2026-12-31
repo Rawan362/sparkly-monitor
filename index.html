@@ -20517,9 +20517,11 @@ async function w1AaUpload(file, kind, msg) {
   if (r.off) { msg.className = 'w1at-msg bad'; msg.textContent = T.off; return null; }
   const m = r.ok === true && r[F.media] && typeof r[F.media] === 'object' ? r[F.media] : null;
   if (!m || !w1AtSafe(String(m[F.mediaId] || ''), 200)) { msg.className = 'w1at-msg bad'; msg.textContent = (typeof r.message === 'string' && r.message) ? w1AtSafe(r.message, 300) : T.failed; return null; }
-  const id = w1AtSafe(String(m[F.mediaId]), 200); if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; } let state = w1AtSafe(m[F.mediaState], 40); let n = 0;
+  const id = w1AtSafe(String(m[F.mediaId]), 200); if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; } let state = w1AtSafe(m[F.mediaState], 40); let n = 0; let stopped = false;
   while (state === F.processing && n < M.pollMax) {
-    msg.textContent = T.processing; await new Promise(function (res) { setTimeout(res, M.pollMs); });
+    msg.textContent = T.processing; if (typeof w1MfCancel === 'function') w1MfCancel(msg, function () { stopped = true; });
+    await new Promise(function (res) { setTimeout(res, M.pollMs); });
+    if (stopped || !msg.isConnected) { msg.textContent = ''; return null; }
     const st = await w1CcPost(W1_CC_DOOR.actions.mediaStatus, { [F.mediaIdArg]: id });
     const sm = st.ok === true && st[F.media] && typeof st[F.media] === 'object' ? st[F.media] : null;
     if (!sm) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; }
@@ -25369,8 +25371,8 @@ function w1CcPanel() {
   const dn = w1CcEl('button', 'Done'); dn.type = 'button'; dn.id = 'w1-cc-done'; dn.className = 'w1x-done'; dn.setAttribute('data-w1-done', ''); dn.addEventListener('click', function () { w1CcClose(); }); foot.appendChild(dn); card.appendChild(foot);
   p.appendChild(card); document.body.appendChild(p); return p;
 }
-function w1CcClose() { const p = document.getElementById('w1-cc-panel'); if (p) p.style.display = 'none'; W1_CC.open = false; }
-function w1CcReset() { W1_CC.mediaLocked = false; W1_CC.turns = 0; W1_CC.draft = null; W1_CC.log = []; W1_CC.q = null; W1_CC.missing = null; W1_CC.summary = null; W1_CC.steps = null; W1_CC.created = []; W1_CC.plan = null; W1_CC.items = null; W1_CC.target = null; W1_CC.opts = null; }
+function w1CcClose() { W1_CC.run = (W1_CC.run || 0) + 1; const p = document.getElementById('w1-cc-panel'); if (p) p.style.display = 'none'; W1_CC.open = false; }
+function w1CcReset() { W1_CC.run = (W1_CC.run || 0) + 1; W1_CC.mediaLocked = false; W1_CC.turns = 0; W1_CC.draft = null; W1_CC.log = []; W1_CC.q = null; W1_CC.missing = null; W1_CC.summary = null; W1_CC.steps = null; W1_CC.created = []; W1_CC.plan = null; W1_CC.items = null; W1_CC.target = null; W1_CC.opts = null; }
 function w1CcOpenPanel() { if (!W1_CC.flag || !W1_CC.shown) return; const p = w1CcPanel(); p.style.display = 'flex'; W1_CC.open = true; w1CcDraw(); }
 function w1CcDraw() {
   const body = document.getElementById('w1-cc-body'); if (!body) return;
@@ -25561,6 +25563,7 @@ async function w1CcUpload(f) {
   if (!isImg && !isVid) { w1CcMediaMsg(T.mediaBad); return; }
   if (file.size > (isImg ? M.maxImageMB : M.maxVideoMB) * 1024 * 1024) { w1CcMediaMsg(T.mediaBig); return; }
   W1_CC.busy = true; w1CcMediaMsg(T.mediaUploading);
+  const run = W1_CC.run || 0;   // closing the screen or starting again ends this upload's wait
   let id = ''; let state = '';
   try {
     // A picture goes to the door as base64. A video is first saved by the app into the seller's own file store through the Seller Files door (its signed upload), and only its https address goes to the chat door.
@@ -25587,11 +25590,13 @@ async function w1CcUpload(f) {
     let n = 0;
     while (state === F.processing && n < M.pollMax) {
       w1CcMediaMsg(T.mediaProcessing); await new Promise(function (res) { setTimeout(res, M.pollMs); });
+      if ((W1_CC.run || 0) !== run) { w1CcMediaMsg(''); return; }
       const st = await w1CcPost(W1_CC_DOOR.actions.mediaStatus, { [F.mediaIdArg]: id });
       const sm = st.ok === true && st[F.media] && typeof st[F.media] === 'object' ? st[F.media] : null;
       if (!sm) { w1CcMediaMsg(T.mediaFailed); return; }
       state = w1CcStr(sm[F.mediaState]); n++;
     }
+    if ((W1_CC.run || 0) !== run) { w1CcMediaMsg(''); return; }   // the draft this file was for is gone
     if (state !== F.ready) { w1CcMediaMsg(T.mediaFailed); return; }
     w1CcMediaMsg(T.mediaReady + file.name);
   } finally { W1_CC.busy = false; }
@@ -30944,5 +30949,134 @@ async function w1IpLogButton() {
 })();
 </script>
 <!-- w1-inbox-plain:js:end -->
+<!-- w1-many-files:js:start - ad files in the Agent chat: her message shows the picture and its name, never "media id"; several files at once behind switch W1_MF (OFF) -->
+<script>
+const W1_MF = { flag: false, max: 10, seen: {} };
+const W1_MF_TEXT = {
+  en: { file: 'File', bigVideo: 'This video is {size} MB, too big. Today the most is {max} MB.', bigPhoto: 'This photo is {size} MB, too big. Today the most is {max} MB.', cancel: 'Cancel', photo: 'Photo', video: 'Video', add: 'Add more', remove: 'Remove', send: 'Send these files', max: 'You can send at most {n} files at once. The others were left out.', waiting: 'Waiting', done: 'Ready', none: 'No file is ready to send.' },
+  ar: { file: '\u0645\u0644\u0641', bigVideo: '\u062d\u062c\u0645 \u0647\u0630\u0627 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 {size} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a. \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u064a\u0648\u0645 {max} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a.', bigPhoto: '\u062d\u062c\u0645 \u0647\u0630\u0647 \u0627\u0644\u0635\u0648\u0631\u0629 {size} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a. \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u064a\u0648\u0645 {max} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a.', cancel: '\u0625\u0644\u063a\u0627\u0621', photo: '\u0635\u0648\u0631\u0629', video: '\u0641\u064a\u062f\u064a\u0648', add: '\u0623\u0636\u0641 \u0627\u0644\u0645\u0632\u064a\u062f', remove: '\u0625\u0632\u0627\u0644\u0629', send: '\u0623\u0631\u0633\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u0644\u0641\u0627\u062a', max: '\u064a\u0645\u0643\u0646\u0643 \u0625\u0631\u0633\u0627\u0644 {n} \u0645\u0644\u0641\u0627\u062a \u0643\u062d\u062f \u0623\u0642\u0635\u0649 \u0641\u064a \u0627\u0644\u0645\u0631\u0629 \u0627\u0644\u0648\u0627\u062d\u062f\u0629. \u0644\u0645 \u062a\u062a\u0645 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0628\u0627\u0642\u064a.', waiting: '\u0641\u064a \u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631', done: '\u062c\u0627\u0647\u0632', none: '\u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0644\u0641 \u062c\u0627\u0647\u0632 \u0644\u0644\u0625\u0631\u0633\u0627\u0644.' },
+  es: { file: 'Archivo', bigVideo: 'Este v\u00eddeo pesa {size} MB. Hoy el m\u00e1ximo es {max} MB.', bigPhoto: 'Esta foto pesa {size} MB. Hoy el m\u00e1ximo es {max} MB.', cancel: 'Cancelar', photo: 'Foto', video: 'V\u00eddeo', add: 'A\u00f1adir m\u00e1s', remove: 'Quitar', send: 'Enviar estos archivos', max: 'Puedes enviar como m\u00e1ximo {n} archivos a la vez. Los dem\u00e1s no se a\u00f1adieron.', waiting: 'En espera', done: 'Listo', none: 'No hay ning\u00fan archivo listo para enviar.' },
+  fr: { file: 'Fichier', bigVideo: 'Cette vid\u00e9o fait {size} Mo. Aujourd\u2019hui le maximum est {max} Mo.', bigPhoto: 'Cette photo fait {size} Mo. Aujourd\u2019hui le maximum est {max} Mo.', cancel: 'Annuler', photo: 'Photo', video: 'Vid\u00e9o', add: 'Ajouter', remove: 'Retirer', send: 'Envoyer ces fichiers', max: 'Vous pouvez envoyer au maximum {n} fichiers \u00e0 la fois. Les autres n\u2019ont pas \u00e9t\u00e9 ajout\u00e9s.', waiting: 'En attente', done: 'Pr\u00eat', none: 'Aucun fichier pr\u00eat \u00e0 envoyer.' },
+  tr: { file: 'Dosya', bigVideo: 'Bu video {size} MB. Bug\u00fcn en fazla {max} MB.', bigPhoto: 'Bu foto\u011fraf {size} MB. Bug\u00fcn en fazla {max} MB.', cancel: '\u0130ptal', photo: 'Foto\u011fraf', video: 'Video', add: 'Daha ekle', remove: 'Kald\u0131r', send: 'Bu dosyalar\u0131 g\u00f6nder', max: 'Tek seferde en fazla {n} dosya g\u00f6nderebilirsiniz. Di\u011ferleri eklenmedi.', waiting: 'Bekliyor', done: 'Haz\u0131r', none: 'G\u00f6nderilecek haz\u0131r dosya yok.' }
+};
+function w1MfWords() { return W1_MF_TEXT[typeof currentLang === 'string' && W1_MF_TEXT[currentLang] ? currentLang : 'en']; }
+const W1_MF_LINE = /^media id ([A-Za-z0-9_-]{1,100}) \((picture|video)\)[ \t]*$/gm;
+// Name and a small picture are kept on this device, per shop, so they are still there after a reload (the newest 30).
+function w1MfKey() { return 'w1mf_seen_' + SELLER_CHAT_ID; }
+function w1MfStored() { try { return JSON.parse(localStorage.getItem(w1MfKey()) || '{}') || {}; } catch (e) { return {}; } }
+function w1MfFind(id) { return W1_MF.seen[id] || w1MfStored()[id] || null; }
+function w1MfKeep(id, a) {
+  W1_MF.seen[id] = a;
+  try { const all = w1MfStored(); delete all[id]; all[id] = a; const keys = Object.keys(all); keys.slice(0, Math.max(0, keys.length - 30)).forEach(function (k) { delete all[k]; }); localStorage.setItem(w1MfKey(), JSON.stringify(all)); } catch (e) { /* kept for this visit only */ }
+}
+async function w1MfThumb(file) {
+  if (!/^image\//.test(file.type)) return '';
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, 180 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close(); return c.toDataURL('image/jpeg', 0.7);
+  } catch (e) { return ''; }
+}
+// The same for the server's other file lines: "media ref <path> (<kind>)" with its "file name: <name>".
+const W1_MF_REF = /^media ref (\S{1,400}) \((picture|video|voice|file)\)[ \t]*$/gm;
+const W1_MF_NAME = /^file name: (.{1,120})$/gm;
+// Her own saved message keeps the line (the Agent reads it). On screen the line is replaced by the picture and its name.
+function w1MfShow(wrap, text) {
+  const found = Array.from(String(text || '').matchAll(W1_MF_LINE)); const refs = Array.from(String(text || '').matchAll(W1_MF_REF)); const bubble = (found.length || refs.length) && wrap && wrap.querySelector('.ob-msg'); if (!bubble) return;
+  const given = Array.from(String(text).matchAll(W1_MF_NAME)).map(function (m) { return m[1].trim(); });
+  const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(W1_MF_REF, '').replace(W1_MF_NAME, '').replace(/\n{2,}/g, '\n').trim(); bubble.textContent = '';
+  const names = [];
+  found.forEach(function (f) {
+    const a = w1MfFind(f[1]); const row = document.createElement('div'); row.className = 'w1mf-sent';
+    if (a && /^data:image\/jpeg;base64,/.test(a.thumb || '')) { const m = document.createElement('img'); m.src = a.thumb; m.alt = ''; m.style.cssText = 'display:block;max-width:180px;max-height:180px;border-radius:10px;'; row.appendChild(m); }
+    const t = document.createElement('div'); t.dir = 'auto'; t.style.overflowWrap = 'anywhere'; t.textContent = (a && a.name) || given[names.length] || (f[2] === 'video' ? T.video : T.photo); names.push(t.textContent); row.appendChild(t); bubble.appendChild(row);
+  });
+  if (!found.length) refs.forEach(function (f, i) {   // with an ad id beside it, the same file is already shown above
+    const t = document.createElement('div'); t.className = 'w1mf-sent'; t.dir = 'auto'; t.style.overflowWrap = 'anywhere';
+    t.textContent = given[i] || (f[2] === 'video' ? T.video : f[2] === 'picture' ? T.photo : T.file); names.push(t.textContent); bubble.appendChild(t);
+  });
+  // Copy gives what she sees; Edit would put the id into the text box, so it is not offered here. Retry still sends the saved text.
+  const copy = wrap.querySelector('.msg-action-btn[title="Copy"]');
+  if (copy) copy.onclick = function () { navigator.clipboard.writeText(names.concat(rest ? [rest] : []).join('\n')).catch(function () {}); };
+  const edit = wrap.querySelector('.msg-action-btn[title="Edit"]'); if (edit) edit.remove();
+  if (rest) { const t = document.createElement('div'); t.textContent = rest; bubble.appendChild(t); }
+}
+function w1MfCard(c) {
+  const T = w1MfWords(); const kind = c.kind === 'video' ? 'video' : c.kind === 'picture_or_video' ? 'either' : 'picture';
+  const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', 'attach_request');
+  const note = w1AtSafe(c.note, 300); if (note) card.appendChild(w1AtEl('div', note, 'w1at-sub'));
+  const f = document.createElement('input'); f.type = 'file'; f.multiple = true; f.style.display = 'none'; f.setAttribute('data-w1mf', 'file');
+  f.accept = kind === 'video' ? 'video/mp4,video/quicktime' : kind === 'either' ? 'image/jpeg,image/png,video/mp4,video/quicktime' : 'image/jpeg,image/png'; card.appendChild(f);
+  const list = w1AtEl('div', '', ''); card.appendChild(list);
+  const msg = w1AtEl('div', '', 'w1at-msg'); msg.setAttribute('role', 'status');
+  const btns = w1AtEl('div', '', 'w1at-btns');
+  const pick = w1AtEl('button', kind === 'video' ? W1_AA_TEXT.video : kind === 'either' ? W1_AA_TEXT.either : W1_AA_TEXT.picture, 'w1at-primary'); pick.type = 'button'; pick.setAttribute('data-w1mf', 'pick');
+  const send = w1AtEl('button', T.send); send.type = 'button'; send.setAttribute('data-w1mf', 'send'); send.style.display = 'none';
+  let items = [];
+  const redraw = function () { send.style.display = items.length ? '' : 'none'; if (items.length) pick.textContent = T.add; };
+  const add = function (file) {
+    if (items.some(function (i) { return i.file.name === file.name && i.file.size === file.size && i.file.lastModified === file.lastModified; })) return;   // the same file once
+    const url = URL.createObjectURL(file); const video = /^video\//.test(file.type);
+    const row = w1AtEl('div', '', ''); row.className = 'w1mf-item'; row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0;';
+    const thumb = document.createElement(video ? 'video' : 'img'); thumb.src = url; if (video) { thumb.muted = true; thumb.preload = 'metadata'; } thumb.style.cssText = 'width:48px;height:48px;object-fit:cover;border-radius:8px;flex:none;';
+    const mid = w1AtEl('div', '', ''); mid.style.cssText = 'flex:1;min-width:0;';
+    const name = w1AtEl('div', file.name.slice(0, 80), ''); name.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;'; name.dir = 'auto';
+    const state = w1AtEl('div', T.waiting, 'w1at-msg'); mid.appendChild(name); mid.appendChild(state);
+    const x = w1AtEl('button', '\u2715', ''); x.type = 'button'; x.setAttribute('aria-label', T.remove); x.style.cssText = 'min-width:44px;min-height:44px;flex:none;';
+    const item = { file: file, url: url, id: '', row: row, state: state, x: x };
+    x.onclick = function () { if (W1_AA.busy) return; items = items.filter(function (i) { return i !== item; }); row.remove(); URL.revokeObjectURL(url); msg.textContent = ''; redraw(); };
+    row.appendChild(thumb); row.appendChild(mid); row.appendChild(x); list.appendChild(row); items.push(item);
+  };
+  pick.onclick = function () { if (!W1_AA.busy) f.click(); };
+  f.addEventListener('change', function () {
+    if (W1_AA.busy) return; const chosen = Array.from(f.files || []); const room = Math.max(0, W1_MF.max - items.length); msg.textContent = '';
+    chosen.slice(0, room).forEach(add); if (chosen.length > room) { msg.className = 'w1at-msg bad'; msg.textContent = T.max.replace('{n}', W1_MF.max); }
+    f.value = ''; redraw();
+  });
+  send.onclick = async function () {
+    if (W1_AA.busy || !items.length) return; W1_AA.busy = true; send.disabled = true; pick.disabled = true; msg.textContent = ''; items.forEach(function (i) { i.x.disabled = true; });
+    const chat = activeConversationId; const here = function () { return activeConversationId === chat && card.isConnected; };
+    try {
+      let failed = 0;
+      for (const item of items) {   // one after the other; a file that is already up is never uploaded again
+        if (item.id || !here()) continue;
+        item.state.textContent = ''; const id = await w1AaUpload(item.file, kind, item.state);
+        if (id) { item.id = id; item.state.className = 'w1at-msg'; item.state.textContent = T.done; } else failed++;
+      }
+      const ready = items.filter(function (i) { return i.id; });
+      if (failed) return;   // the reason stands beside the file; she removes it or taps Send again
+      if (!ready.length) { msg.className = 'w1at-msg bad'; msg.textContent = T.none; return; }
+      while (W1_AT.busy && here()) await new Promise(function (ok) { setTimeout(ok, 200); });
+      if (!here()) { const m = document.getElementById('bc-messages'); if (m) { m.appendChild(w1AtEl('div', W1_AF_TEXT.moved, 'w1at-note')); w1AtScroll(); } return; }
+      const lines = ready.map(function (i) { return 'media id ' + i.id + ' (' + (/^video\//.test(i.file.type) ? 'video' : 'picture') + ')'; });
+      btns.style.display = 'none'; list.style.display = 'none'; list.textContent = ''; items.forEach(function (i) { URL.revokeObjectURL(i.url); });
+      W1_AT.extra = { mediaId: ready[0].id, mediaKind: /^video\//.test(ready[0].file.type) ? 'video' : 'picture' }; await w1AaSay(lines.join('\n'));
+    } finally { W1_AA.busy = false; send.disabled = false; pick.disabled = false; items.forEach(function (i) { i.x.disabled = false; }); W1_AT.extra = null; }
+  };
+  btns.appendChild(pick); btns.appendChild(send); card.appendChild(btns); card.appendChild(msg); return card;
+}
+// The refusal names the file's size and today's real limit (the server takes no bigger one). '' = not too big.
+function w1MfTooBig(file) {
+  const video = /^video\//.test(file.type); if (!video && !/^image\//.test(file.type)) return '';
+  const max = video ? W1_CC_DOOR.media.maxVideoMB : W1_CC_DOOR.media.maxImageMB; if (file.size <= max * 1024 * 1024) return '';
+  const size = Math.max(max + 0.1, Math.ceil(file.size / 1024 / 1024 * 10) / 10);
+  return w1MfWords()[video ? 'bigVideo' : 'bigPhoto'].replace('{size}', size).replace('{max}', max);
+}
+function w1MfCancel(msg, stop) {
+  const b = document.createElement('button'); b.type = 'button'; b.dataset.w1mf = 'cancel'; b.textContent = w1MfWords().cancel; b.style.marginInlineStart = '8px';
+  b.onclick = function () { b.disabled = true; stop(); }; msg.appendChild(b);
+}
+// While Facebook still says "processing" the screen keeps waiting (up to an hour, not two minutes).
+W1_CC_DOOR.media.pollMax = Math.max(W1_CC_DOOR.media.pollMax, 1200);
+(function () {
+  const render = window.renderBcMessage; const upload = window.w1AaUpload; const card = window.w1AaAttachCard;
+  window.renderBcMessage = function (text, role) { const wrap = render.apply(this, arguments); if (role === 'user') w1MfShow(wrap, text); return wrap; };
+  const chatUpload = window.w1CcUpload;
+  window.w1CcUpload = function (f) { const file = f && f.files && f.files[0]; const big = file ? w1MfTooBig(file) : ''; if (big) { w1CcMediaMsg(big); return Promise.resolve(); } return chatUpload.apply(this, arguments); };
+  window.w1AaUpload = async function (file, kind, msg) { const big = w1MfTooBig(file); if (big) { msg.className = 'w1at-msg bad'; msg.textContent = big; return null; } const id = await upload.apply(this, arguments); if (id) w1MfKeep(id, { thumb: await w1MfThumb(file), name: String(file.name || '').slice(0, 80) }); return id; };
+  window.w1AaAttachCard = function (c) { return W1_MF.flag ? w1MfCard(c) : card.apply(this, arguments); };
+})();
+</script>
+<!-- w1-many-files:js:end -->
 </body>
 </html>
