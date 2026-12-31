@@ -212,7 +212,27 @@ test('a large photo shows how far it is; a kind the server lists as video goes a
     f.addEventListener('click', (e) => e.preventDefault()); f.click();
     return { photo, gif, shown: words.some((w) => /Uploading \d+%/.test(w)), accept: f.accept };
   });
-  assert.deepEqual(out, { photo: 'p1', gif: 'vid9', shown: true, accept: 'image/*,video/*' });
+  assert.deepEqual(out, { photo: 'p1', gif: 'vid9', shown: true, accept: '' });
   assert.ok(seen.includes('video_start'), 'the GIF went as a video');
+  await x.page.close();
+});
+
+test('a video kind the browser does not call video goes as video when listed; Meta\'s own reason is shown when it refuses', { skip }, async () => {
+  const x = await start(false);
+  await x.page.route(await x.page.evaluate(() => W1_CC_DOOR.url), (route) => {
+    const b = route.request().postDataJSON();
+    const json = b.action === 'upload_limits' ? { ok: true, pieceBytes: 4194304, video: { types: ['mp4', 'mkv'], maxBytes: null }, image: { types: ['jpg'], maxBytes: 31457280 } }
+      : b.action === 'video_start' ? { ok: true, upload: { sessionId: 's1', videoId: 'v1', start: 0, end: b.size } }
+      : b.action === 'video_piece' ? { ok: true, start: 1e9, end: 1e9 }
+      : b.action === 'video_finish' ? { ok: true, media: { id: 'vid9', kind: 'video', state: 'processing' } }
+      : { ok: true, media: { id: 'vid9', kind: 'video', state: 'failed' }, message: 'Test reason from Meta.' };
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(json) });
+  });
+  const out = await x.page.evaluate(async () => {
+    W1_BU.flag = true; W1_CC_DOOR.media.pollMs = 20; const msg = document.createElement('div'); document.body.appendChild(msg);
+    const id = await w1AaUpload(new File([new Uint8Array(64)], 'c.mkv', { type: '' }), '', msg);
+    return { id, text: msg.textContent };
+  });
+  assert.deepEqual(out, { id: null, text: 'Test reason from Meta.' });
   await x.page.close();
 });

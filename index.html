@@ -31141,6 +31141,7 @@ async function w1BuSend(job) {
   window.w1CcPost = async function (action, extra) {
     if (action === W1_CC_DOOR.actions.upload && W1_BU.job && extra && extra[W1_CC_FIELDS.fileUrl] === 'w1big:video') return w1BuSend(W1_BU.job);
     let r = await post.apply(this, arguments);
+    if (action === W1_CC_DOOR.actions.mediaStatus && W1_BU.job && r && typeof r.message === 'string' && r.message) W1_BU.job.reason = r.message.slice(0, 300);
     // "busy" means the server did not take the file yet: the same one is sent again shortly (about a minute at most).
     for (let n = 0; W1_BU.flag && action === W1_CC_DOOR.actions.upload && r && (r.code === 'busy' || r.unready) && n < 20; n++) {
       if (W1_BU.job && W1_BU.job.say) W1_BU.job.say(w1BuWords().busy);
@@ -31165,7 +31166,7 @@ async function w1BuSend(job) {
   };
   document.addEventListener('click', function (e) {
     const f = e.target;
-    if (W1_BU.flag && f && f.type === 'file' && /video\/mp4/.test(f.accept) && f.closest('#w1-cc-panel, [data-card="attach_request"]')) f.accept = 'image/*,video/*';
+    if (W1_BU.flag && f && f.type === 'file' && /video\/mp4/.test(f.accept) && f.closest('#w1-cc-panel, [data-card="attach_request"]')) f.accept = '';   // some video kinds are not "video/..." to the browser: the server's list decides after the choice
   }, true);
   async function big(file, box, alive, say, run) {
     if (W1_BU.job) { say(w1BuWords().other); return null; }   // one at a time
@@ -31176,30 +31177,33 @@ async function w1BuSend(job) {
       if (!l) return await run(file);
       const T = w1BuWords(); const ext = String(file.name || '').split('.').pop().toLowerCase();
       // which way a file goes comes from the server's lists: a kind it lists as video (a GIF, say) goes as video
-      if (/^image\//.test(file.type) && l.video.types.indexOf(ext) < 0) {   // a photo goes the usual way; only the limit is the server's (null = Facebook answers)
+      const listed = l.video.types.indexOf(ext) >= 0;
+      if (/^image\//.test(file.type) && !listed) {   // a photo goes the usual way; only the limit is the server's (null = Facebook answers)
         if (l.image && l.image.maxBytes !== undefined) M.maxImageMB = l.image.maxBytes === null ? Infinity : Number(l.image.maxBytes) / 1048576;
         return await run(file);
       }
-      if (l.video.types.indexOf(ext) < 0) { say(T.type); return null; }
+      if (!listed) { say(T.type); return null; }
       const max = l.video.maxBytes === null ? Infinity : Number(l.video.maxBytes);
       if (file.size > max) { say(T.big.replace('{size}', Math.ceil(file.size / 1048576 * 10) / 10).replace('{max}', Math.floor(max / 1048576))); return null; }
       // the usual screens know mp4 and mov by their type: any other video kind is handed to them under that label, with its own name
       const as = /^video\/(mp4|quicktime)$/.test(file.type) ? file : new File([file], file.name, { type: 'video/mp4' });
       job.file = as; job.piece = Number(l.pieceBytes); M.maxVideoMB = Infinity;
-      return await run(as);
+      const got = await run(as);
+      if (!got && job.reason && alive()) say(job.reason);   // Meta's own reason for refusing the video
+      return got;
     } finally { M.maxVideoMB = was; M.maxImageMB = wasPhoto; W1_BU.job = null; }
   }
   const agent = window.w1AaUpload;
   window.w1AaUpload = async function (file, kind, msg) {
     const args = Array.from(arguments); const self = this; const run = function (f) { if (f) args[0] = f; return agent.apply(self, args); };
-    if (!W1_BU.flag || !/^(video|image)\//.test(file.type)) return run();
+    if (!W1_BU.flag) return run();
     return big(file, function () { return msg; }, function () { return msg.isConnected; }, function (t) { msg.className = 'w1at-msg bad'; msg.textContent = t; }, run);
   };
   const chat = window.w1CcUpload;
   window.w1CcUpload = async function (f) {
     const args = arguments; const self = this; const run = function () { return chat.apply(self, args); };
     const file = f && f.files && f.files[0];
-    if (!W1_BU.flag || !file || !/^(video|image)\//.test(file.type) || W1_CC.busy) return run();
+    if (!W1_BU.flag || !file || W1_CC.busy) return run();
     const at = W1_CC.run || 0;
     const kept = function (as) { return chat.call(self, { files: [as] }); };   // the input may be cleared while the server is asked
     return big(file, function () { return document.getElementById('w1-cc-media-state'); }, function () { return (W1_CC.run || 0) === at; }, w1CcMediaMsg, kept);
