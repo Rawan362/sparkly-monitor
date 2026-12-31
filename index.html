@@ -31327,8 +31327,8 @@ function w1AmApply() {
     if (!w1AmOn() || W1_CC.busy || (files.length < 2 && !W1_AM.items.length) || !files.length) return upload.apply(this, arguments);
     for (const file of files) {
       if (W1_AM.items.length >= W1_AM.max) { w1CcMediaMsg(w1AmWords().max); break; }
-      if (!(typeof W1_BU === 'object' && W1_BU.flag ? /^(image|video)\// : /^(image\/(jpeg|png)|video\/(mp4|quicktime))$/).test(file.type)) { w1CcMediaMsg(W1_CC_TEXT.mediaBad); continue; }   // with big upload on, the server's lists decide
-      W1_AM.items.push({ file: file, url: URL.createObjectURL(file), video: /^video\//.test(file.type), id: null, state: w1CcEl('div', '') });
+      if (!(typeof W1_BU === 'object' && W1_BU.flag) && !/^(image\/(jpeg|png)|video\/(mp4|quicktime))$/.test(file.type)) { w1CcMediaMsg(W1_CC_TEXT.mediaBad); continue; }   // with big upload on, the server's lists decide
+      W1_AM.items.push({ file: file, url: URL.createObjectURL(file), video: !/^image\/(jpeg|png)$/.test(file.type), id: null, state: w1CcEl('div', '') });
     }
     w1AmList(); return Promise.resolve();
   };
