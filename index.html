@@ -31072,7 +31072,7 @@ W1_CC_DOOR.media.pollMax = Math.max(W1_CC_DOOR.media.pollMax, 1200);
 <!-- w1-many-files:js:end -->
 <!-- w1-big-upload:js:start - a video goes to Facebook in pieces through the server, with percent, Continue and Cancel. OFF here and on the server. -->
 <script>
-const W1_BU = { flag: false, job: null, waitMs: 3000 };
+const W1_BU = { flag: false, job: null, waitMs: 3000, showFrom: 2000000 };
 const W1_BU_TEXT = {
   en: { busy: 'The server is busy. Trying again\u2026', other: 'Another upload is still running.', sending: 'Uploading {p}%', lost: 'Connection lost at {p}%.', go: 'Continue', cancel: 'Cancel', cancelled: 'Upload cancelled.', type: 'This type of file is not accepted.', big: 'This video is {size} MB, too big. The most is {max} MB.' },
   ar: { busy: '\u0627\u0644\u062e\u0627\u062f\u0645 \u0645\u0634\u063a\u0648\u0644. \u062a\u062a\u0645 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649\u2026', other: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0631\u0641\u0639 \u0622\u062e\u0631 \u062c\u0627\u0631\u064d.', sending: '\u062c\u0627\u0631\u064d \u0627\u0644\u0631\u0641\u0639 {p}%', lost: '\u0627\u0646\u0642\u0637\u0639 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0639\u0646\u062f {p}%.', go: '\u0645\u062a\u0627\u0628\u0639\u0629', cancel: '\u0625\u0644\u063a\u0627\u0621', cancelled: '\u0623\u064f\u0644\u063a\u064a \u0627\u0644\u0631\u0641\u0639.', type: '\u0647\u0630\u0627 \u0627\u0644\u0646\u0648\u0639 \u0645\u0646 \u0627\u0644\u0645\u0644\u0641\u0627\u062a \u063a\u064a\u0631 \u0645\u0642\u0628\u0648\u0644.', big: '\u062d\u062c\u0645 \u0647\u0630\u0627 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 {size} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a\u060c \u0648\u0647\u0648 \u0643\u0628\u064a\u0631 \u062c\u062f\u064b\u0627. \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 {max} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a.' },
@@ -31148,28 +31148,50 @@ async function w1BuSend(job) {
     }
     return r;
   };
+  // A large photo goes in one request: it is sent in a way that can say how far it is. Everything about the answer stays as before.
+  const plain = window.fetch;
+  window.fetch = function (url, init) {
+    const job = W1_BU.job;
+    if (!job || url !== W1_CC_DOOR.url || !init || typeof init.body !== 'string' || init.body.length < W1_BU.showFrom) return plain.apply(this, arguments);
+    return new Promise(function (res, rej) {
+      const x = new XMLHttpRequest(); x.open(init.method, url);
+      Object.keys(init.headers || {}).forEach(function (k) { x.setRequestHeader(k, init.headers[k]); });
+      const show = function (p) { if (job.alive()) w1BuShow(job.box, w1BuWords().sending.replace('{p}', String(p)), []); };
+      show(0); x.upload.onprogress = function (e) { if (e.lengthComputable) show(Math.min(100, Math.floor(e.loaded * 100 / e.total))); };
+      x.onload = function () { res(new Response(x.responseText, { status: x.status })); };
+      x.onerror = x.onabort = function () { rej(new TypeError('network')); };
+      x.send(init.body);
+    });
+  };
+  document.addEventListener('click', function (e) {
+    const f = e.target;
+    if (W1_BU.flag && f && f.type === 'file' && /video\/mp4/.test(f.accept) && f.closest('#w1-cc-panel, [data-card="attach_request"]')) f.accept = 'image/*,video/*';
+  }, true);
   async function big(file, box, alive, say, run) {
     if (W1_BU.job) { say(w1BuWords().other); return null; }   // one at a time
     const job = W1_BU.job = { file: null, piece: 0, box: box, alive: alive, say: say }; const was = M.maxVideoMB; const wasPhoto = M.maxImageMB;
     try {
       const l = await w1BuLimits();
       if (!alive()) return null;
-      if (!l) return await run();
-      if (/^image\//.test(file.type)) {   // a photo goes the usual way; only the limit is the server's (null = Facebook answers)
-        if (l.image && l.image.maxBytes !== undefined) M.maxImageMB = l.image.maxBytes === null ? Infinity : Number(l.image.maxBytes) / 1048576;
-        return await run();
-      }
+      if (!l) return await run(file);
       const T = w1BuWords(); const ext = String(file.name || '').split('.').pop().toLowerCase();
+      // which way a file goes comes from the server's lists: a kind it lists as video (a GIF, say) goes as video
+      if (/^image\//.test(file.type) && l.video.types.indexOf(ext) < 0) {   // a photo goes the usual way; only the limit is the server's (null = Facebook answers)
+        if (l.image && l.image.maxBytes !== undefined) M.maxImageMB = l.image.maxBytes === null ? Infinity : Number(l.image.maxBytes) / 1048576;
+        return await run(file);
+      }
       if (l.video.types.indexOf(ext) < 0) { say(T.type); return null; }
       const max = l.video.maxBytes === null ? Infinity : Number(l.video.maxBytes);
       if (file.size > max) { say(T.big.replace('{size}', Math.ceil(file.size / 1048576 * 10) / 10).replace('{max}', Math.floor(max / 1048576))); return null; }
-      job.file = file; job.piece = Number(l.pieceBytes); M.maxVideoMB = Infinity;
-      return await run();
+      // the usual screens know mp4 and mov by their type: any other video kind is handed to them under that label, with its own name
+      const as = /^video\/(mp4|quicktime)$/.test(file.type) ? file : new File([file], file.name, { type: 'video/mp4' });
+      job.file = as; job.piece = Number(l.pieceBytes); M.maxVideoMB = Infinity;
+      return await run(as);
     } finally { M.maxVideoMB = was; M.maxImageMB = wasPhoto; W1_BU.job = null; }
   }
   const agent = window.w1AaUpload;
   window.w1AaUpload = async function (file, kind, msg) {
-    const args = arguments; const self = this; const run = function () { return agent.apply(self, args); };
+    const args = Array.from(arguments); const self = this; const run = function (f) { if (f) args[0] = f; return agent.apply(self, args); };
     if (!W1_BU.flag || !/^(video|image)\//.test(file.type)) return run();
     return big(file, function () { return msg; }, function () { return msg.isConnected; }, function (t) { msg.className = 'w1at-msg bad'; msg.textContent = t; }, run);
   };
@@ -31179,7 +31201,7 @@ async function w1BuSend(job) {
     const file = f && f.files && f.files[0];
     if (!W1_BU.flag || !file || !/^(video|image)\//.test(file.type) || W1_CC.busy) return run();
     const at = W1_CC.run || 0;
-    const kept = function () { return chat.call(self, { files: [file] }); };   // the input may be cleared while the server is asked
+    const kept = function (as) { return chat.call(self, { files: [as] }); };   // the input may be cleared while the server is asked
     return big(file, function () { return document.getElementById('w1-cc-media-state'); }, function () { return (W1_CC.run || 0) === at; }, w1CcMediaMsg, kept);
   };
 })();
