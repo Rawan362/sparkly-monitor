@@ -25328,7 +25328,8 @@ async function w1CcPost(action, extra, url) {
   try {
     const r = await fetch(url || W1_CC_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
     if (r.status === 429) return { ok: false, code: 'tooMany' };
-    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    if (r.status === 503) return { ok: false, off: true, unready: true };
+    if (r.status === 404 || r.status === 502) return { ok: false, off: true };
     const j = await r.json();
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
@@ -30849,6 +30850,97 @@ function w1RlBar() {
 })();
 </script>
 <!-- w1-calm-reload:js:end -->
+<!-- w1-inbox-plain:js:start - an Inbox card in plain parts: the customer's words, the AI's answer, what to do; never the server's system text. Switch OFF -->
+<script>
+const W1_IP = { flag: false, rows: [] };
+const W1_IP_TEXT = {
+  en: { who: 'Customer', wrote: 'What the customer wrote', answered: 'What the AI answered', held: 'The answer was held back. The customer only got a short waiting message.', rule: 'Rule', todo: 'What you need to do', answer: 'Open the chat and answer the customer.', check: 'Read the answer. If something is wrong, open the chat and correct it. If it is fine, close this card.', log: 'AI log', about: 'Answers the AI repaired by itself before sending. Nothing to do here.', empty: 'Nothing here yet.', first: 'The AI first wrote', sent: 'The customer got', done: 'Done', close: 'Close', choose: 'Choose below: keep the answer, or change the rule.' },
+  ar: { who: '\u0627\u0644\u0632\u0628\u0648\u0646', wrote: '\u0645\u0627 \u0643\u062a\u0628\u0647 \u0627\u0644\u0632\u0628\u0648\u0646', answered: '\u0645\u0627 \u0623\u062c\u0627\u0628 \u0628\u0647 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a', held: '\u062a\u0645 \u062d\u062c\u0632 \u0627\u0644\u0631\u062f. \u0627\u0633\u062a\u0644\u0645 \u0627\u0644\u0632\u0628\u0648\u0646 \u0631\u0633\u0627\u0644\u0629 \u0627\u0646\u062a\u0638\u0627\u0631 \u0642\u0635\u064a\u0631\u0629 \u0641\u0642\u0637.', rule: '\u0627\u0644\u0642\u0627\u0639\u062f\u0629', todo: '\u0645\u0627 \u0639\u0644\u064a\u0643 \u0641\u0639\u0644\u0647', answer: '\u0627\u0641\u062a\u062d \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0648\u0631\u062f \u0639\u0644\u0649 \u0627\u0644\u0632\u0628\u0648\u0646.', check: '\u0627\u0642\u0631\u0623 \u0627\u0644\u0631\u062f. \u0625\u0630\u0627 \u0643\u0627\u0646 \u0641\u064a\u0647 \u062e\u0637\u0623 \u0641\u0627\u0641\u062a\u062d \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0648\u0635\u062d\u062d\u0647. \u0648\u0625\u0630\u0627 \u0643\u0627\u0646 \u0633\u0644\u064a\u0645\u0627 \u0641\u0623\u063a\u0644\u0642 \u0647\u0630\u0647 \u0627\u0644\u0628\u0637\u0627\u0642\u0629.', log: '\u0633\u062c\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a', about: '\u0631\u062f\u0648\u062f \u0635\u062d\u062d\u0647\u0627 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0628\u0646\u0641\u0633\u0647 \u0642\u0628\u0644 \u0625\u0631\u0633\u0627\u0644\u0647\u0627. \u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0627 \u0639\u0644\u064a\u0643 \u0641\u0639\u0644\u0647.', empty: '\u0644\u0627 \u0634\u064a\u0621 \u0647\u0646\u0627 \u0628\u0639\u062f.', first: '\u0645\u0627 \u0643\u062a\u0628\u0647 \u0623\u0648\u0644\u0627', sent: '\u0645\u0627 \u0627\u0633\u062a\u0644\u0645\u0647 \u0627\u0644\u0632\u0628\u0648\u0646', done: '\u062a\u0645', close: '\u0625\u063a\u0644\u0627\u0642', choose: '\u0627\u062e\u062a\u0631 \u0641\u064a \u0627\u0644\u0623\u0633\u0641\u0644: \u0623\u0628\u0642 \u0627\u0644\u0631\u062f \u0623\u0648 \u063a\u064a\u0631 \u0627\u0644\u0642\u0627\u0639\u062f\u0629.' },
+  es: { who: 'Cliente', wrote: 'Lo que escribi\u00f3 el cliente', answered: 'Lo que respondi\u00f3 la IA', held: 'La respuesta se retuvo. El cliente solo recibi\u00f3 un breve mensaje de espera.', rule: 'Regla', todo: 'Lo que tienes que hacer', answer: 'Abre el chat y responde al cliente.', check: 'Lee la respuesta. Si algo est\u00e1 mal, abre el chat y corr\u00edgelo. Si est\u00e1 bien, cierra esta tarjeta.', log: 'Registro de la IA', about: 'Respuestas que la IA corrigi\u00f3 sola antes de enviarlas. No tienes que hacer nada.', empty: 'Todav\u00eda no hay nada.', first: 'Lo que la IA escribi\u00f3 primero', sent: 'Lo que recibi\u00f3 el cliente', done: 'Listo', close: 'Cerrar', choose: 'Elige abajo: deja la respuesta o cambia la regla.' },
+  fr: { who: 'Client', wrote: 'Ce que le client a \u00e9crit', answered: 'Ce que l\u2019IA a r\u00e9pondu', held: 'La r\u00e9ponse a \u00e9t\u00e9 retenue. Le client a seulement re\u00e7u un court message d\u2019attente.', rule: 'R\u00e8gle', todo: 'Ce que vous devez faire', answer: 'Ouvrez la discussion et r\u00e9pondez au client.', check: 'Lisez la r\u00e9ponse. Si quelque chose ne va pas, ouvrez la discussion et corrigez. Si tout va bien, fermez cette carte.', log: 'Journal de l\u2019IA', about: 'R\u00e9ponses que l\u2019IA a corrig\u00e9es elle-m\u00eame avant l\u2019envoi. Rien \u00e0 faire ici.', empty: 'Rien pour le moment.', first: 'Ce que l\u2019IA a d\u2019abord \u00e9crit', sent: 'Ce que le client a re\u00e7u', done: 'Termin\u00e9', close: 'Fermer', choose: 'Choisissez ci-dessous : garder la r\u00e9ponse ou changer la r\u00e8gle.' },
+  tr: { who: 'M\u00fc\u015fteri', wrote: 'M\u00fc\u015fterinin yazd\u0131\u011f\u0131', answered: 'Yapay zek\u00e2n\u0131n cevab\u0131', held: 'Cevap bekletildi. M\u00fc\u015fteriye yaln\u0131zca k\u0131sa bir bekleme mesaj\u0131 gitti.', rule: 'Kural', todo: 'Yapman\u0131z gereken', answer: 'Sohbeti a\u00e7\u0131n ve m\u00fc\u015fteriye cevap verin.', check: 'Cevab\u0131 okuyun. Bir yanl\u0131\u015f varsa sohbeti a\u00e7\u0131p d\u00fczeltin. Sorun yoksa bu kart\u0131 kapat\u0131n.', log: 'Yapay zek\u00e2 g\u00fcnl\u00fc\u011f\u00fc', about: 'Yapay zek\u00e2n\u0131n g\u00f6ndermeden \u00f6nce kendi d\u00fczeltti\u011fi cevaplar. Yapman\u0131z gereken bir \u015fey yok.', empty: 'Hen\u00fcz bir \u015fey yok.', first: '\u00d6nce yazd\u0131\u011f\u0131', sent: 'M\u00fc\u015fteriye giden', done: 'Tamam', close: 'Kapat', choose: 'A\u015fa\u011f\u0131dan se\u00e7in: cevab\u0131 b\u0131rak\u0131n veya kural\u0131 de\u011fi\u015ftirin.' }
+};
+function w1IpWords() { return W1_IP_TEXT[typeof currentLang === 'string' && W1_IP_TEXT[currentLang] ? currentLang : 'en']; }
+// Removes notes the server writes for itself ([SYSTEM NOTE: ...], [SELLER RULES CHECK - ...]), with any brackets inside, and the hidden marks.
+function w1IpClean(text) {
+  let t = String(text || ''); let m;
+  while ((m = /\[(SYSTEM NOTE|SELLER RULES CHECK)/.exec(t))) {
+    let depth = 0, i = m.index;
+    for (; i < t.length; i++) { if (t[i] === '[') depth++; else if (t[i] === ']' && --depth === 0) break; }
+    t = t.slice(0, m.index) + t.slice(i + 1);
+  }
+  return w1NoMarks({ message: t }).message.trim();
+}
+function w1IpMeta(q) { const m = q && q.meta; return q && q.kind === 'rule_alert' && m && typeof m === 'object' && (w1IpClean(m.customer_text) || w1IpClean(m.final_text)) ? m : null; }
+// The card with the rule choices prints the same stored texts below the box: it gets a cleaned copy (ids and decisions untouched).
+function w1IpCleanCard(q) {
+  const m = q.meta || {}; const c = function (v) { return typeof v === 'string' ? w1IpClean(v) : v; };
+  return Object.assign({}, q, { question: c(q.question), meta: Object.assign({}, m, { customer_text: c(m.customer_text), wrong_text: c(m.wrong_text), final_text: c(m.final_text),
+    breaks: Array.isArray(m.breaks) ? m.breaks.map(function (b) { return Object.assign({}, b, { why: c(b && b.why), topic: c(b && b.topic) }); }) : m.breaks }) });
+}
+function w1IpDetail(q) {
+  const T = w1IpWords(); const m = w1IpMeta(q);
+  if (!m) return null;
+  const out = [T.who + ': ' + q.phone_number];
+  const said = w1IpClean(m.customer_text); if (said) out.push('', T.wrote + ':', said);
+  const got = m.held ? T.held : w1IpClean(m.final_text); if (got) out.push('', T.answered + ':', got);
+  const rules = (Array.isArray(m.breaks) ? m.breaks : []).map(function (b) { return w1IpClean(b && b.topic); }).filter(Boolean);
+  if (rules.length) out.push('', T.rule + ': ' + rules.join(', '));
+  out.push('', T.todo + ':', m.held ? T.answer : (Array.isArray(m.breaks) && m.breaks.length ? T.choose : T.check));
+  return out.join('\n');
+}
+// The quiet "AI log": answers repaired before sending. The button shows only when the server answers the action.
+function w1IpEl(tag, text, css, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; if (id) e.id = id; return e; }
+function w1IpCloseLog() { const o = document.getElementById('w1ip-log'); if (o) o.remove(); }
+function w1IpShowLog(entries) {
+  w1IpCloseLog(); const T = w1IpWords();
+  const over = w1IpEl('div', '', 'position:fixed;inset:0;z-index:1000;background:var(--bg);color:var(--text);overflow:auto;padding:16px;box-sizing:border-box;', 'w1ip-log');
+  const btn = 'min-height:44px;min-width:44px;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);font:inherit;';
+  const head = w1IpEl('div', '', 'display:flex;justify-content:space-between;align-items:center;gap:8px;'); head.appendChild(w1IpEl('b', T.log, 'font-size:17px;'));
+  const x = w1IpEl('button', '\u2715', btn, 'w1ip-x'); x.type = 'button'; x.setAttribute('aria-label', T.close); x.onclick = w1IpCloseLog; head.appendChild(x); over.appendChild(head);
+  over.appendChild(w1IpEl('p', entries.length ? T.about : T.empty, 'font-size:13px;'));
+  entries.forEach(function (e) {
+    const card = w1IpEl('div', '', 'border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:10px;white-space:pre-line;font-size:13.5px;'); card.className = 'w1ip-entry';
+    const when = new Date(e.created_at); const out = [[isNaN(when) ? '' : when.toLocaleString(), e.phone_number, w1IpClean(e.topic)].filter(Boolean).join(' \u00b7 ')];
+    const first = w1IpClean(e.wrong_text); if (first) out.push('', T.first + ':', first);
+    const sent = w1IpClean(e.final_text); if (sent) out.push('', T.sent + ':', sent);
+    card.textContent = out.join('\n'); card.dir = typeof currentLang === 'string' && currentLang === 'ar' ? 'rtl' : 'ltr'; over.appendChild(card);
+  });
+  const done = w1IpEl('button', T.done, btn + 'width:100%;font-weight:600;', 'w1ip-done'); done.type = 'button'; done.onclick = w1IpCloseLog; over.appendChild(done);
+  document.body.appendChild(over);
+}
+async function w1IpLogButton() {
+  const old = document.getElementById('w1ip-open'); if (old) old.remove();
+  const listEl = document.getElementById('inbox-list'); if (!W1_IP.flag || !listEl) return;
+  const shop = SELLER_CHAT_ID; const j = await window.w3InboxRead('aiLog');
+  if (shop !== SELLER_CHAT_ID || !j || j.ok !== true || !Array.isArray(j.entries) || document.getElementById('w1ip-open')) return;
+  const b = w1IpEl('button', w1IpWords().log, 'min-height:44px;margin:8px 0;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);font:inherit;', 'w1ip-open');
+  b.type = 'button'; b.onclick = async function () { const k = await window.w3InboxRead('aiLog'); if (k && k.ok === true && shop === SELLER_CHAT_ID && listEl.offsetParent !== null) w1IpShowLog(Array.isArray(k.entries) ? k.entries : []); };
+  listEl.parentNode.insertBefore(b, listEl);
+}
+(function () {
+  const read = window.w3InboxRead; const list = window.loadInboxList; const open = window.openInboxDetail;
+  window.w3InboxRead = async function (action) { const j = await read.apply(this, arguments); if (action === 'inboxList') W1_IP.rows = j && Array.isArray(j.questions) ? j.questions : []; return j; };
+  const agent = window.agentRenderCard;
+  window.agentRenderCard = function (q) { return agent.call(this, W1_IP.flag && q ? w1IpCleanCard(q) : q); };
+  window.loadInboxList = async function () {
+    W1_IP.rows = []; w1IpCloseLog();
+    await list.apply(this, arguments);
+    if (!W1_IP.flag) return;
+    w1IpLogButton().catch(function () {});
+    document.querySelectorAll('.inbox-item .inbox-item-question').forEach(function (el, i) {
+      const q = W1_IP.rows[i]; const m = w1IpMeta(q);
+      el.textContent = (m && w1IpClean(m.customer_text)) || w1IpClean(el.textContent);
+    });
+  };
+  window.openInboxDetail = function (q) {
+    const r = open.apply(this, arguments);
+    if (W1_IP.flag) { const box = document.getElementById('inbox-detail-question'); if (box) box.textContent = w1IpDetail(q) || w1IpClean(box.textContent); }
+    return r;
+  };
+})();
+</script>
+<!-- w1-inbox-plain:js:end -->
 <!-- w1-many-files:js:start - ad files in the Agent chat: her message shows the picture and its name, never "media id"; several files at once behind switch W1_MF (OFF) -->
 <script>
 const W1_MF = { flag: false, max: 10, seen: {} };
@@ -30980,13 +31072,13 @@ W1_CC_DOOR.media.pollMax = Math.max(W1_CC_DOOR.media.pollMax, 1200);
 <!-- w1-many-files:js:end -->
 <!-- w1-big-upload:js:start - a video goes to Facebook in pieces through the server, with percent, Continue and Cancel. OFF here and on the server. -->
 <script>
-const W1_BU = { flag: false, job: null, waitMs: 3000 };
+const W1_BU = { flag: false, job: null, waitMs: 3000, showFrom: 2000000 };
 const W1_BU_TEXT = {
-  en: { other: 'Another upload is still running.', sending: 'Uploading {p}%', lost: 'Connection lost at {p}%.', go: 'Continue', cancel: 'Cancel', cancelled: 'Upload cancelled.', type: 'This type of file is not accepted.', big: 'This video is {size} MB, too big. The most is {max} MB.' },
-  ar: { other: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0631\u0641\u0639 \u0622\u062e\u0631 \u062c\u0627\u0631\u064d.', sending: '\u062c\u0627\u0631\u064d \u0627\u0644\u0631\u0641\u0639 {p}%', lost: '\u0627\u0646\u0642\u0637\u0639 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0639\u0646\u062f {p}%.', go: '\u0645\u062a\u0627\u0628\u0639\u0629', cancel: '\u0625\u0644\u063a\u0627\u0621', cancelled: '\u0623\u064f\u0644\u063a\u064a \u0627\u0644\u0631\u0641\u0639.', type: '\u0647\u0630\u0627 \u0627\u0644\u0646\u0648\u0639 \u0645\u0646 \u0627\u0644\u0645\u0644\u0641\u0627\u062a \u063a\u064a\u0631 \u0645\u0642\u0628\u0648\u0644.', big: '\u062d\u062c\u0645 \u0647\u0630\u0627 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 {size} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a\u060c \u0648\u0647\u0648 \u0643\u0628\u064a\u0631 \u062c\u062f\u064b\u0627. \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 {max} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a.' },
-  es: { other: 'Todav\u00eda hay otra subida en curso.', sending: 'Subiendo {p}%', lost: 'Se perdi\u00f3 la conexi\u00f3n en el {p}%.', go: 'Continuar', cancel: 'Cancelar', cancelled: 'Subida cancelada.', type: 'Este tipo de archivo no se acepta.', big: 'Este v\u00eddeo pesa {size} MB, es demasiado grande. El m\u00e1ximo es {max} MB.' },
-  fr: { other: 'Un autre envoi est encore en cours.', sending: 'Envoi {p}%', lost: 'Connexion perdue \u00e0 {p}%.', go: 'Continuer', cancel: 'Annuler', cancelled: 'Envoi annul\u00e9.', type: 'Ce type de fichier n\u2019est pas accept\u00e9.', big: 'Cette vid\u00e9o fait {size} Mo, c\u2019est trop. Le maximum est {max} Mo.' },
-  tr: { other: 'Ba\u015fka bir y\u00fckleme h\u00e2l\u00e2 s\u00fcr\u00fcyor.', sending: 'Y\u00fckleniyor %{p}', lost: 'Ba\u011flant\u0131 %{p} noktas\u0131nda koptu.', go: 'Devam et', cancel: '\u0130ptal', cancelled: 'Y\u00fckleme iptal edildi.', type: 'Bu dosya t\u00fcr\u00fc kabul edilmiyor.', big: 'Bu video {size} MB, \u00e7ok b\u00fcy\u00fck. En fazla {max} MB.' },
+  en: { busy: 'The server is busy. Trying again\u2026', other: 'Another upload is still running.', sending: 'Uploading {p}%', lost: 'Connection lost at {p}%.', go: 'Continue', cancel: 'Cancel', cancelled: 'Upload cancelled.', type: 'This type of file is not accepted.', big: 'This video is {size} MB, too big. The most is {max} MB.' },
+  ar: { busy: '\u0627\u0644\u062e\u0627\u062f\u0645 \u0645\u0634\u063a\u0648\u0644. \u062a\u062a\u0645 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649\u2026', other: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0631\u0641\u0639 \u0622\u062e\u0631 \u062c\u0627\u0631\u064d.', sending: '\u062c\u0627\u0631\u064d \u0627\u0644\u0631\u0641\u0639 {p}%', lost: '\u0627\u0646\u0642\u0637\u0639 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0639\u0646\u062f {p}%.', go: '\u0645\u062a\u0627\u0628\u0639\u0629', cancel: '\u0625\u0644\u063a\u0627\u0621', cancelled: '\u0623\u064f\u0644\u063a\u064a \u0627\u0644\u0631\u0641\u0639.', type: '\u0647\u0630\u0627 \u0627\u0644\u0646\u0648\u0639 \u0645\u0646 \u0627\u0644\u0645\u0644\u0641\u0627\u062a \u063a\u064a\u0631 \u0645\u0642\u0628\u0648\u0644.', big: '\u062d\u062c\u0645 \u0647\u0630\u0627 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 {size} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a\u060c \u0648\u0647\u0648 \u0643\u0628\u064a\u0631 \u062c\u062f\u064b\u0627. \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 {max} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a.' },
+  es: { busy: 'El servidor est\u00e1 ocupado. Reintentando\u2026', other: 'Todav\u00eda hay otra subida en curso.', sending: 'Subiendo {p}%', lost: 'Se perdi\u00f3 la conexi\u00f3n en el {p}%.', go: 'Continuar', cancel: 'Cancelar', cancelled: 'Subida cancelada.', type: 'Este tipo de archivo no se acepta.', big: 'Este v\u00eddeo pesa {size} MB, es demasiado grande. El m\u00e1ximo es {max} MB.' },
+  fr: { busy: 'Le serveur est occup\u00e9. Nouvel essai\u2026', other: 'Un autre envoi est encore en cours.', sending: 'Envoi {p}%', lost: 'Connexion perdue \u00e0 {p}%.', go: 'Continuer', cancel: 'Annuler', cancelled: 'Envoi annul\u00e9.', type: 'Ce type de fichier n\u2019est pas accept\u00e9.', big: 'Cette vid\u00e9o fait {size} Mo, c\u2019est trop. Le maximum est {max} Mo.' },
+  tr: { busy: 'Sunucu me\u015fgul. Yeniden deneniyor\u2026', other: 'Ba\u015fka bir y\u00fckleme h\u00e2l\u00e2 s\u00fcr\u00fcyor.', sending: 'Y\u00fckleniyor %{p}', lost: 'Ba\u011flant\u0131 %{p} noktas\u0131nda koptu.', go: 'Devam et', cancel: '\u0130ptal', cancelled: 'Y\u00fckleme iptal edildi.', type: 'Bu dosya t\u00fcr\u00fc kabul edilmiyor.', big: 'Bu video {size} MB, \u00e7ok b\u00fcy\u00fck. En fazla {max} MB.' },
 };
 function w1BuWords() { return W1_BU_TEXT[typeof currentLang === 'string' ? currentLang : 'en'] || W1_BU_TEXT.en; }
 // The server's limits; null = it does not have the big upload (today's screen stays).
@@ -31016,6 +31108,7 @@ async function w1BuSend(job) {
       const r = await w1CcPost(action, extra);
       if (gone()) return null;
       if (r && (r.code === 'busy' || r.code === 'tooMany') && waits++ < 100) { await sleep(W1_BU.waitMs); continue; }
+      if (r && r.unready && waits++ < 20) { w1BuShow(job.box, T.busy, [['cancel', T.cancel, stop]]); await sleep(W1_BU.waitMs); continue; }   // too many big files at once
       if (r && (r.code === 'network' || r.off)) {
         await new Promise(function (res) {
           const watch = setInterval(function () { if (!job.alive()) done(); }, 500); const done = function () { clearInterval(watch); res(); }; wake = done;
@@ -31049,33 +31142,56 @@ async function w1BuSend(job) {
     if (action === W1_CC_DOOR.actions.upload && W1_BU.job && extra && extra[W1_CC_FIELDS.fileUrl] === 'w1big:video') return w1BuSend(W1_BU.job);
     let r = await post.apply(this, arguments);
     // "busy" means the server did not take the file yet: the same one is sent again shortly (about a minute at most).
-    for (let n = 0; W1_BU.flag && action === W1_CC_DOOR.actions.upload && r && r.code === 'busy' && n < 20; n++) {
+    for (let n = 0; W1_BU.flag && action === W1_CC_DOOR.actions.upload && r && (r.code === 'busy' || r.unready) && n < 20; n++) {
+      if (W1_BU.job && W1_BU.job.say) W1_BU.job.say(w1BuWords().busy);
       await new Promise(function (res) { setTimeout(res, W1_BU.waitMs); }); r = await post.apply(this, arguments);
     }
     return r;
   };
+  // A large photo goes in one request: it is sent in a way that can say how far it is. Everything about the answer stays as before.
+  const plain = window.fetch;
+  window.fetch = function (url, init) {
+    const job = W1_BU.job;
+    if (!job || url !== W1_CC_DOOR.url || !init || typeof init.body !== 'string' || init.body.length < W1_BU.showFrom) return plain.apply(this, arguments);
+    return new Promise(function (res, rej) {
+      const x = new XMLHttpRequest(); x.open(init.method, url);
+      Object.keys(init.headers || {}).forEach(function (k) { x.setRequestHeader(k, init.headers[k]); });
+      const show = function (p) { if (job.alive()) w1BuShow(job.box, w1BuWords().sending.replace('{p}', String(p)), []); };
+      show(0); x.upload.onprogress = function (e) { if (e.lengthComputable) show(Math.min(100, Math.floor(e.loaded * 100 / e.total))); };
+      x.onload = function () { res(new Response(x.responseText, { status: x.status })); };
+      x.onerror = x.onabort = function () { rej(new TypeError('network')); };
+      x.send(init.body);
+    });
+  };
+  document.addEventListener('click', function (e) {
+    const f = e.target;
+    if (W1_BU.flag && f && f.type === 'file' && /video\/mp4/.test(f.accept) && f.closest('#w1-cc-panel, [data-card="attach_request"]')) f.accept = 'image/*,video/*';
+  }, true);
   async function big(file, box, alive, say, run) {
     if (W1_BU.job) { say(w1BuWords().other); return null; }   // one at a time
-    const job = W1_BU.job = { file: null, piece: 0, box: box, alive: alive }; const was = M.maxVideoMB; const wasPhoto = M.maxImageMB;
+    const job = W1_BU.job = { file: null, piece: 0, box: box, alive: alive, say: say }; const was = M.maxVideoMB; const wasPhoto = M.maxImageMB;
     try {
       const l = await w1BuLimits();
       if (!alive()) return null;
-      if (!l) return await run();
-      if (/^image\//.test(file.type)) {   // a photo goes the usual way; only the limit is the server's (null = Facebook answers)
-        if (l.image && l.image.maxBytes !== undefined) M.maxImageMB = l.image.maxBytes === null ? Infinity : Number(l.image.maxBytes) / 1048576;
-        return await run();
-      }
+      if (!l) return await run(file);
       const T = w1BuWords(); const ext = String(file.name || '').split('.').pop().toLowerCase();
+      // which way a file goes comes from the server's lists: a kind it lists as video (a GIF, say) goes as video
+      if (/^image\//.test(file.type) && l.video.types.indexOf(ext) < 0) {   // a photo goes the usual way; only the limit is the server's (null = Facebook answers)
+        if (l.image && l.image.maxBytes !== undefined) M.maxImageMB = l.image.maxBytes === null ? Infinity : Number(l.image.maxBytes) / 1048576;
+        return await run(file);
+      }
       if (l.video.types.indexOf(ext) < 0) { say(T.type); return null; }
       const max = l.video.maxBytes === null ? Infinity : Number(l.video.maxBytes);
       if (file.size > max) { say(T.big.replace('{size}', Math.ceil(file.size / 1048576 * 10) / 10).replace('{max}', Math.floor(max / 1048576))); return null; }
-      job.file = file; job.piece = Number(l.pieceBytes); M.maxVideoMB = Infinity;
-      return await run();
+      // the usual screens know mp4 and mov by their type: any other video kind is handed to them under that label, with its own name
+      const as = /^video\/(mp4|quicktime)$/.test(file.type) ? file : new File([file], file.name, { type: 'video/mp4' });
+      job.file = as; job.piece = Number(l.pieceBytes); M.maxVideoMB = Infinity;
+      return await run(as);
     } finally { M.maxVideoMB = was; M.maxImageMB = wasPhoto; W1_BU.job = null; }
   }
   const agent = window.w1AaUpload;
   window.w1AaUpload = async function (file, kind, msg) {
-    const args = arguments; const self = this; const run = function () { return agent.apply(self, args); };
+    const args = Array.from(arguments); const self = this; const run = function (f) { if (f) args[0] = f; return agent.apply(self, args); };
     if (!W1_BU.flag || !/^(video|image)\//.test(file.type)) return run();
     return big(file, function () { return msg; }, function () { return msg.isConnected; }, function (t) { msg.className = 'w1at-msg bad'; msg.textContent = t; }, run);
   };
@@ -31085,7 +31201,7 @@ async function w1BuSend(job) {
     const file = f && f.files && f.files[0];
     if (!W1_BU.flag || !file || !/^(video|image)\//.test(file.type) || W1_CC.busy) return run();
     const at = W1_CC.run || 0;
-    const kept = function () { return chat.call(self, { files: [file] }); };   // the input may be cleared while the server is asked
+    const kept = function (as) { return chat.call(self, { files: [as] }); };   // the input may be cleared while the server is asked
     return big(file, function () { return document.getElementById('w1-cc-media-state'); }, function () { return (W1_CC.run || 0) === at; }, w1CcMediaMsg, kept);
   };
 })();

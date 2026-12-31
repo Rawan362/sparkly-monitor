@@ -183,3 +183,36 @@ test('photo limit comes from the server too', { skip }, async () => {
   const no = await run(31); assert.equal(no[0], null); assert.match(no[1], /31 MB, too big\. Today the most is 30 MB/);
   await x.page.close();
 });
+
+test('a server that is not ready (503) is busy for an upload: the same photo is sent again; with the switch off nothing changes', { skip }, async () => {
+  let n = 0;
+  const x = await start(false, () => (++n < 3 ? { status: 503, json: {} } : { json: { ok: true, media: { id: 'p1', kind: 'image', state: 'ready' } } }));
+  assert.equal(await x.page.evaluate(async () => (await w1CcPost('upload_media', {})).off), true); assert.equal(n, 1);
+  await x.page.evaluate(() => { W1_BU.flag = true; W1_BU.waitMs = 20; });
+  assert.equal(await x.page.evaluate(async () => (await w1CcPost('upload_media', {})).ok), true); assert.equal(n, 3);
+  await x.page.close();
+});
+
+test('a large photo shows how far it is; a kind the server lists as video goes as video; the chooser does not narrow the kinds', { skip }, async () => {
+  const x = await start(false); const seen = [];
+  await x.page.route(await x.page.evaluate(() => W1_CC_DOOR.url), (route) => {
+    const b = route.request().postDataJSON(); seen.push(b.action);
+    const json = b.action === 'upload_limits' ? { ok: true, pieceBytes: 4194304, video: { types: ['mp4', 'mov', 'gif'], maxBytes: null }, image: { types: ['jpg', 'png'], maxBytes: 31457280 } }
+      : b.action === 'upload_media' ? { ok: true, media: { id: 'p1', kind: 'image', state: 'ready' } }
+      : b.action === 'video_start' ? { ok: true, upload: { sessionId: 's1', videoId: 'v1', start: 0, end: b.size } }
+      : b.action === 'video_piece' ? { ok: true, start: 1e9, end: 1e9 } : { ok: true, media: { id: 'vid9', kind: 'video', state: 'ready' } };
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(json) });
+  });
+  const out = await x.page.evaluate(async () => {
+    W1_BU.flag = true; const msg = document.createElement('div'); document.body.appendChild(msg); const words = [];
+    new MutationObserver(() => words.push(msg.textContent)).observe(msg, { childList: true, subtree: true, characterData: true });
+    const photo = await w1AaUpload(new File([new Uint8Array(9 * 1048576)], 'a.jpg', { type: 'image/jpeg' }), '', msg);
+    const gif = await w1AaUpload(new File([new Uint8Array(64)], 'b.gif', { type: 'image/gif' }), '', msg);
+    const card = document.querySelector('[data-card="attach_request"]'); const f = card.querySelector('input[type="file"]');
+    f.addEventListener('click', (e) => e.preventDefault()); f.click();
+    return { photo, gif, shown: words.some((w) => /Uploading \d+%/.test(w)), accept: f.accept };
+  });
+  assert.deepEqual(out, { photo: 'p1', gif: 'vid9', shown: true, accept: 'image/*,video/*' });
+  assert.ok(seen.includes('video_start'), 'the GIF went as a video');
+  await x.page.close();
+});
