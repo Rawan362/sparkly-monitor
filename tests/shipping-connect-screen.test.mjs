@@ -1095,3 +1095,19 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
+
+test('a tap on Save key while the screen is still reloading is held and sent once, not lost', { skip }, async () => {
+  const calls = [];
+  const { page } = await openApp(FLOW(), calls);
+  await load(page); await toHosts(page);
+  await tap(page, '[data-w1-sc="These addresses are right"]'); await page.waitForSelector('#w1-sc-key-0');
+  await page.waitForFunction(() => !W1_SC.busy);
+  await page.evaluate(() => { W1_SC.busy = true; });
+  await fill(page, 'w1-sc-key-0', 'k'); await tap(page, '[data-w1-sc="Save key"]'); await tap(page, '[data-w1-sc="Save key"]');
+  await page.waitForTimeout(300);
+  assert.equal(acts(calls, 'setCredential').length, 0, 'nothing is sent while the reload runs');
+  await page.evaluate(() => { W1_SC.busy = false; });
+  await waitCalls(calls, 'setCredential', 1);
+  await page.waitForTimeout(400);
+  assert.equal(acts(calls, 'setCredential').length, 1);
+});

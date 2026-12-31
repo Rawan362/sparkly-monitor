@@ -24878,8 +24878,17 @@ function w1ScConfirmHosts() {
     W1_SC.hostReview = hr; w1ScShow();
   });
 }
-function w1ScSaveKey(name, inp) {
+const W1_SC_HELD = new Set();
+async function w1ScSaveKey(name, inp) {
   const value = w1SecretValue(inp); if (!value || !W1_SC.cur) return;
+  // A tap while the screen is still reading the list is not lost: it is held and sent once, right after, for the same connection only.
+  if (W1_SC.busy) {
+    const id = W1_SC.cur.id; const held = id + ' ' + name; if (W1_SC_HELD.has(held)) return; W1_SC_HELD.add(held);
+    w1ScMsg(W1_SC_TEXT.working, false);
+    while (W1_SC.busy) await new Promise(function (ok) { setTimeout(ok, 100); });
+    W1_SC_HELD.delete(held);
+    if (W1_SC.off || !W1_SC.cur || W1_SC.cur.id !== id) return;
+  }
   w1ScStep('setCredential', { connectionId: W1_SC.cur.id, name: name, value: value }, function (r) {
     inp.value = '';
     W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : W1_SC.missing.filter(function (n) { return n !== name; });
