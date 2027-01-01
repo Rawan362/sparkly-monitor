@@ -8456,6 +8456,7 @@ function addLocallyDeletedId(id) {
   localStorage.setItem('sparkly_locally_deleted_msgs', JSON.stringify([...ids]));
 }
 
+const W1_DM = { flag: false };
 window.deleteMessage = function(id, table) {
   closeMessageActionMenu();
   const items = [
@@ -8474,6 +8475,21 @@ window.deleteMessage = function(id, table) {
       action: async () => {
         // Only a message of a customer chat exists on WhatsApp; the assistant chat (seller_web_chat_log) does not.
         if (table === 'conversations' && !confirm('The customer can still see this message on WhatsApp.')) return;
+        // Switch W1_DM (OFF): the message is deleted by the Seller Chats door, and a refusal is said. The older direct delete stays for when the door cannot take it.
+        if (W1_DM.flag && table === 'conversations') {
+          try {
+            const r = await w1ChTry('deleteMessage', { phone: String(activePhone || ''), id: id });
+            if (r !== null) {
+              if (r.undoId) w1ChNote(W1_CT_TEXT.gone, false, r.undoId);
+              if (activePhone) loadThread(activePhone, true);
+              return;
+            }
+            const res = await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, { method: 'DELETE', headers: { apikey: SUPABASE_ANON_KEY } });
+            if (!res.ok) w1ChNote(W1_CT_TEXT.off, true);
+          } catch (e) { w1ChNote(e && e.message ? e.message : W1_CH_TEXT.failed, true); }
+          if (activePhone) loadThread(activePhone, true);
+          return;
+        }
         try {
           await fetch(SUPABASE_URL + '/rest/v1/' + table + '?id=eq.' + id, {
             method: 'DELETE',
