@@ -7560,7 +7560,7 @@ function renderConvoList() {
             <span class="convo-time">${timeAgo(c.timestamp)}</span>
           </div>
           <div class="convo-preview-row">
-            <span class="convo-preview" dir="auto">${c.role === 'user' ? '' : '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:2px;opacity:0.6;"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>'}${escapeHtml(c.previewText != null ? c.previewText : c.message).slice(0, 46)}</span>
+            <span class="convo-preview" dir="auto">${c.role === 'user' ? '' : '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:2px;opacity:0.6;"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>'}${escapeHtml(c.previewText != null ? c.previewText : w1NoMarks(c).message).slice(0, 46)}</span>
             <span style="display:flex;align-items:center;gap:6px;">
               ${isUnread ? '<span class="unread-badge"></span>' : ''}
               <span class="status-dot ${c.aiActive ? 'live' : 'paused'}"></span>
@@ -9015,7 +9015,7 @@ window.loadOlderThreadMessages = async function(phone) {
     const olderCards = useDoorOlder ? w3CallCardsFromRows(doorOlder.calls) : await fetchCallRecordingCards(phone, older.length >= 100 ? older[0].timestamp : null, oldest);
 
     const hiddenIds = getLocallyDeletedIds();
-    const visibleOlder = mergeCallCards(older, olderCards).filter(m => !hiddenIds.has(String(m.id)));
+    const visibleOlder = mergeCallCards(older, olderCards).filter(m => !hiddenIds.has(String(m.id))).filter(w1HasWords).map(w1CleanRow);
 
     const box = document.getElementById('messages');
     const oldScrollHeight = box.scrollHeight;
@@ -9074,7 +9074,7 @@ function tryIncrementalThreadUpdate(phone, rows, callCards, isTypingNow, deliver
   const nowFlags = threadFlagsMap(rows);
   for (const id in known) { if (id in nowFlags && nowFlags[id] !== known[id]) return false; }   // a message already on screen was starred/pinned: full rebuild
   const hidden = getLocallyDeletedIds();
-  const visible = mergeCallCards(rows, callCards).filter(function(m) { return !hidden.has(String(m.id)); });
+  const visible = mergeCallCards(rows, callCards).filter(function(m) { return !hidden.has(String(m.id)); }).filter(w1HasWords).map(w1CleanRow);
   const domRows = Array.prototype.slice.call(box.querySelectorAll('.msg-row[data-msg-id]'));
   const domIds = domRows.map(function(el) { return el.getAttribute('data-msg-id'); });
   const newIds = visible.map(function(m) { return String(m.id); });
@@ -9403,7 +9403,7 @@ async function loadThread(phone, silent) {
   let lastDate = null;
   let bubblesHtml = '';
   const hiddenIds = getLocallyDeletedIds();
-  const visibleThreadRows = mergeCallCards(rows, callCards).filter(m => !hiddenIds.has(String(m.id)));
+  const visibleThreadRows = mergeCallCards(rows, callCards).filter(m => !hiddenIds.has(String(m.id))).filter(w1HasWords).map(w1CleanRow);
   window._threadOldestLoaded = window._threadOldestLoaded || {};
   window._threadHasMoreOlder = window._threadHasMoreOlder || {};
   window._threadOldestLoaded[phone] = visibleThreadRows.length > 0 ? visibleThreadRows[0].timestamp : null;
@@ -9749,6 +9749,21 @@ function fillMediaQuotes() {
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();
 // </media-quote>
+
+// <w1-no-marks:js:start> the server's own hidden marks (two or more capital words joined by "_", with or without ": text") are never shown.
+// Only the shop's side is cleaned; what the customer wrote stays exactly as written. Nothing stored is changed.
+function w1NoMarks(m) {
+  if (!m || m.role === 'user' || typeof m.message !== 'string' || m.message.indexOf('[') < 0) return m;
+  const t = m.message.replace(/\[[A-Z]+(?:_[A-Z0-9]+)+(?::(?:\[[^\]]*\]|[^\[\]])*)?\]/g, '');
+  return t === m.message ? m : Object.assign({}, m, { message: t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\s*\|\s*$/, '').trim() });
+}
+function w1HasWords(m) { return w1NoMarks(m) === m || !!w1NoMarks(m).message; }   // a row that was only a mark is not a message
+// The rows of an open chat are cleaned before they are drawn: the message and the stored text of a quoted one.
+function w1CleanRow(m) {
+  const r = w1NoMarks(m); const q = r && r.reply_to_text;
+  return q ? Object.assign({}, r, { reply_to_text: w1NoMarks({ message: String(q) }).message }) : r;
+}
+// <w1-no-marks:js:end>
 
 function renderBubble(m) {
   if (m.kind === 'call_recording') return renderCallRecordingCard(m);
@@ -14022,7 +14037,7 @@ function setupInboxKind(q) {
     document.getElementById('inbox-lesson-text').value = '';
     document.getElementById('inbox-lesson-context').textContent = 'Last messages in this chat:\n…loading';
     sb('conversations?phone_number=eq.' + encodeURIComponent(q.phone_number) + '&seller_id=eq.' + SELLER_CHAT_ID + '&select=role,message&order=timestamp.desc&limit=8').then(rows => {
-      const lines = (rows || []).reverse().map(r => (r.role === 'user' ? 'Customer: ' : 'You/AI: ') + String(r.message || '').slice(0, 140));
+      const lines = (rows || []).reverse().map(r => (r.role === 'user' ? 'Customer: ' : 'You/AI: ') + String(w1NoMarks(r).message || '').slice(0, 140));
       document.getElementById('inbox-lesson-context').textContent = 'Last messages in this chat:\n' + lines.join('\n');
     }).catch(() => { document.getElementById('inbox-lesson-context').textContent = ''; });
   }
@@ -20504,9 +20519,11 @@ async function w1AaUpload(file, kind, msg) {
   if (r.off) { msg.className = 'w1at-msg bad'; msg.textContent = T.off; return null; }
   const m = r.ok === true && r[F.media] && typeof r[F.media] === 'object' ? r[F.media] : null;
   if (!m || !w1AtSafe(String(m[F.mediaId] || ''), 200)) { msg.className = 'w1at-msg bad'; msg.textContent = (typeof r.message === 'string' && r.message) ? w1AtSafe(r.message, 300) : T.failed; return null; }
-  const id = w1AtSafe(String(m[F.mediaId]), 200); if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; } let state = w1AtSafe(m[F.mediaState], 40); let n = 0;
+  const id = w1AtSafe(String(m[F.mediaId]), 200); if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; } let state = w1AtSafe(m[F.mediaState], 40); let n = 0; let stopped = false;
   while (state === F.processing && n < M.pollMax) {
-    msg.textContent = T.processing; await new Promise(function (res) { setTimeout(res, M.pollMs); });
+    msg.textContent = T.processing; if (typeof w1MfCancel === 'function') w1MfCancel(msg, function () { stopped = true; });
+    await new Promise(function (res) { setTimeout(res, M.pollMs); });
+    if (stopped || !msg.isConnected) { msg.textContent = ''; return null; }
     const st = await w1CcPost(W1_CC_DOOR.actions.mediaStatus, { [F.mediaIdArg]: id });
     const sm = st.ok === true && st[F.media] && typeof st[F.media] === 'object' ? st[F.media] : null;
     if (!sm) { msg.className = 'w1at-msg bad'; msg.textContent = T.failed; return null; }
@@ -24865,8 +24882,17 @@ function w1ScConfirmHosts() {
     W1_SC.hostReview = hr; w1ScShow();
   });
 }
-function w1ScSaveKey(name, inp) {
+const W1_SC_HELD = new Set();
+async function w1ScSaveKey(name, inp) {
   const value = w1SecretValue(inp); if (!value || !W1_SC.cur) return;
+  // A tap while the screen is still reading the list is not lost: it is held and sent once, right after, for the same connection only.
+  if (W1_SC.busy) {
+    const id = W1_SC.cur.id; const held = id + ' ' + name; if (W1_SC_HELD.has(held)) return; W1_SC_HELD.add(held);
+    w1ScMsg(W1_SC_TEXT.working, false);
+    while (W1_SC.busy) await new Promise(function (ok) { setTimeout(ok, 100); });
+    W1_SC_HELD.delete(held);
+    if (W1_SC.off || !W1_SC.cur || W1_SC.cur.id !== id) return;
+  }
   w1ScStep('setCredential', { connectionId: W1_SC.cur.id, name: name, value: value }, function (r) {
     inp.value = '';
     W1_SC.missing = Array.isArray(r.missing) ? w1ScNames(r.missing) : W1_SC.missing.filter(function (n) { return n !== name; });
@@ -25347,8 +25373,8 @@ function w1CcPanel() {
   const dn = w1CcEl('button', 'Done'); dn.type = 'button'; dn.id = 'w1-cc-done'; dn.className = 'w1x-done'; dn.setAttribute('data-w1-done', ''); dn.addEventListener('click', function () { w1CcClose(); }); foot.appendChild(dn); card.appendChild(foot);
   p.appendChild(card); document.body.appendChild(p); return p;
 }
-function w1CcClose() { const p = document.getElementById('w1-cc-panel'); if (p) p.style.display = 'none'; W1_CC.open = false; }
-function w1CcReset() { W1_CC.mediaLocked = false; W1_CC.turns = 0; W1_CC.draft = null; W1_CC.log = []; W1_CC.q = null; W1_CC.missing = null; W1_CC.summary = null; W1_CC.steps = null; W1_CC.created = []; W1_CC.plan = null; W1_CC.items = null; W1_CC.target = null; W1_CC.opts = null; }
+function w1CcClose() { W1_CC.run = (W1_CC.run || 0) + 1; const p = document.getElementById('w1-cc-panel'); if (p) p.style.display = 'none'; W1_CC.open = false; }
+function w1CcReset() { W1_CC.run = (W1_CC.run || 0) + 1; W1_CC.mediaLocked = false; W1_CC.turns = 0; W1_CC.draft = null; W1_CC.log = []; W1_CC.q = null; W1_CC.missing = null; W1_CC.summary = null; W1_CC.steps = null; W1_CC.created = []; W1_CC.plan = null; W1_CC.items = null; W1_CC.target = null; W1_CC.opts = null; }
 function w1CcOpenPanel() { if (!W1_CC.flag || !W1_CC.shown) return; const p = w1CcPanel(); p.style.display = 'flex'; W1_CC.open = true; w1CcDraw(); }
 function w1CcDraw() {
   const body = document.getElementById('w1-cc-body'); if (!body) return;
@@ -25539,6 +25565,7 @@ async function w1CcUpload(f) {
   if (!isImg && !isVid) { w1CcMediaMsg(T.mediaBad); return; }
   if (file.size > (isImg ? M.maxImageMB : M.maxVideoMB) * 1024 * 1024) { w1CcMediaMsg(T.mediaBig); return; }
   W1_CC.busy = true; w1CcMediaMsg(T.mediaUploading);
+  const run = W1_CC.run || 0;   // closing the screen or starting again ends this upload's wait
   let id = ''; let state = '';
   try {
     // A picture goes to the door as base64. A video is first saved by the app into the seller's own file store through the Seller Files door (its signed upload), and only its https address goes to the chat door.
@@ -25565,11 +25592,13 @@ async function w1CcUpload(f) {
     let n = 0;
     while (state === F.processing && n < M.pollMax) {
       w1CcMediaMsg(T.mediaProcessing); await new Promise(function (res) { setTimeout(res, M.pollMs); });
+      if ((W1_CC.run || 0) !== run) { w1CcMediaMsg(''); return; }
       const st = await w1CcPost(W1_CC_DOOR.actions.mediaStatus, { [F.mediaIdArg]: id });
       const sm = st.ok === true && st[F.media] && typeof st[F.media] === 'object' ? st[F.media] : null;
       if (!sm) { w1CcMediaMsg(T.mediaFailed); return; }
       state = w1CcStr(sm[F.mediaState]); n++;
     }
+    if ((W1_CC.run || 0) !== run) { w1CcMediaMsg(''); return; }   // the draft this file was for is gone
     if (state !== F.ready) { w1CcMediaMsg(T.mediaFailed); return; }
     w1CcMediaMsg(T.mediaReady + file.name);
   } finally { W1_CC.busy = false; }
@@ -29579,6 +29608,113 @@ const W1_ACL_WORDS = { en: 'This button is not available yet.', ar: '\u0647\u063
 })();
 </script>
 <!-- w1-agent-card-line:js:end -->
+<!-- w1-ai-stopped:js:start - A red bar while the server has switched the AI off for this shop; it stays until the owner turns the AI on again -->
+<style>
+  body.w1stop { display: flow-root; }   /* or the margin of #app would push the whole page down and make it scroll */
+  body.w1stop #app { margin-top: var(--w1stop-h); height: calc(100vh - var(--w1stop-h)); }
+  body.w1stop.w1-adm #app { height: calc(100vh - 56px - var(--w1stop-h)); }
+</style>
+<script>
+// Door (TF, the guard repair): POST /webhook/seller-customers { token, action }. guardState -> { ok, stopped, since, reason, sentence }; guardResume -> { ok, message } (not_stopped, save_failed, read_failed); guardSentence { sentence } -> { ok, message }.
+// The bar shows only on ok and stopped. The seller's own off switch (global_ai_active) never shows it.
+const W1_STOP = { flag: false, url: 'https://sparklly.site/webhook/seller-customers', mode: '', draft: '', note: '', everyMs: 60000, waitMs: 15000, state: null, shop: '', turn: 0, readAt: 0, busy: false, failed: false, timer: null };
+const W1_STOP_WORDS = {
+  en: { title: 'Your AI is OFF.', since: 'Off since {time}.', failed: 'Too many replies could not be delivered.', empty: 'Too many replies came out empty.', rules: 'Too many replies broke one of your hard rules.', todo: 'Your customers get only one short sentence. Their messages are kept: answer them yourself.', on: 'Turn the AI on again', busy: 'Turning on\u2026', no: 'The AI is still off. Please try again.', sure: 'Turn the AI on again now?', yes: 'Yes, turn it on', no2: 'No', edit: 'Change the sentence customers get', sentence: 'Sentence for your customers (empty = the standard one)', save: 'Save', cancel: 'Cancel', unsaved: 'We could not confirm it was saved. Try again.' },
+  ar: { title: '\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u062a\u0648\u0642\u0641.', since: '\u0645\u062a\u0648\u0642\u0641 \u0645\u0646\u0630 {time}.', failed: '\u062a\u0639\u0630\u0631 \u0625\u0631\u0633\u0627\u0644 \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f.', empty: '\u062e\u0631\u062c \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f \u0641\u0627\u0631\u063a\u064b\u0627.', rules: '\u062e\u0627\u0644\u0641 \u0639\u062f\u062f \u0643\u0628\u064a\u0631 \u0645\u0646 \u0627\u0644\u0631\u062f\u0648\u062f \u0625\u062d\u062f\u0649 \u0642\u0648\u0627\u0639\u062f\u0643 \u0627\u0644\u0635\u0627\u0631\u0645\u0629.', todo: '\u0632\u0628\u0627\u0626\u0646\u0643 \u064a\u062d\u0635\u0644\u0648\u0646 \u0639\u0644\u0649 \u062c\u0645\u0644\u0629 \u0642\u0635\u064a\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u0641\u0642\u0637. \u0631\u0633\u0627\u0626\u0644\u0647\u0645 \u0645\u062d\u0641\u0648\u0638\u0629: \u0631\u062f \u0639\u0644\u064a\u0647\u0645 \u0628\u0646\u0641\u0633\u0643.', on: '\u0634\u063a\u0651\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u0646 \u062c\u062f\u064a\u062f', busy: '\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u0634\u063a\u064a\u0644\u2026', no: '\u0645\u0627 \u0632\u0627\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0645\u062a\u0648\u0642\u0641\u064b\u0627. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', sure: '\u0647\u0644 \u062a\u0634\u063a\u0651\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0627\u0644\u0622\u0646\u061f', yes: '\u0646\u0639\u0645\u060c \u0634\u063a\u0651\u0644\u0647', no2: '\u0644\u0627', edit: '\u063a\u064a\u0651\u0631 \u0627\u0644\u062c\u0645\u0644\u0629 \u0627\u0644\u062a\u064a \u062a\u0635\u0644 \u0644\u0644\u0632\u0628\u0627\u0626\u0646', sentence: '\u0627\u0644\u062c\u0645\u0644\u0629 \u0644\u0632\u0628\u0627\u0626\u0646\u0643 (\u0641\u0627\u0631\u063a = \u0627\u0644\u062c\u0645\u0644\u0629 \u0627\u0644\u0639\u0627\u062f\u064a\u0629)', save: '\u062d\u0641\u0638', cancel: '\u0625\u0644\u063a\u0627\u0621', unsaved: '\u0644\u0645 \u0646\u062a\u0623\u0643\u062f \u0645\u0646 \u0627\u0644\u062d\u0641\u0638. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.' },
+  es: { title: 'Tu IA est\u00e1 APAGADA.', since: 'Apagada desde {time}.', failed: 'Demasiadas respuestas no se pudieron entregar.', empty: 'Demasiadas respuestas salieron vac\u00edas.', rules: 'Demasiadas respuestas incumplieron una de tus reglas estrictas.', todo: 'Tus clientes reciben solo una frase corta. Sus mensajes se guardan: resp\u00f3ndeles t\u00fa.', on: 'Encender la IA de nuevo', busy: 'Encendiendo\u2026', no: 'La IA sigue apagada. Int\u00e9ntalo de nuevo.', sure: '\u00bfEncender la IA ahora?', yes: 'S\u00ed, encender', no2: 'No', edit: 'Cambiar la frase que reciben los clientes', sentence: 'Frase para tus clientes (vac\u00eda = la normal)', save: 'Guardar', cancel: 'Cancelar', unsaved: 'No pudimos confirmar que se guard\u00f3. Int\u00e9ntalo de nuevo.' },
+  fr: { title: 'Votre IA est D\u00c9SACTIV\u00c9E.', since: 'D\u00e9sactiv\u00e9e depuis {time}.', failed: 'Trop de r\u00e9ponses n\'ont pas pu \u00eatre envoy\u00e9es.', empty: 'Trop de r\u00e9ponses \u00e9taient vides.', rules: 'Trop de r\u00e9ponses n\'ont pas respect\u00e9 une de vos r\u00e8gles strictes.', todo: 'Vos clients ne re\u00e7oivent qu\'une courte phrase. Leurs messages sont conserv\u00e9s : r\u00e9pondez-leur vous-m\u00eame.', on: 'R\u00e9activer l\'IA', busy: 'Activation\u2026', no: 'L\'IA est toujours d\u00e9sactiv\u00e9e. Veuillez r\u00e9essayer.', sure: 'R\u00e9activer l\'IA maintenant ?', yes: 'Oui, r\u00e9activer', no2: 'Non', edit: 'Changer la phrase envoy\u00e9e aux clients', sentence: 'Phrase pour vos clients (vide = la phrase habituelle)', save: 'Enregistrer', cancel: 'Annuler', unsaved: 'Nous n\'avons pas pu confirmer l\'enregistrement. R\u00e9essayez.' },
+  tr: { title: 'Yapay zek\u00e2n\u0131z KAPALI.', since: '{time} tarihinden beri kapal\u0131.', failed: '\u00c7ok say\u0131da yan\u0131t iletilemedi.', empty: '\u00c7ok say\u0131da yan\u0131t bo\u015f \u00e7\u0131kt\u0131.', rules: '\u00c7ok say\u0131da yan\u0131t kesin kurallar\u0131n\u0131zdan birine uymad\u0131.', todo: 'M\u00fc\u015fterileriniz yaln\u0131zca k\u0131sa bir c\u00fcmle al\u0131yor. Mesajlar\u0131 saklan\u0131yor: onlara kendiniz yan\u0131t verin.', on: 'Yapay zek\u00e2y\u0131 yeniden a\u00e7', busy: 'A\u00e7\u0131l\u0131yor\u2026', no: 'Yapay zek\u00e2 h\u00e2l\u00e2 kapal\u0131. L\u00fctfen tekrar deneyin.', sure: 'Yapay zek\u00e2 \u015fimdi a\u00e7\u0131ls\u0131n m\u0131?', yes: 'Evet, a\u00e7', no2: 'Hay\u0131r', edit: 'M\u00fc\u015fterilere giden c\u00fcmleyi de\u011fi\u015ftir', sentence: 'M\u00fc\u015fterileriniz i\u00e7in c\u00fcmle (bo\u015f = standart c\u00fcmle)', save: 'Kaydet', cancel: 'Vazge\u00e7', unsaved: 'Kaydedildi\u011fi do\u011frulanamad\u0131. Tekrar deneyin.' },
+};
+function w1StopWords() { const m = /^([a-z]{2,3})(?:-|$)/i.exec(String((navigator && navigator.language) || '')); return W1_STOP_WORDS[m ? m[1].toLowerCase() : ''] || W1_STOP_WORDS.en; }
+function w1StopShown() { const app = document.getElementById('app'); return !!app && app.style.display !== 'none' && getComputedStyle(app).display !== 'none' && document.visibilityState === 'visible'; }
+function w1StopRender() {
+  const app = document.getElementById('app'); let bar = document.getElementById('w1stop-bar');
+  if (!W1_STOP.state || W1_STOP.shop !== SELLER_CHAT_ID || !app || app.style.display === 'none') { if (bar) bar.remove(); document.body.classList.remove('w1stop'); return; }
+  const w = w1StopWords(); const s = W1_STOP.state;
+  if (!bar) { bar = document.createElement('div'); bar.id = 'w1stop-bar'; bar.setAttribute('role', 'alert'); bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:16;box-sizing:border-box;max-height:45vh;overflow:auto;padding:calc(8px + env(safe-area-inset-top, 0px)) 14px 10px;background:#b3261e;color:#fff;font-size:13.5px;line-height:1.35;'; document.body.appendChild(bar); }
+  bar.dir = w === W1_STOP_WORDS.ar ? 'rtl' : 'ltr'; const fit = function () { document.body.style.setProperty('--w1stop-h', bar.offsetHeight + 'px'); document.body.classList.add('w1stop'); };
+  if (W1_STOP.mode === 'sentence' && bar.querySelector('#w1stop-text') && bar.dataset.busy === String(W1_STOP.busy)) { fit(); return; }   // the typing box is never rebuilt: the phone keyboard stays open
+  bar.textContent = ''; bar.dataset.busy = String(W1_STOP.busy);
+  const line = function (text, css) { const d = document.createElement('div'); d.textContent = text; d.style.cssText = css || ''; bar.appendChild(d); return d; };
+  line(w.title, 'font-weight:700;font-size:15px;');
+  const at = new Date(s.at || ''); const why = { failed_sends: w.failed, empty_replies: w.empty, hard_rule_rewrites: w.rules }[s.reason] || '';
+  const second = [isNaN(at.getTime()) ? '' : w.since.replace('{time}', at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })), why].filter(Boolean).join(' ');
+  if (second) line(second);
+  line(w.todo);
+  if (W1_STOP.note) line(W1_STOP.note, 'font-weight:600;').id = 'w1stop-note';
+  else if (W1_STOP.failed) line(w.no, 'font-weight:600;').id = 'w1stop-note';
+  const button = function (text, id, fn, main) {
+    const x = document.createElement('button'); x.type = 'button'; x.id = id; x.textContent = text; x.disabled = W1_STOP.busy; x.onclick = fn;
+    x.style.cssText = 'min-height:44px;margin:6px 8px 0 0;padding:8px 16px;border-radius:10px;border:1px solid #fff;font-weight:700;font-size:14px;cursor:pointer;background:' + (main ? '#fff;color:#8c1d18;' : 'transparent;color:#fff;'); bar.appendChild(x); return x;
+  };
+  const go = function (mode) { return function () { W1_STOP.mode = mode; W1_STOP.note = ''; if (mode === 'sentence') W1_STOP.draft = s.sentence || ''; w1StopRender(); }; };
+  if (W1_STOP.mode === 'sure') { line(w.sure, 'font-weight:700;margin-top:6px;'); button(W1_STOP.busy ? w.busy : w.yes, 'w1stop-yes', w1StopResume, true); button(w.no2, 'w1stop-no', go('')); }
+  else if (W1_STOP.mode === 'sentence') {
+    line(w.sentence, 'margin-top:6px;');
+    const t = document.createElement('textarea'); t.id = 'w1stop-text'; t.maxLength = 500; t.rows = 2; t.value = W1_STOP.draft; t.dir = 'auto'; t.oninput = function () { W1_STOP.draft = t.value; };
+    t.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border-radius:8px;border:0;font:inherit;font-size:16px;color:#111;background:#fff;'; bar.appendChild(t);
+    button(w.save, 'w1stop-save', w1StopSentence, true); button(w.cancel, 'w1stop-cancel', go(''));
+  } else { button(w.on, 'w1stop-on', go('sure'), true); button(w.edit, 'w1stop-edit', go('sentence')); }
+  fit();
+}
+// Its own call, so an earlier failed settings save (which stops the other settings calls until reload) cannot freeze the bar.
+async function w1StopCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) return null;
+  const stop = new AbortController(); const t = setTimeout(function () { stop.abort(); }, W1_STOP.waitMs);
+  try {
+    const r = await fetch(W1_STOP.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})), signal: stop.signal });
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+function w1StopForget() { W1_STOP.turn++; W1_STOP.state = null; W1_STOP.shop = ''; W1_STOP.failed = false; W1_STOP.readAt = 0; W1_STOP.mode = ''; W1_STOP.note = ''; W1_STOP.draft = ''; }
+async function w1StopRead(now) {
+  if (!W1_STOP.flag) return;
+  if (W1_STOP.shop && W1_STOP.shop !== SELLER_CHAT_ID) { w1StopForget(); w1StopRender(); }
+  if (!w1StopShown() || (now !== true && Date.now() - W1_STOP.readAt < W1_STOP.waitMs)) { w1StopRender(); return; }
+  const turn = ++W1_STOP.turn; const shop = SELLER_CHAT_ID; W1_STOP.readAt = Date.now();
+  try {
+    const j = await w1StopCall('guardState');
+    // Only an ok answer changes anything: a failed, late or older answer (an older server says bad_action) changes nothing.
+    if (turn === W1_STOP.turn && shop === SELLER_CHAT_ID && j && j.ok === true && typeof j.stopped === 'boolean') {
+      W1_STOP.state = j.stopped ? { at: String(j.since || ''), reason: String(j.reason || ''), sentence: String(j.sentence || '').slice(0, 500) } : null; W1_STOP.shop = shop;
+      if (!j.stopped) { W1_STOP.failed = false; W1_STOP.mode = ''; W1_STOP.note = ''; }
+    }
+  } catch (e) {}
+  if (turn === W1_STOP.turn) W1_STOP.readAt = 0;
+  w1StopRender();
+}
+function w1StopSaid(j) { return j && typeof j.message === 'string' ? j.message.slice(0, 300) : ''; }
+async function w1StopResume() {
+  if (W1_STOP.busy) return;
+  W1_STOP.busy = true; W1_STOP.failed = false; W1_STOP.note = ''; W1_STOP.turn++; w1StopRender();   // an older read cannot undo what follows
+  const shop = SELLER_CHAT_ID; const gone = function () { if (shop === SELLER_CHAT_ID && document.getElementById('app').style.display !== 'none') return false; W1_STOP.busy = false; w1StopRender(); return true; };   // another shop or signed out meanwhile
+  let j = null; try { j = await w1StopCall('guardResume', { confirm: true }); } catch (e) {}
+  if (gone()) return;
+  await w1StopRead(true);   // only the server's own answer takes the bar away
+  if (gone()) return;
+  W1_STOP.busy = false; W1_STOP.mode = ''; W1_STOP.failed = !!W1_STOP.state; W1_STOP.note = W1_STOP.state && j && j.ok === false ? w1StopSaid(j) : ''; w1StopRender();
+  if (!W1_STOP.state && typeof w1WlAsk === 'function') w1WlAsk(null, false);   // the kept chats, where that window is switched on
+}
+async function w1StopSentence() {
+  if (W1_STOP.busy) return;
+  const shop = SELLER_CHAT_ID; const text = W1_STOP.draft.trim().slice(0, 500);
+  W1_STOP.busy = true; W1_STOP.note = ''; w1StopRender();
+  let j = null; try { j = await w1StopCall('guardSentence', { sentence: text }); } catch (e) {}
+  W1_STOP.busy = false; if (shop !== SELLER_CHAT_ID || !W1_STOP.state) return;
+  if (j && j.ok === true) { W1_STOP.turn++; W1_STOP.readAt = 0; W1_STOP.mode = ''; W1_STOP.state.sentence = text; W1_STOP.failed = false; W1_STOP.note = w1StopSaid(j); }
+  else W1_STOP.note = w1StopSaid(j) || w1StopWords().unsaved;
+  w1StopRender();
+}
+(function () {
+  const app = document.getElementById('app'); if (!app) return;
+  let was = app.style.display;
+  new MutationObserver(function () { if (app.style.display !== was) { was = app.style.display; if (was === 'none') { w1StopForget(); w1StopRender(); } else w1StopRead(true); } }).observe(app, { attributes: true, attributeFilter: ['style'] });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') w1StopRead(true); });
+  window.addEventListener('resize', w1StopRender);
+  W1_STOP.timer = setInterval(w1StopRead, W1_STOP.everyMs);
+})();
+</script>
+<!-- w1-ai-stopped:js:end -->
 <!-- w1-send-to-company:js:start - Order shipping window: send one waiting order to the shipping company, with a preview and one confirm (F3a's doors) -->
 <script>
 // Works inside the order shipping window (W1_OS). Doors: shipping-reads { action:'connections' } -> { connections: [{ id, label, route, state }] }; shipping-carrier-api { action:'createPrepare', connectionId,
@@ -30767,5 +30903,225 @@ function w1RlBar() {
 })();
 </script>
 <!-- w1-calm-reload:js:end -->
+<!-- w1-inbox-plain:js:start - an Inbox card in plain parts: the customer's words, the AI's answer, what to do; never the server's system text. Switch OFF -->
+<script>
+const W1_IP = { flag: false, rows: [] };
+const W1_IP_TEXT = {
+  en: { who: 'Customer', wrote: 'What the customer wrote', answered: 'What the AI answered', held: 'The answer was held back. The customer only got a short waiting message.', rule: 'Rule', todo: 'What you need to do', answer: 'Open the chat and answer the customer.', check: 'Read the answer. If something is wrong, open the chat and correct it. If it is fine, close this card.', log: 'AI log', about: 'Answers the AI repaired by itself before sending. Nothing to do here.', empty: 'Nothing here yet.', first: 'The AI first wrote', sent: 'The customer got', done: 'Done', close: 'Close', choose: 'Choose below: keep the answer, or change the rule.' },
+  ar: { who: '\u0627\u0644\u0632\u0628\u0648\u0646', wrote: '\u0645\u0627 \u0643\u062a\u0628\u0647 \u0627\u0644\u0632\u0628\u0648\u0646', answered: '\u0645\u0627 \u0623\u062c\u0627\u0628 \u0628\u0647 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a', held: '\u062a\u0645 \u062d\u062c\u0632 \u0627\u0644\u0631\u062f. \u0627\u0633\u062a\u0644\u0645 \u0627\u0644\u0632\u0628\u0648\u0646 \u0631\u0633\u0627\u0644\u0629 \u0627\u0646\u062a\u0638\u0627\u0631 \u0642\u0635\u064a\u0631\u0629 \u0641\u0642\u0637.', rule: '\u0627\u0644\u0642\u0627\u0639\u062f\u0629', todo: '\u0645\u0627 \u0639\u0644\u064a\u0643 \u0641\u0639\u0644\u0647', answer: '\u0627\u0641\u062a\u062d \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0648\u0631\u062f \u0639\u0644\u0649 \u0627\u0644\u0632\u0628\u0648\u0646.', check: '\u0627\u0642\u0631\u0623 \u0627\u0644\u0631\u062f. \u0625\u0630\u0627 \u0643\u0627\u0646 \u0641\u064a\u0647 \u062e\u0637\u0623 \u0641\u0627\u0641\u062a\u062d \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0648\u0635\u062d\u062d\u0647. \u0648\u0625\u0630\u0627 \u0643\u0627\u0646 \u0633\u0644\u064a\u0645\u0627 \u0641\u0623\u063a\u0644\u0642 \u0647\u0630\u0647 \u0627\u0644\u0628\u0637\u0627\u0642\u0629.', log: '\u0633\u062c\u0644 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a', about: '\u0631\u062f\u0648\u062f \u0635\u062d\u062d\u0647\u0627 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0628\u0646\u0641\u0633\u0647 \u0642\u0628\u0644 \u0625\u0631\u0633\u0627\u0644\u0647\u0627. \u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0627 \u0639\u0644\u064a\u0643 \u0641\u0639\u0644\u0647.', empty: '\u0644\u0627 \u0634\u064a\u0621 \u0647\u0646\u0627 \u0628\u0639\u062f.', first: '\u0645\u0627 \u0643\u062a\u0628\u0647 \u0623\u0648\u0644\u0627', sent: '\u0645\u0627 \u0627\u0633\u062a\u0644\u0645\u0647 \u0627\u0644\u0632\u0628\u0648\u0646', done: '\u062a\u0645', close: '\u0625\u063a\u0644\u0627\u0642', choose: '\u0627\u062e\u062a\u0631 \u0641\u064a \u0627\u0644\u0623\u0633\u0641\u0644: \u0623\u0628\u0642 \u0627\u0644\u0631\u062f \u0623\u0648 \u063a\u064a\u0631 \u0627\u0644\u0642\u0627\u0639\u062f\u0629.' },
+  es: { who: 'Cliente', wrote: 'Lo que escribi\u00f3 el cliente', answered: 'Lo que respondi\u00f3 la IA', held: 'La respuesta se retuvo. El cliente solo recibi\u00f3 un breve mensaje de espera.', rule: 'Regla', todo: 'Lo que tienes que hacer', answer: 'Abre el chat y responde al cliente.', check: 'Lee la respuesta. Si algo est\u00e1 mal, abre el chat y corr\u00edgelo. Si est\u00e1 bien, cierra esta tarjeta.', log: 'Registro de la IA', about: 'Respuestas que la IA corrigi\u00f3 sola antes de enviarlas. No tienes que hacer nada.', empty: 'Todav\u00eda no hay nada.', first: 'Lo que la IA escribi\u00f3 primero', sent: 'Lo que recibi\u00f3 el cliente', done: 'Listo', close: 'Cerrar', choose: 'Elige abajo: deja la respuesta o cambia la regla.' },
+  fr: { who: 'Client', wrote: 'Ce que le client a \u00e9crit', answered: 'Ce que l\u2019IA a r\u00e9pondu', held: 'La r\u00e9ponse a \u00e9t\u00e9 retenue. Le client a seulement re\u00e7u un court message d\u2019attente.', rule: 'R\u00e8gle', todo: 'Ce que vous devez faire', answer: 'Ouvrez la discussion et r\u00e9pondez au client.', check: 'Lisez la r\u00e9ponse. Si quelque chose ne va pas, ouvrez la discussion et corrigez. Si tout va bien, fermez cette carte.', log: 'Journal de l\u2019IA', about: 'R\u00e9ponses que l\u2019IA a corrig\u00e9es elle-m\u00eame avant l\u2019envoi. Rien \u00e0 faire ici.', empty: 'Rien pour le moment.', first: 'Ce que l\u2019IA a d\u2019abord \u00e9crit', sent: 'Ce que le client a re\u00e7u', done: 'Termin\u00e9', close: 'Fermer', choose: 'Choisissez ci-dessous : garder la r\u00e9ponse ou changer la r\u00e8gle.' },
+  tr: { who: 'M\u00fc\u015fteri', wrote: 'M\u00fc\u015fterinin yazd\u0131\u011f\u0131', answered: 'Yapay zek\u00e2n\u0131n cevab\u0131', held: 'Cevap bekletildi. M\u00fc\u015fteriye yaln\u0131zca k\u0131sa bir bekleme mesaj\u0131 gitti.', rule: 'Kural', todo: 'Yapman\u0131z gereken', answer: 'Sohbeti a\u00e7\u0131n ve m\u00fc\u015fteriye cevap verin.', check: 'Cevab\u0131 okuyun. Bir yanl\u0131\u015f varsa sohbeti a\u00e7\u0131p d\u00fczeltin. Sorun yoksa bu kart\u0131 kapat\u0131n.', log: 'Yapay zek\u00e2 g\u00fcnl\u00fc\u011f\u00fc', about: 'Yapay zek\u00e2n\u0131n g\u00f6ndermeden \u00f6nce kendi d\u00fczeltti\u011fi cevaplar. Yapman\u0131z gereken bir \u015fey yok.', empty: 'Hen\u00fcz bir \u015fey yok.', first: '\u00d6nce yazd\u0131\u011f\u0131', sent: 'M\u00fc\u015fteriye giden', done: 'Tamam', close: 'Kapat', choose: 'A\u015fa\u011f\u0131dan se\u00e7in: cevab\u0131 b\u0131rak\u0131n veya kural\u0131 de\u011fi\u015ftirin.' }
+};
+function w1IpWords() { return W1_IP_TEXT[typeof currentLang === 'string' && W1_IP_TEXT[currentLang] ? currentLang : 'en']; }
+// Removes notes the server writes for itself ([SYSTEM NOTE: ...], [SELLER RULES CHECK - ...]), with any brackets inside, and the hidden marks.
+function w1IpClean(text) {
+  let t = String(text || ''); let m;
+  while ((m = /\[(SYSTEM NOTE|SELLER RULES CHECK)/.exec(t))) {
+    let depth = 0, i = m.index;
+    for (; i < t.length; i++) { if (t[i] === '[') depth++; else if (t[i] === ']' && --depth === 0) break; }
+    t = t.slice(0, m.index) + t.slice(i + 1);
+  }
+  return w1NoMarks({ message: t }).message.trim();
+}
+function w1IpMeta(q) { const m = q && q.meta; return q && q.kind === 'rule_alert' && m && typeof m === 'object' && (w1IpClean(m.customer_text) || w1IpClean(m.final_text)) ? m : null; }
+// The card with the rule choices prints the same stored texts below the box: it gets a cleaned copy (ids and decisions untouched).
+function w1IpCleanCard(q) {
+  const m = q.meta || {}; const c = function (v) { return typeof v === 'string' ? w1IpClean(v) : v; };
+  return Object.assign({}, q, { question: c(q.question), meta: Object.assign({}, m, { customer_text: c(m.customer_text), wrong_text: c(m.wrong_text), final_text: c(m.final_text),
+    breaks: Array.isArray(m.breaks) ? m.breaks.map(function (b) { return Object.assign({}, b, { why: c(b && b.why), topic: c(b && b.topic) }); }) : m.breaks }) });
+}
+function w1IpDetail(q) {
+  const T = w1IpWords(); const m = w1IpMeta(q);
+  if (!m) return null;
+  const out = [T.who + ': ' + q.phone_number];
+  const said = w1IpClean(m.customer_text); if (said) out.push('', T.wrote + ':', said);
+  const got = m.held ? T.held : w1IpClean(m.final_text); if (got) out.push('', T.answered + ':', got);
+  const rules = (Array.isArray(m.breaks) ? m.breaks : []).map(function (b) { return w1IpClean(b && b.topic); }).filter(Boolean);
+  if (rules.length) out.push('', T.rule + ': ' + rules.join(', '));
+  out.push('', T.todo + ':', m.held ? T.answer : (Array.isArray(m.breaks) && m.breaks.length ? T.choose : T.check));
+  return out.join('\n');
+}
+// The quiet "AI log": answers repaired before sending. The button shows only when the server answers the action.
+function w1IpEl(tag, text, css, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; if (id) e.id = id; return e; }
+function w1IpCloseLog() { const o = document.getElementById('w1ip-log'); if (o) o.remove(); }
+function w1IpShowLog(entries) {
+  w1IpCloseLog(); const T = w1IpWords();
+  const over = w1IpEl('div', '', 'position:fixed;inset:0;z-index:1000;background:var(--bg);color:var(--text);overflow:auto;padding:16px;box-sizing:border-box;', 'w1ip-log');
+  const btn = 'min-height:44px;min-width:44px;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);font:inherit;';
+  const head = w1IpEl('div', '', 'display:flex;justify-content:space-between;align-items:center;gap:8px;'); head.appendChild(w1IpEl('b', T.log, 'font-size:17px;'));
+  const x = w1IpEl('button', '\u2715', btn, 'w1ip-x'); x.type = 'button'; x.setAttribute('aria-label', T.close); x.onclick = w1IpCloseLog; head.appendChild(x); over.appendChild(head);
+  over.appendChild(w1IpEl('p', entries.length ? T.about : T.empty, 'font-size:13px;'));
+  entries.forEach(function (e) {
+    const card = w1IpEl('div', '', 'border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:10px;white-space:pre-line;font-size:13.5px;'); card.className = 'w1ip-entry';
+    const when = new Date(e.created_at); const out = [[isNaN(when) ? '' : when.toLocaleString(), e.phone_number, w1IpClean(e.topic)].filter(Boolean).join(' \u00b7 ')];
+    const first = w1IpClean(e.wrong_text); if (first) out.push('', T.first + ':', first);
+    const sent = w1IpClean(e.final_text); if (sent) out.push('', T.sent + ':', sent);
+    card.textContent = out.join('\n'); card.dir = typeof currentLang === 'string' && currentLang === 'ar' ? 'rtl' : 'ltr'; over.appendChild(card);
+  });
+  const done = w1IpEl('button', T.done, btn + 'width:100%;font-weight:600;', 'w1ip-done'); done.type = 'button'; done.onclick = w1IpCloseLog; over.appendChild(done);
+  document.body.appendChild(over);
+}
+async function w1IpLogButton() {
+  const old = document.getElementById('w1ip-open'); if (old) old.remove();
+  const listEl = document.getElementById('inbox-list'); if (!W1_IP.flag || !listEl) return;
+  const shop = SELLER_CHAT_ID; const j = await window.w3InboxRead('aiLog');
+  if (shop !== SELLER_CHAT_ID || !j || j.ok !== true || !Array.isArray(j.entries) || document.getElementById('w1ip-open')) return;
+  const b = w1IpEl('button', w1IpWords().log, 'min-height:44px;margin:8px 0;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);font:inherit;', 'w1ip-open');
+  b.type = 'button'; b.onclick = async function () { const k = await window.w3InboxRead('aiLog'); if (k && k.ok === true && shop === SELLER_CHAT_ID && listEl.offsetParent !== null) w1IpShowLog(Array.isArray(k.entries) ? k.entries : []); };
+  listEl.parentNode.insertBefore(b, listEl);
+}
+(function () {
+  const read = window.w3InboxRead; const list = window.loadInboxList; const open = window.openInboxDetail;
+  window.w3InboxRead = async function (action) { const j = await read.apply(this, arguments); if (action === 'inboxList') W1_IP.rows = j && Array.isArray(j.questions) ? j.questions : []; return j; };
+  const agent = window.agentRenderCard;
+  window.agentRenderCard = function (q) { return agent.call(this, W1_IP.flag && q ? w1IpCleanCard(q) : q); };
+  window.loadInboxList = async function () {
+    W1_IP.rows = []; w1IpCloseLog();
+    await list.apply(this, arguments);
+    if (!W1_IP.flag) return;
+    w1IpLogButton().catch(function () {});
+    document.querySelectorAll('.inbox-item .inbox-item-question').forEach(function (el, i) {
+      const q = W1_IP.rows[i]; const m = w1IpMeta(q);
+      el.textContent = (m && w1IpClean(m.customer_text)) || w1IpClean(el.textContent);
+    });
+  };
+  window.openInboxDetail = function (q) {
+    const r = open.apply(this, arguments);
+    if (W1_IP.flag) { const box = document.getElementById('inbox-detail-question'); if (box) box.textContent = w1IpDetail(q) || w1IpClean(box.textContent); }
+    return r;
+  };
+})();
+</script>
+<!-- w1-inbox-plain:js:end -->
+<!-- w1-many-files:js:start - ad files in the Agent chat: her message shows the picture and its name, never "media id"; several files at once behind switch W1_MF (OFF) -->
+<script>
+const W1_MF = { flag: false, max: 10, seen: {} };
+const W1_MF_TEXT = {
+  en: { file: 'File', bigVideo: 'This video is {size} MB, too big. Today the most is {max} MB.', bigPhoto: 'This photo is {size} MB, too big. Today the most is {max} MB.', cancel: 'Cancel', photo: 'Photo', video: 'Video', add: 'Add more', remove: 'Remove', send: 'Send these files', max: 'You can send at most {n} files at once. The others were left out.', waiting: 'Waiting', done: 'Ready', none: 'No file is ready to send.' },
+  ar: { file: '\u0645\u0644\u0641', bigVideo: '\u062d\u062c\u0645 \u0647\u0630\u0627 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 {size} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a. \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u064a\u0648\u0645 {max} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a.', bigPhoto: '\u062d\u062c\u0645 \u0647\u0630\u0647 \u0627\u0644\u0635\u0648\u0631\u0629 {size} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a. \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u064a\u0648\u0645 {max} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a.', cancel: '\u0625\u0644\u063a\u0627\u0621', photo: '\u0635\u0648\u0631\u0629', video: '\u0641\u064a\u062f\u064a\u0648', add: '\u0623\u0636\u0641 \u0627\u0644\u0645\u0632\u064a\u062f', remove: '\u0625\u0632\u0627\u0644\u0629', send: '\u0623\u0631\u0633\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u0644\u0641\u0627\u062a', max: '\u064a\u0645\u0643\u0646\u0643 \u0625\u0631\u0633\u0627\u0644 {n} \u0645\u0644\u0641\u0627\u062a \u0643\u062d\u062f \u0623\u0642\u0635\u0649 \u0641\u064a \u0627\u0644\u0645\u0631\u0629 \u0627\u0644\u0648\u0627\u062d\u062f\u0629. \u0644\u0645 \u062a\u062a\u0645 \u0625\u0636\u0627\u0641\u0629 \u0627\u0644\u0628\u0627\u0642\u064a.', waiting: '\u0641\u064a \u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631', done: '\u062c\u0627\u0647\u0632', none: '\u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0644\u0641 \u062c\u0627\u0647\u0632 \u0644\u0644\u0625\u0631\u0633\u0627\u0644.' },
+  es: { file: 'Archivo', bigVideo: 'Este v\u00eddeo pesa {size} MB. Hoy el m\u00e1ximo es {max} MB.', bigPhoto: 'Esta foto pesa {size} MB. Hoy el m\u00e1ximo es {max} MB.', cancel: 'Cancelar', photo: 'Foto', video: 'V\u00eddeo', add: 'A\u00f1adir m\u00e1s', remove: 'Quitar', send: 'Enviar estos archivos', max: 'Puedes enviar como m\u00e1ximo {n} archivos a la vez. Los dem\u00e1s no se a\u00f1adieron.', waiting: 'En espera', done: 'Listo', none: 'No hay ning\u00fan archivo listo para enviar.' },
+  fr: { file: 'Fichier', bigVideo: 'Cette vid\u00e9o fait {size} Mo. Aujourd\u2019hui le maximum est {max} Mo.', bigPhoto: 'Cette photo fait {size} Mo. Aujourd\u2019hui le maximum est {max} Mo.', cancel: 'Annuler', photo: 'Photo', video: 'Vid\u00e9o', add: 'Ajouter', remove: 'Retirer', send: 'Envoyer ces fichiers', max: 'Vous pouvez envoyer au maximum {n} fichiers \u00e0 la fois. Les autres n\u2019ont pas \u00e9t\u00e9 ajout\u00e9s.', waiting: 'En attente', done: 'Pr\u00eat', none: 'Aucun fichier pr\u00eat \u00e0 envoyer.' },
+  tr: { file: 'Dosya', bigVideo: 'Bu video {size} MB. Bug\u00fcn en fazla {max} MB.', bigPhoto: 'Bu foto\u011fraf {size} MB. Bug\u00fcn en fazla {max} MB.', cancel: '\u0130ptal', photo: 'Foto\u011fraf', video: 'Video', add: 'Daha ekle', remove: 'Kald\u0131r', send: 'Bu dosyalar\u0131 g\u00f6nder', max: 'Tek seferde en fazla {n} dosya g\u00f6nderebilirsiniz. Di\u011ferleri eklenmedi.', waiting: 'Bekliyor', done: 'Haz\u0131r', none: 'G\u00f6nderilecek haz\u0131r dosya yok.' }
+};
+function w1MfWords() { return W1_MF_TEXT[typeof currentLang === 'string' && W1_MF_TEXT[currentLang] ? currentLang : 'en']; }
+const W1_MF_LINE = /^media id ([A-Za-z0-9_-]{1,100}) \((picture|video)\)[ \t]*$/gm;
+// Name and a small picture are kept on this device, per shop, so they are still there after a reload (the newest 30).
+function w1MfKey() { return 'w1mf_seen_' + SELLER_CHAT_ID; }
+function w1MfStored() { try { return JSON.parse(localStorage.getItem(w1MfKey()) || '{}') || {}; } catch (e) { return {}; } }
+function w1MfFind(id) { return W1_MF.seen[id] || w1MfStored()[id] || null; }
+function w1MfKeep(id, a) {
+  W1_MF.seen[id] = a;
+  try { const all = w1MfStored(); delete all[id]; all[id] = a; const keys = Object.keys(all); keys.slice(0, Math.max(0, keys.length - 30)).forEach(function (k) { delete all[k]; }); localStorage.setItem(w1MfKey(), JSON.stringify(all)); } catch (e) { /* kept for this visit only */ }
+}
+async function w1MfThumb(file) {
+  if (!/^image\//.test(file.type)) return '';
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, 180 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close(); return c.toDataURL('image/jpeg', 0.7);
+  } catch (e) { return ''; }
+}
+// The same for the server's other file lines: "media ref <path> (<kind>)" with its "file name: <name>".
+const W1_MF_REF = /^media ref (\S{1,400}) \((picture|video|voice|file)\)[ \t]*$/gm;
+const W1_MF_NAME = /^file name: (.{1,120})$/gm;
+// Her own saved message keeps the line (the Agent reads it). On screen the line is replaced by the picture and its name.
+function w1MfShow(wrap, text) {
+  const found = Array.from(String(text || '').matchAll(W1_MF_LINE)); const refs = Array.from(String(text || '').matchAll(W1_MF_REF)); const bubble = (found.length || refs.length) && wrap && wrap.querySelector('.ob-msg'); if (!bubble) return;
+  const given = Array.from(String(text).matchAll(W1_MF_NAME)).map(function (m) { return m[1].trim(); });
+  const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(W1_MF_REF, '').replace(W1_MF_NAME, '').replace(/\n{2,}/g, '\n').trim(); bubble.textContent = '';
+  const names = [];
+  found.forEach(function (f) {
+    const a = w1MfFind(f[1]); const row = document.createElement('div'); row.className = 'w1mf-sent';
+    if (a && /^data:image\/jpeg;base64,/.test(a.thumb || '')) { const m = document.createElement('img'); m.src = a.thumb; m.alt = ''; m.style.cssText = 'display:block;max-width:180px;max-height:180px;border-radius:10px;'; row.appendChild(m); }
+    const t = document.createElement('div'); t.dir = 'auto'; t.style.overflowWrap = 'anywhere'; t.textContent = (a && a.name) || given[names.length] || (f[2] === 'video' ? T.video : T.photo); names.push(t.textContent); row.appendChild(t); bubble.appendChild(row);
+  });
+  if (!found.length) refs.forEach(function (f, i) {   // with an ad id beside it, the same file is already shown above
+    const t = document.createElement('div'); t.className = 'w1mf-sent'; t.dir = 'auto'; t.style.overflowWrap = 'anywhere';
+    t.textContent = given[i] || (f[2] === 'video' ? T.video : f[2] === 'picture' ? T.photo : T.file); names.push(t.textContent); bubble.appendChild(t);
+  });
+  // Copy gives what she sees; Edit would put the id into the text box, so it is not offered here. Retry still sends the saved text.
+  const copy = wrap.querySelector('.msg-action-btn[title="Copy"]');
+  if (copy) copy.onclick = function () { navigator.clipboard.writeText(names.concat(rest ? [rest] : []).join('\n')).catch(function () {}); };
+  const edit = wrap.querySelector('.msg-action-btn[title="Edit"]'); if (edit) edit.remove();
+  if (rest) { const t = document.createElement('div'); t.textContent = rest; bubble.appendChild(t); }
+}
+function w1MfCard(c) {
+  const T = w1MfWords(); const kind = c.kind === 'video' ? 'video' : c.kind === 'picture_or_video' ? 'either' : 'picture';
+  const card = w1AtEl('div', '', 'w1at-card'); card.setAttribute('data-card', 'attach_request');
+  const note = w1AtSafe(c.note, 300); if (note) card.appendChild(w1AtEl('div', note, 'w1at-sub'));
+  const f = document.createElement('input'); f.type = 'file'; f.multiple = true; f.style.display = 'none'; f.setAttribute('data-w1mf', 'file');
+  f.accept = kind === 'video' ? 'video/mp4,video/quicktime' : kind === 'either' ? 'image/jpeg,image/png,video/mp4,video/quicktime' : 'image/jpeg,image/png'; card.appendChild(f);
+  const list = w1AtEl('div', '', ''); card.appendChild(list);
+  const msg = w1AtEl('div', '', 'w1at-msg'); msg.setAttribute('role', 'status');
+  const btns = w1AtEl('div', '', 'w1at-btns');
+  const pick = w1AtEl('button', kind === 'video' ? W1_AA_TEXT.video : kind === 'either' ? W1_AA_TEXT.either : W1_AA_TEXT.picture, 'w1at-primary'); pick.type = 'button'; pick.setAttribute('data-w1mf', 'pick');
+  const send = w1AtEl('button', T.send); send.type = 'button'; send.setAttribute('data-w1mf', 'send'); send.style.display = 'none';
+  let items = [];
+  const redraw = function () { send.style.display = items.length ? '' : 'none'; if (items.length) pick.textContent = T.add; };
+  const add = function (file) {
+    if (items.some(function (i) { return i.file.name === file.name && i.file.size === file.size && i.file.lastModified === file.lastModified; })) return;   // the same file once
+    const url = URL.createObjectURL(file); const video = /^video\//.test(file.type);
+    const row = w1AtEl('div', '', ''); row.className = 'w1mf-item'; row.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0;';
+    const thumb = document.createElement(video ? 'video' : 'img'); thumb.src = url; if (video) { thumb.muted = true; thumb.preload = 'metadata'; } thumb.style.cssText = 'width:48px;height:48px;object-fit:cover;border-radius:8px;flex:none;';
+    const mid = w1AtEl('div', '', ''); mid.style.cssText = 'flex:1;min-width:0;';
+    const name = w1AtEl('div', file.name.slice(0, 80), ''); name.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;'; name.dir = 'auto';
+    const state = w1AtEl('div', T.waiting, 'w1at-msg'); mid.appendChild(name); mid.appendChild(state);
+    const x = w1AtEl('button', '\u2715', ''); x.type = 'button'; x.setAttribute('aria-label', T.remove); x.style.cssText = 'min-width:44px;min-height:44px;flex:none;';
+    const item = { file: file, url: url, id: '', row: row, state: state, x: x };
+    x.onclick = function () { if (W1_AA.busy) return; items = items.filter(function (i) { return i !== item; }); row.remove(); URL.revokeObjectURL(url); msg.textContent = ''; redraw(); };
+    row.appendChild(thumb); row.appendChild(mid); row.appendChild(x); list.appendChild(row); items.push(item);
+  };
+  pick.onclick = function () { if (!W1_AA.busy) f.click(); };
+  f.addEventListener('change', function () {
+    if (W1_AA.busy) return; const chosen = Array.from(f.files || []); const room = Math.max(0, W1_MF.max - items.length); msg.textContent = '';
+    chosen.slice(0, room).forEach(add); if (chosen.length > room) { msg.className = 'w1at-msg bad'; msg.textContent = T.max.replace('{n}', W1_MF.max); }
+    f.value = ''; redraw();
+  });
+  send.onclick = async function () {
+    if (W1_AA.busy || !items.length) return; W1_AA.busy = true; send.disabled = true; pick.disabled = true; msg.textContent = ''; items.forEach(function (i) { i.x.disabled = true; });
+    const chat = activeConversationId; const here = function () { return activeConversationId === chat && card.isConnected; };
+    try {
+      let failed = 0;
+      for (const item of items) {   // one after the other; a file that is already up is never uploaded again
+        if (item.id || !here()) continue;
+        item.state.textContent = ''; const id = await w1AaUpload(item.file, kind, item.state);
+        if (id) { item.id = id; item.state.className = 'w1at-msg'; item.state.textContent = T.done; } else failed++;
+      }
+      const ready = items.filter(function (i) { return i.id; });
+      if (failed) return;   // the reason stands beside the file; she removes it or taps Send again
+      if (!ready.length) { msg.className = 'w1at-msg bad'; msg.textContent = T.none; return; }
+      while (W1_AT.busy && here()) await new Promise(function (ok) { setTimeout(ok, 200); });
+      if (!here()) { const m = document.getElementById('bc-messages'); if (m) { m.appendChild(w1AtEl('div', W1_AF_TEXT.moved, 'w1at-note')); w1AtScroll(); } return; }
+      const lines = ready.map(function (i) { return 'media id ' + i.id + ' (' + (/^video\//.test(i.file.type) ? 'video' : 'picture') + ')'; });
+      btns.style.display = 'none'; list.style.display = 'none'; list.textContent = ''; items.forEach(function (i) { URL.revokeObjectURL(i.url); });
+      W1_AT.extra = { mediaId: ready[0].id, mediaKind: /^video\//.test(ready[0].file.type) ? 'video' : 'picture' }; await w1AaSay(lines.join('\n'));
+    } finally { W1_AA.busy = false; send.disabled = false; pick.disabled = false; items.forEach(function (i) { i.x.disabled = false; }); W1_AT.extra = null; }
+  };
+  btns.appendChild(pick); btns.appendChild(send); card.appendChild(btns); card.appendChild(msg); return card;
+}
+// The refusal names the file's size and today's real limit (the server takes no bigger one). '' = not too big.
+function w1MfTooBig(file) {
+  const video = /^video\//.test(file.type); if (!video && !/^image\//.test(file.type)) return '';
+  const max = video ? W1_CC_DOOR.media.maxVideoMB : W1_CC_DOOR.media.maxImageMB; if (file.size <= max * 1024 * 1024) return '';
+  const size = Math.max(max + 0.1, Math.ceil(file.size / 1024 / 1024 * 10) / 10);
+  return w1MfWords()[video ? 'bigVideo' : 'bigPhoto'].replace('{size}', size).replace('{max}', max);
+}
+function w1MfCancel(msg, stop) {
+  const b = document.createElement('button'); b.type = 'button'; b.dataset.w1mf = 'cancel'; b.textContent = w1MfWords().cancel; b.style.marginInlineStart = '8px';
+  b.onclick = function () { b.disabled = true; stop(); }; msg.appendChild(b);
+}
+// While Facebook still says "processing" the screen keeps waiting (up to an hour, not two minutes).
+W1_CC_DOOR.media.pollMax = Math.max(W1_CC_DOOR.media.pollMax, 1200);
+(function () {
+  const render = window.renderBcMessage; const upload = window.w1AaUpload; const card = window.w1AaAttachCard;
+  window.renderBcMessage = function (text, role) { const wrap = render.apply(this, arguments); if (role === 'user') w1MfShow(wrap, text); return wrap; };
+  const chatUpload = window.w1CcUpload;
+  window.w1CcUpload = function (f) { const file = f && f.files && f.files[0]; const big = file ? w1MfTooBig(file) : ''; if (big) { w1CcMediaMsg(big); return Promise.resolve(); } return chatUpload.apply(this, arguments); };
+  window.w1AaUpload = async function (file, kind, msg) { const big = w1MfTooBig(file); if (big) { msg.className = 'w1at-msg bad'; msg.textContent = big; return null; } const id = await upload.apply(this, arguments); if (id) w1MfKeep(id, { thumb: await w1MfThumb(file), name: String(file.name || '').slice(0, 80) }); return id; };
+  window.w1AaAttachCard = function (c) { return W1_MF.flag ? w1MfCard(c) : card.apply(this, arguments); };
+})();
+</script>
+<!-- w1-many-files:js:end -->
 </body>
 </html>
