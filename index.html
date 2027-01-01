@@ -29747,6 +29747,7 @@ function w1DvpAsk(card, from, to, note, yes) {
 }
 function w1DvpShell(id, title) {
   const card = w1DvpEl('div', '', 'w1dvp'); card.id = id; card.appendChild(w1DvpEl('b', title));
+  card.dir = w1DvpLang() === 'ar' ? 'rtl' : 'ltr';
   ['now', 'form', 'ask', 'msg', 'after'].forEach(function (k) { const d = w1DvpEl('div'); d.setAttribute('data-w1dvp', k); card.appendChild(d); });
   return card;
 }
@@ -29804,7 +29805,8 @@ async function w1DvpGeneral(after) {
     w1DvpMsg(card, ''); card.querySelector('[data-w1dvp="after"]').textContent = '';
     if ((v === 'one' || v === 'per_unit') && !(/^\d{1,9}(\.\d{1,4})?$/.test(n) && Number(n) > 0)) { w1DvpMsg(card, w.bad, true); return; }
     if (v === 'per_unit' && !/^[1-9]\d{0,6}$/.test(p)) { w1DvpMsg(card, w.badPieces, true); return; }
-    const toWords = how.options[how.selectedIndex].text + (v === 'one' ? ': ' + n + ' ' + String(f.currency || '') : (v === 'per_unit' ? ': ' + n + ' ' + cur.value + ' / ' + p : ''));
+    const ltr = function (s) { return card.dir === 'rtl' ? '\u2066' + s + '\u2069' : s; };   // a price keeps its own order inside a right-to-left sentence
+    const toWords = how.options[how.selectedIndex].text + (v === 'one' ? ': ' + ltr(n + ' ' + String(f.currency || '')) : (v === 'per_unit' ? ': ' + ltr(n + ' ' + cur.value + ' / ' + p) : ''));
     const save = async function (action, body) { await w1DvpDone(card, await w1DvpCall(action, body), function () { return w1DvpGeneral(true); }); };
     if (v === 'one') {   // this door has no preview of its own: what is saved is read again, the question names both sides, and the yes covers replacing the older way
       this.disabled = true; const now = await w1DvpCall('generalGet'); this.disabled = false;

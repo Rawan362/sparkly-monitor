@@ -169,3 +169,11 @@ test('in another language an unconfirmed or failed save is never called "nothing
     const text = await t.text('w1dvp-general'); assert.match(text, /No recibimos confirmaci/); assert.doesNotMatch(text, /No se guard|English server text/); await t.page.close();
   }
 });
+
+test('the card reads right to left in a right-to-left app language, left to right otherwise', { skip }, async () => {
+  const t = await open(); await t.general();
+  const dir = () => t.page.evaluate(() => document.getElementById('w1dvp-general').dir);
+  assert.equal(await dir(), 'ltr');
+  await t.page.evaluate(() => { currentLang = 'ar'; openShippingWindow('settings'); }); await t.page.waitForTimeout(900);
+  assert.equal(await dir(), 'rtl'); await t.page.close();
+});
