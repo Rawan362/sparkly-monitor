@@ -29670,6 +29670,188 @@ async function w1StopSentence() {
 })();
 </script>
 <!-- w1-ai-stopped:js:end -->
+<!-- w1-delivery-price:js:start - The delivery price the customer pays: for all products (Shipping window) and for one product (product form) -->
+<style>
+.w1dvp { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); font-size: 14px; color: var(--text); }
+.w1dvp b { display: block; font-size: 15px; } .w1dvp div { margin-top: 6px; }
+.w1dvp label { display: block; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
+.w1dvp select, .w1dvp input { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 4px; padding: 8px 12px; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+.w1dvp button { min-height: 44px; margin: 8px 8px 0 0; padding: 8px 18px; font-size: 14px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--w1-edge); border-radius: 10px; cursor: pointer; }
+.w1dvp button:disabled { opacity: .5; }
+.w1dvp .bad { color: var(--w1-danger-text); }
+</style>
+<script>
+// Doors (backend src/shipping/delivery-fees), POST /webhook/shipping-fees with the person's own login: generalGet, generalSet, flatGet, flatSet, productFeeGet, productFeeSet, undo. A change is shown first and saved only after a yes.
+// A part whose server switch is off (bad_action, not_available) is not shown. "Off" for one single product does not exist on the server yet.
+const W1_DVP = { flag: false, url: 'https://sparklly.site/webhook/shipping-fees', waitMs: 20000, turn: { general: 0, product: 0 } };
+const W1_DVP_WORDS = {
+  en: { general: 'Delivery price for all products', product: 'Delivery price for this product', now: 'Now:', own: 'Its own price', useGeneral: 'Use the general price', how: 'How is delivery charged?', one: 'One price per order', pieces: 'A price for a number of pieces (piece, set or carton)', free: 'Free delivery', ask: 'Off: ask me for each order', amount: 'Delivery price', per: 'For how many pieces (1 = per piece; a set or carton = the pieces in it)', currency: 'Currency', save: 'Save', yes: 'Yes, save', no: 'No', from: 'From', to: 'To', saved: 'Saved.', same: 'It is already like that.', undo: 'Undo', undone: 'Put back.', brackets: 'This product has delivery prices by quantity. Change them in the chat.', lost: 'We did not get a confirmation in time. Look at what is saved now before you try again.', failed: 'Nothing was saved. Please try again.', bad: 'Type a number above zero.', badPieces: 'Type a whole number from 1.', loading: 'Loading...' },
+  ar: { general: '\u0633\u0639\u0631 \u0627\u0644\u062a\u0648\u0635\u064a\u0644 \u0644\u0643\u0644 \u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a', product: '\u0633\u0639\u0631 \u062a\u0648\u0635\u064a\u0644 \u0647\u0630\u0627 \u0627\u0644\u0645\u0646\u062a\u062c', now: '\u0627\u0644\u0622\u0646:', own: '\u0633\u0639\u0631 \u062e\u0627\u0635 \u0628\u0647', useGeneral: '\u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0633\u0639\u0631 \u0627\u0644\u0639\u0627\u0645', how: '\u0643\u064a\u0641 \u064a\u064f\u062d\u0633\u0628 \u0627\u0644\u062a\u0648\u0635\u064a\u0644\u061f', one: '\u0633\u0639\u0631 \u0648\u0627\u062d\u062f \u0644\u0643\u0644 \u0637\u0644\u0628', pieces: '\u0633\u0639\u0631 \u0644\u0639\u062f\u062f \u0645\u0646 \u0627\u0644\u0642\u0637\u0639 (\u0642\u0637\u0639\u0629 \u0623\u0648 \u0637\u0642\u0645 \u0623\u0648 \u0643\u0631\u062a\u0648\u0646\u0629)', free: '\u062a\u0648\u0635\u064a\u0644 \u0645\u062c\u0627\u0646\u064a', ask: '\u0645\u062a\u0648\u0642\u0641: \u0627\u0633\u0623\u0644\u0646\u064a \u0641\u064a \u0643\u0644 \u0637\u0644\u0628', amount: '\u0633\u0639\u0631 \u0627\u0644\u062a\u0648\u0635\u064a\u0644', per: '\u0644\u0643\u0645 \u0642\u0637\u0639\u0629 (1 = \u0644\u0643\u0644 \u0642\u0637\u0639\u0629\u061b \u0627\u0644\u0637\u0642\u0645 \u0623\u0648 \u0627\u0644\u0643\u0631\u062a\u0648\u0646\u0629 = \u0639\u062f\u062f \u0642\u0637\u0639\u0647)', currency: '\u0627\u0644\u0639\u0645\u0644\u0629', save: '\u062d\u0641\u0638', yes: '\u0646\u0639\u0645\u060c \u0627\u062d\u0641\u0638', no: '\u0644\u0627', from: '\u0645\u0646', to: '\u0625\u0644\u0649', saved: '\u062a\u0645 \u0627\u0644\u062d\u0641\u0638.', same: '\u0647\u0648 \u0643\u0630\u0644\u0643 \u0628\u0627\u0644\u0641\u0639\u0644.', undo: '\u062a\u0631\u0627\u062c\u0639', undone: '\u062a\u0645\u062a \u0627\u0644\u0625\u0639\u0627\u062f\u0629.', brackets: '\u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0646\u062a\u062c \u0623\u0633\u0639\u0627\u0631 \u062a\u0648\u0635\u064a\u0644 \u062d\u0633\u0628 \u0627\u0644\u0643\u0645\u064a\u0629. \u063a\u064a\u0651\u0631\u0647\u0627 \u0641\u064a \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629.', lost: '\u0644\u0645 \u064a\u0635\u0644\u0646\u0627 \u062a\u0623\u0643\u064a\u062f \u0641\u064a \u0627\u0644\u0648\u0642\u062a \u0627\u0644\u0645\u0646\u0627\u0633\u0628. \u0627\u0646\u0638\u0631 \u0625\u0644\u0649 \u0627\u0644\u0645\u062d\u0641\u0648\u0638 \u0627\u0644\u0622\u0646 \u0642\u0628\u0644 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', failed: '\u0644\u0645 \u064a\u064f\u062d\u0641\u0638 \u0634\u064a\u0621. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', bad: '\u0627\u0643\u062a\u0628 \u0631\u0642\u0645\u064b\u0627 \u0623\u0643\u0628\u0631 \u0645\u0646 \u0635\u0641\u0631.', badPieces: '\u0627\u0643\u062a\u0628 \u0639\u062f\u062f\u064b\u0627 \u0635\u062d\u064a\u062d\u064b\u0627 \u0645\u0646 1.', loading: '\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644...' },
+  es: { general: 'Precio de env\u00edo para todos los productos', product: 'Precio de env\u00edo de este producto', now: 'Ahora:', own: 'Su propio precio', useGeneral: 'Usar el precio general', how: '\u00bfC\u00f3mo se cobra el env\u00edo?', one: 'Un precio por pedido', pieces: 'Un precio por un n\u00famero de piezas (pieza, juego o caja)', free: 'Env\u00edo gratis', ask: 'Apagado: preg\u00fantame en cada pedido', amount: 'Precio de env\u00edo', per: 'Para cu\u00e1ntas piezas (1 = por pieza; un juego o caja = sus piezas)', currency: 'Moneda', save: 'Guardar', yes: 'S\u00ed, guardar', no: 'No', from: 'De', to: 'A', saved: 'Guardado.', same: 'Ya est\u00e1 as\u00ed.', undo: 'Deshacer', undone: 'Restaurado.', brackets: 'Este producto tiene precios de env\u00edo por cantidad. C\u00e1mbialos en el chat.', lost: 'No recibimos confirmaci\u00f3n a tiempo. Mira lo que est\u00e1 guardado antes de intentarlo de nuevo.', failed: 'No se guard\u00f3 nada. Int\u00e9ntalo de nuevo.', bad: 'Escribe un n\u00famero mayor que cero.', badPieces: 'Escribe un n\u00famero entero desde 1.', loading: 'Cargando...' },
+  fr: { general: 'Prix de livraison pour tous les produits', product: 'Prix de livraison de ce produit', now: 'Maintenant :', own: 'Son propre prix', useGeneral: 'Utiliser le prix g\u00e9n\u00e9ral', how: 'Comment la livraison est-elle factur\u00e9e ?', one: 'Un prix par commande', pieces: 'Un prix pour un nombre de pi\u00e8ces (pi\u00e8ce, lot ou carton)', free: 'Livraison gratuite', ask: 'D\u00e9sactiv\u00e9 : demandez-moi \u00e0 chaque commande', amount: 'Prix de livraison', per: 'Pour combien de pi\u00e8ces (1 = par pi\u00e8ce ; lot ou carton = ses pi\u00e8ces)', currency: 'Devise', save: 'Enregistrer', yes: 'Oui, enregistrer', no: 'Non', from: 'De', to: '\u00c0', saved: 'Enregistr\u00e9.', same: 'C\'est d\u00e9j\u00e0 ainsi.', undo: 'Annuler', undone: 'R\u00e9tabli.', brackets: 'Ce produit a des prix de livraison par quantit\u00e9. Modifiez-les dans le chat.', lost: 'Aucune confirmation \u00e0 temps. Regardez ce qui est enregistr\u00e9 avant de r\u00e9essayer.', failed: 'Rien n\'a \u00e9t\u00e9 enregistr\u00e9. Veuillez r\u00e9essayer.', bad: 'Saisissez un nombre sup\u00e9rieur \u00e0 z\u00e9ro.', badPieces: 'Saisissez un nombre entier \u00e0 partir de 1.', loading: 'Chargement...' },
+  tr: { general: 'T\u00fcm \u00fcr\u00fcnler i\u00e7in teslimat \u00fccreti', product: 'Bu \u00fcr\u00fcn\u00fcn teslimat \u00fccreti', now: '\u015eu an:', own: 'Kendi \u00fccreti', useGeneral: 'Genel \u00fccreti kullan', how: 'Teslimat nas\u0131l \u00fccretlendirilir?', one: 'Sipari\u015f ba\u015f\u0131na tek \u00fccret', pieces: 'Belirli say\u0131da par\u00e7a i\u00e7in \u00fccret (par\u00e7a, tak\u0131m veya koli)', free: '\u00dccretsiz teslimat', ask: 'Kapal\u0131: her sipari\u015fte bana sor', amount: 'Teslimat \u00fccreti', per: 'Ka\u00e7 par\u00e7a i\u00e7in (1 = par\u00e7a ba\u015f\u0131; tak\u0131m veya koli = i\u00e7indeki par\u00e7a)', currency: 'Para birimi', save: 'Kaydet', yes: 'Evet, kaydet', no: 'Hay\u0131r', from: '\u00d6nce', to: 'Sonra', saved: 'Kaydedildi.', same: 'Zaten b\u00f6yle.', undo: 'Geri al', undone: 'Geri al\u0131nd\u0131.', brackets: 'Bu \u00fcr\u00fcn\u00fcn miktara g\u00f6re teslimat \u00fccretleri var. Bunlar\u0131 sohbette de\u011fi\u015ftirin.', lost: 'Zaman\u0131nda onay gelmedi. Tekrar denemeden \u00f6nce kay\u0131tl\u0131 olana bak\u0131n.', failed: 'Hi\u00e7bir \u015fey kaydedilmedi. L\u00fctfen tekrar deneyin.', bad: 'S\u0131f\u0131rdan b\u00fcy\u00fck bir say\u0131 yaz\u0131n.', badPieces: '1 veya daha b\u00fcy\u00fck bir tam say\u0131 yaz\u0131n.', loading: 'Y\u00fckleniyor...' },
+};
+function w1DvpLang() { const m = /^([a-z]{2,3})(?:-|$)/i.exec(String((navigator && navigator.language) || '')); return typeof currentLang !== 'undefined' && currentLang === 'ar' ? 'ar' : (m && W1_DVP_WORDS[m[1].toLowerCase()] ? m[1].toLowerCase() : 'en'); }
+function w1DvpW() { return W1_DVP_WORDS[w1DvpLang()]; }
+function w1DvpServer(t) { return w1DvpLang() === 'en' && typeof t === 'string' ? t.slice(0, 500) : ''; }
+async function w1DvpCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) return { ok: false, error: 'not_logged_in' };
+  const stop = new AbortController(); const t = setTimeout(function () { stop.abort(); }, W1_DVP.waitMs);
+  try {
+    const r = await fetch(W1_DVP.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})), signal: stop.signal });
+    if (r.status === 503 || r.status === 404) return { ok: false, error: 'not_available' };
+    const j = await r.json(); return j && typeof j === 'object' ? j : { ok: false, error: 'lost' };
+  } catch (e) { return { ok: false, error: 'lost' }; } finally { clearTimeout(t); }
+}
+function w1DvpOff(j) { return !!j && (j.error === 'not_available' || j.error === 'bad_action'); }
+function w1DvpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1DvpField(box, label, el, id) { const l = w1DvpEl('label', label); el.id = id; l.appendChild(el); box.appendChild(l); return l; }
+function w1DvpSelect(options) { const s = document.createElement('select'); options.forEach(function (o) { const x = w1DvpEl('option', o[1]); x.value = o[0]; s.appendChild(x); }); return s; }
+function w1DvpInput(mode) { const i = document.createElement('input'); i.type = 'text'; i.inputMode = mode; i.autocomplete = 'off'; return i; }
+function w1DvpButton(box, text, id, fn) { const b = w1DvpEl('button', text); b.type = 'button'; b.id = id; b.onclick = fn; box.appendChild(b); return b; }
+// Arabic and Persian digits are read as the same numbers. A comma is a decimal point only where the device writes decimals with a comma; elsewhere it is refused, never dropped.
+function w1DvpNum(v) {
+  let t = String(v || '').replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); }).replace(/[\u06f0-\u06f9]/g, function (d) { return String(d.charCodeAt(0) - 0x6f0); }).replace(/\u066b/g, '.').trim();
+  if ((1.5).toLocaleString(navigator.language || 'en').indexOf(',') >= 0 && /^\d+,\d{1,4}$/.test(t)) t = t.replace(',', '.');
+  return t;
+}
+function w1DvpMsg(card, text, bad) { const m = card.querySelector('[data-w1dvp="msg"]'); m.textContent = text || ''; m.className = bad ? 'bad' : ''; }
+function w1DvpWhy(j) { const w = w1DvpW(); if (j.error === 'lost' || j.error === 'unsure') return w.lost; return w1DvpServer(j.message) || w.failed; }
+// After a yes nobody knows about an answer that did not come, whatever stands in its place: never "nothing was saved".
+function w1DvpSaveWhy(j) { return !j.message || ['not_available', 'unconfirmed', 'failed'].indexOf(j.error) >= 0 ? w1DvpW().lost : w1DvpWhy(j); }
+function w1DvpLock(card, on) { card.querySelectorAll('[data-w1dvp="form"] input, [data-w1dvp="form"] select, [data-w1dvp="form"] button, [data-w1dvp="after"] button').forEach(function (e) { e.disabled = on; }); }
+// The yes/no question before a change. yes() does the save; the form stays locked until one of the two is tapped.
+function w1DvpAsk(card, from, to, note, yes) {
+  const w = w1DvpW(); const box = card.querySelector('[data-w1dvp="ask"]'); box.textContent = '';
+  box.appendChild(w1DvpEl('div', w.from + ': ' + from)); box.appendChild(w1DvpEl('div', w.to + ': ' + to)); if (note) box.appendChild(w1DvpEl('div', note));
+  w1DvpLock(card, true);
+  w1DvpButton(box, w.yes, 'w1dvp-yes', function () { box.textContent = ''; yes(); });   // stays locked until the card is drawn again from the server
+  w1DvpButton(box, w.no, 'w1dvp-no', function () { box.textContent = ''; w1DvpLock(card, false); });
+  box.scrollIntoView({ block: 'nearest' });   // on a phone the question can be below the fold
+}
+function w1DvpShell(id, title) {
+  const card = w1DvpEl('div', '', 'w1dvp'); card.id = id; card.appendChild(w1DvpEl('b', title));
+  ['now', 'form', 'ask', 'msg', 'after'].forEach(function (k) { const d = w1DvpEl('div'); d.setAttribute('data-w1dvp', k); card.appendChild(d); });
+  return card;
+}
+function w1DvpAfter(card, undoId, reload) {
+  const w = w1DvpW(); const box = card.querySelector('[data-w1dvp="after"]'); box.textContent = ''; if (!undoId) return;
+  w1DvpButton(box, w.undo, 'w1dvp-undo', async function () {
+    w1DvpLock(card, true); const j = await w1DvpCall('undo', { undoId: undoId });
+    await w1DvpShow(card, reload, j.ok ? w.undone : w1DvpSaveWhy(j), !j.ok);
+  });
+}
+// Draws what the server holds now and says what happened, only while the person is still on the same card: a late answer never lands on another product.
+async function w1DvpShow(card, reload, text, bad) {
+  if (!card.isConnected || (card.dataset.pid && String(currentEditingProductId) !== card.dataset.pid)) return null;
+  await reload(); const fresh = document.getElementById(card.id);
+  if (!fresh || fresh.dataset.pid !== card.dataset.pid) return null;
+  w1DvpMsg(fresh, text, bad); return fresh;
+}
+async function w1DvpDone(card, j, reload) {
+  const w = w1DvpW(); const fresh = await w1DvpShow(card, reload, j.ok ? (j.unchanged ? w.same : w.saved) : w1DvpSaveWhy(j), !j.ok);
+  if (fresh && j.ok) w1DvpAfter(fresh, j.undoId, reload);
+}
+
+async function w1DvpGeneral(after) {
+  if (!W1_DVP.flag) return;
+  const mount = document.getElementById('w1sh-mount'); if (!mount || !mount.parentElement) return;
+  const turn = ++W1_DVP.turn.general;
+  const stale = document.getElementById('w1dvp-general'); if (stale) { if (after) w1DvpLock(stale, true); else stale.remove(); }
+  const [g, f] = await Promise.all([w1DvpCall('generalGet'), w1DvpCall('flatGet')]);
+  if (turn !== W1_DVP.turn.general) return;
+  const old = document.getElementById('w1dvp-general'); if (old) old.remove();
+  if (w1DvpOff(g) && !after) return;
+  const w = w1DvpW(); const card = w1DvpShell('w1dvp-general', w.general); mount.parentElement.insertBefore(card, mount);
+  if (!g.ok) { w1DvpMsg(card, w1DvpWhy(g), true); return; }
+  card.querySelector('[data-w1dvp="now"]').textContent = w.now + ' ' + String(g.text || '');
+  if (w1DvpServer(g.note)) card.querySelector('[data-w1dvp="now"]').appendChild(w1DvpEl('div', w1DvpServer(g.note)));
+  if (!f.ok && !w1DvpOff(f)) { w1DvpMsg(card, w1DvpWhy(f), true); return; }
+  const curs = Array.isArray(g.currencies) ? g.currencies.map(String) : [];
+  const form = card.querySelector('[data-w1dvp="form"]');
+  const how = w1DvpSelect((f.ok ? [['one', w.one]] : []).concat([['per_unit', w.pieces], ['free', w.free], ['ask_seller', w.ask]]));
+  w1DvpField(form, w.how, how, 'w1dvp-how');
+  const is = g.type === 'flat' && f.ok ? 'one' : g.type;
+  if (['one', 'per_unit', 'free', 'ask_seller'].indexOf(is) >= 0) how.value = is; else { const none = w1DvpEl('option', '\u2014'); none.value = ''; how.insertBefore(none, how.firstChild); how.value = ''; }   // never a mode that is not the saved one
+  const amount = w1DvpInput('decimal'); const lAmount = w1DvpField(form, w.amount, amount, 'w1dvp-amount');
+  const pieces = w1DvpInput('numeric'); pieces.value = '1'; const lPieces = w1DvpField(form, w.per, pieces, 'w1dvp-pieces');
+  const cur = w1DvpSelect(curs.map(function (c) { return [c, c]; })); const lCur = w1DvpField(form, w.currency, cur, 'w1dvp-currency');
+  const show = function () {
+    const v = how.value; lAmount.style.display = v === 'one' || v === 'per_unit' ? '' : 'none'; lPieces.style.display = v === 'per_unit' ? '' : 'none';
+    lCur.style.display = v === 'per_unit' && curs.length > 1 ? '' : 'none';
+    lAmount.firstChild.textContent = w.amount + (v === 'one' && f.currency ? ' (' + f.currency + ')' : (v === 'per_unit' && curs.length === 1 ? ' (' + curs[0] + ')' : ''));
+  };
+  how.onchange = show; show();
+  w1DvpButton(form, w.save, 'w1dvp-save', async function () {
+    const v = how.value; const n = w1DvpNum(amount.value); const p = w1DvpNum(pieces.value);
+    if (!v) return;
+    w1DvpMsg(card, ''); card.querySelector('[data-w1dvp="after"]').textContent = '';
+    if ((v === 'one' || v === 'per_unit') && !(/^\d{1,9}(\.\d{1,4})?$/.test(n) && Number(n) > 0)) { w1DvpMsg(card, w.bad, true); return; }
+    if (v === 'per_unit' && !/^[1-9]\d{0,6}$/.test(p)) { w1DvpMsg(card, w.badPieces, true); return; }
+    const toWords = how.options[how.selectedIndex].text + (v === 'one' ? ': ' + n + ' ' + String(f.currency || '') : (v === 'per_unit' ? ': ' + n + ' ' + cur.value + ' / ' + p : ''));
+    const save = async function (action, body) { await w1DvpDone(card, await w1DvpCall(action, body), function () { return w1DvpGeneral(true); }); };
+    if (v === 'one') {   // this door has no preview of its own: what is saved is read again, the question names both sides, and the yes covers replacing the older way
+      this.disabled = true; const now = await w1DvpCall('generalGet'); this.disabled = false;
+      if (!card.isConnected) return; if (!now.ok) { w1DvpMsg(card, w1DvpWhy(now), true); return; }
+      w1DvpAsk(card, String(now.text || ''), toWords, '', function () { save('flatSet', { amount: n, replace: true }); });
+      return;
+    }
+    const body = v === 'per_unit' ? { type: v, amount: n, currency: cur.value, pieces: Number(p) } : { type: v };
+    this.disabled = true; const j = await w1DvpCall('generalSet', body); this.disabled = false;
+    if (!card.isConnected) return;
+    if (j.error === 'needs_confirmation') {
+      w1DvpAsk(card, String(j.before || ''), w1DvpServer(j.after) || toWords, w1DvpServer(j.note), function () { save('generalSet', Object.assign({ confirm: true, seen: j.seen }, body)); });
+    } else if (j.ok && j.unchanged) w1DvpMsg(card, w.same);
+    else w1DvpMsg(card, w1DvpWhy(j), true);
+  });
+}
+
+async function w1DvpProduct(productId, after) {
+  const holder = document.getElementById('product-form-fields'); const turn = ++W1_DVP.turn.product;
+  const old = document.getElementById('w1dvp-product'); if (old) { if (after) w1DvpLock(old, true); else old.remove(); }
+  if (!W1_DVP.flag || !holder || !productId) return;
+  const id = String(productId); const g = await w1DvpCall('productFeeGet', { productId: id });
+  if (turn !== W1_DVP.turn.product || String(currentEditingProductId) !== id || (w1DvpOff(g) && !after)) return;
+  const prior = document.getElementById('w1dvp-product'); if (prior) prior.remove();
+  const w = w1DvpW(); const card = w1DvpShell('w1dvp-product', w.product); card.dataset.pid = id; holder.appendChild(card);
+  if (!g.ok) { w1DvpMsg(card, w1DvpWhy(g), true); return; }
+  const words = function (v) {
+    if (!v) return w.useGeneral; if (Number(v.amount) === 0) return w.free;
+    return String(v.amount) + ' ' + String(v.currency || '') + (Number(v.pieces) > 1 ? ' / ' + v.pieces : '');
+  };
+  const now = g.amount === null || g.amount === undefined ? null : { amount: g.amount, currency: g.currency, pieces: g.pieces };
+  card.querySelector('[data-w1dvp="now"]').textContent = g.hasBrackets ? w.brackets : w.now + ' ' + words(now);
+  if (g.hasBrackets) return;
+  const curs = Array.isArray(g.currencies) ? g.currencies.map(String) : [];
+  const form = card.querySelector('[data-w1dvp="form"]');
+  const how = w1DvpSelect([['own', w.own], ['free', w.free], ['general', w.useGeneral]]); w1DvpField(form, w.how, how, 'w1dvp-phow');
+  how.value = !now ? 'general' : (Number(now.amount) === 0 ? 'free' : 'own');
+  const amount = w1DvpInput('decimal'); const lAmount = w1DvpField(form, w.amount, amount, 'w1dvp-pamount');
+  const pieces = w1DvpInput('numeric'); const lPieces = w1DvpField(form, w.per, pieces, 'w1dvp-ppieces'); pieces.value = String(g.pieces || 1);
+  const cur = w1DvpSelect(curs.map(function (c) { return [c, c]; })); const lCur = w1DvpField(form, w.currency, cur, 'w1dvp-pcurrency');
+  if (now && Number(now.amount) > 0) { amount.value = String(now.amount); if (curs.indexOf(String(now.currency)) >= 0) cur.value = String(now.currency); }
+  const show = function () { const own = how.value === 'own'; lAmount.style.display = own ? '' : 'none'; lPieces.style.display = own ? '' : 'none'; lCur.style.display = own && curs.length > 1 ? '' : 'none'; lAmount.firstChild.textContent = w.amount + (curs.length === 1 ? ' (' + curs[0] + ')' : ''); };
+  how.onchange = show; show();
+  const reload = function () { return w1DvpProduct(id, true); };
+  w1DvpButton(form, w.save, 'w1dvp-psave', async function () {
+    const v = how.value; const n = w1DvpNum(amount.value); const p = w1DvpNum(pieces.value);
+    w1DvpMsg(card, ''); card.querySelector('[data-w1dvp="after"]').textContent = '';
+    if (v === 'own' && !(/^\d{1,9}(\.\d{1,4})?$/.test(n) && Number(n) > 0)) { w1DvpMsg(card, w.bad, true); return; }
+    if (v === 'own' && !/^[1-9]\d{0,6}$/.test(p)) { w1DvpMsg(card, w.badPieces, true); return; }
+    const body = v === 'general' ? { productId: id, amount: null } : { productId: id, amount: v === 'free' ? '0' : n, currency: v === 'free' ? (curs[0] || '') : cur.value, pieces: v === 'free' ? 1 : Number(p) };
+    this.disabled = true; const j = await w1DvpCall('productFeeSet', body); this.disabled = false;
+    if (!card.isConnected) return;
+    if (j.error === 'needs_confirmation') {
+      w1DvpAsk(card, words(j.before), words(j.after), w1DvpServer(j.note), async function () { await w1DvpDone(card, await w1DvpCall('productFeeSet', Object.assign({ confirm: true }, body)), reload); });
+    } else w1DvpMsg(card, w1DvpWhy(j), true);
+  });
+}
+(function () {
+  if (typeof window.openShippingWindow === 'function') { const ship = window.openShippingWindow; window.openShippingWindow = async function () { const r = await ship.apply(this, arguments); w1DvpGeneral(); return r; }; }
+  if (typeof window.openProductForm === 'function') { const form = window.openProductForm; window.openProductForm = async function (product) { const p = form.apply(this, arguments); w1DvpProduct(product && product.id); return await p; }; }
+})();
+</script>
+<!-- w1-delivery-price:js:end -->
 <!-- w1-send-to-company:js:start - Order shipping window: send one waiting order to the shipping company, with a preview and one confirm (F3a's doors) -->
 <script>
 // Works inside the order shipping window (W1_OS). Doors: shipping-reads { action:'connections' } -> { connections: [{ id, label, route, state }] }; shipping-carrier-api { action:'createPrepare', connectionId,
