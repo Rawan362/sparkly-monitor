@@ -36,7 +36,7 @@ function door(s, a) {
     if (b.digest !== 'd' + n) return { json: { ok: false, error: 'changed', message: 'Test: it changed.' } };
     if (/price/.test(b.sellerNote || '')) return { json: { ok: false, error: 'note_has_price', message: 'Test: no prices here.' } };
     undo['u' + n] = v; const id = 'u' + n; n++;
-    v = b.action === 'memoryDelete' ? { sellerNote: '', aiNote: '' } : { sellerNote: b.sellerNote ?? v.sellerNote, aiNote: b.aiNote ?? v.aiNote }; return { json: { ok: true, undoId: id } };
+    v = b.action === 'memoryDelete' ? { sellerNote: '', aiNote: '' } : { sellerNote: b.sellerNote ?? v.sellerNote, aiNote: b.aiNote ?? v.aiNote }; return { json: { ok: true, undoId: id, digest: 'd' + n, sellerNote: v.sellerNote, aiNote: v.aiNote } };
   };
 }
 // An empty question (no action) is the app asking whether the door is on; it changes nothing and is not counted.
@@ -128,15 +128,29 @@ test('ON: nothing can be typed over while a save runs; another customer can stil
 });
 test('ON: a refusal that arrives after the seller left is said when the customer is opened again', { skip }, async () => {
   const { page } = await open(true, door('a', 'b')); await show(page); await hold(page); await type(page, 'sellerNote', 'price 5'); await tap(page, 'save');
-  await page.evaluate(() => closeProfile()); await release(page); await show(page); assert.equal(await msg(page), 'Not saved: Test: no prices here.'); assert.equal(await val(page, 'sellerNote'), 'price 5'); await page.close();
+  const said = []; page.on('dialog', (x) => { said.push(x.message()); x.accept(); }); await page.evaluate(() => closeProfile()); await release(page); assert.deepEqual(said, ['A note was not saved for ' + PHONE + '. Test: no prices here.']); await show(page); assert.equal(await msg(page), 'Not saved: Test: no prices here.'); assert.equal(await val(page, 'sellerNote'), 'price 5'); await page.close();
 });
 test('ON: typed text survives a change by the AI, an Undo and a lost re-read', { skip }, async () => {
   const d = door('a', 'b'); let off = false; const { page } = await open(true, (b) => (off && b.action === 'memoryGet' ? { status: 502 } : d(b))); await show(page);
   await type(page, 'sellerNote', 'long typed text'); await page.evaluate(() => closeProfile()); d({ action: 'memorySave', digest: 'd1', aiNote: 'new from AI' }); await show(page);
   assert.equal(await val(page, 'sellerNote'), 'long typed text'); assert.match(await msg(page), /still in the box/);
   await tap(page, 'save'); await type(page, 'sellerNote', 'newer words'); await tap(page, 'undo'); assert.equal(await val(page, 'sellerNote'), 'newer words');
-  off = true; await tap(page, 'save'); assert.equal(await msg(page), 'Saved.'); assert.equal(await val(page, 'sellerNote'), 'newer words'); await page.close();
+  off = true; await tap(page, 'save'); assert.equal(await msg(page), 'Saved.'); assert.equal(await val(page, 'sellerNote'), 'newer words'); assert.equal(await page.evaluate(() => document.getElementById('w1cnm-sellerNote').readOnly), false); assert.ok(await has(page, 'undo')); await tap(page, 'delete'); await tap(page, 'yes'); assert.equal(await msg(page), 'Deleted.'); assert.equal(await val(page, 'sellerNote'), ''); await page.close();
 });
 test('ON: when the door does not know if it saved, the seller is offered Load again', { skip }, async () => {
   for (const error of ['unconfirmed', 'save_failed']) { const d = door('a', 'b'); const { page } = await open(true, (b) => (b.action === 'memorySave' ? { json: { ok: false, error, message: 'Test: maybe.' } } : d(b))); await show(page); await type(page, 'aiNote', 'z'); await tap(page, 'save'); assert.ok(await has(page, 'again')); assert.equal(await val(page, 'aiNote'), 'z'); await page.close(); }
+});
+test('ON: the same customer opened again while a save runs, with a slow profile, still gets the box and the result', { skip }, async () => {
+  for (const [typed, expected] of [['price 5', 'Not saved: Test: no prices here.'], ['v2', 'Saved.']]) {
+    const { page } = await open(true, door('a', 'b')); await show(page); await hold(page); await type(page, 'sellerNote', typed); await tap(page, 'save');
+    await page.evaluate(() => { const f = window.fetch; window.fetch = async function (u) { if (String(u).includes('customers?')) await new Promise((ok) => setTimeout(ok, 900)); return f.apply(this, arguments); }; });
+    await page.evaluate((p) => { openProfile(p); }, PHONE); await page.waitForTimeout(100); await release(page); await page.waitForTimeout(900);
+    assert.equal(await msg(page), expected); assert.equal(await val(page, 'sellerNote'), typed); await page.close();
+  }
+});
+test('ON: a save whose read back fails keeps Saved and Undo; a lost answer is never called not saved', { skip }, async () => {
+  let fail = false; const d = door('a', 'b'); const a = await open(true, (b) => (fail && b.action === 'memoryGet' ? { json: { ok: false, error: 'read_failed', message: 'Test: not read.' } } : d(b))); await show(a.page); await type(a.page, 'aiNote', 'z'); fail = true; await tap(a.page, 'save'); assert.equal(await msg(a.page), 'Saved.'); assert.ok(await has(a.page, 'undo')); await a.page.close();
+  const e = door('a', 'b'); const c = await open(true, (b) => (b.action === 'memorySave' ? (e(b), { json: [] }) : e(b))); await show(c.page); await hold(c.page); await type(c.page, 'sellerNote', 'v2'); await tap(c.page, 'save');
+  const said = []; c.page.on('dialog', (x) => { said.push(x.message()); x.accept(); }); await c.page.evaluate(() => closeProfile()); await release(c.page); assert.match(said[0], /^We do not know if a note was saved/); await show(c.page); assert.doesNotMatch(await msg(c.page), /Not saved/);
+  e({ action: 'memorySave', digest: 'd2', sellerNote: 'v3 other device' }); await show(c.page); assert.equal(await val(c.page, 'sellerNote'), 'v3 other device'); await c.page.close();
 });
