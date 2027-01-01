@@ -30298,9 +30298,12 @@ async function w1CtWrite(table, url, method, init) {
   if (table === 'conversations' && method === 'DELETE' && id) { const j = await w1CtCall('seller-chats', { action: 'deleteMessage', phone: String(activePhone || ''), id: id }, true); w1ChNote(W1_CT_TEXT.gone, false, typeof j.undoId === 'string' ? j.undoId : ''); return done(); }   // the server deletes only a message of this shop and this chat; the note has Undo
   throw w1CtError(W1_CT_TEXT.write);
 }
+// Product saves only (add, change, delete, file import) through their server page, while reads stay as they are.
+const W1_PW = { flag: false };
+function w1PwTable(url, init) { const m = String((init && init.method) || 'GET').toUpperCase(); return W1_PW.flag && m !== 'GET' && w1CtTable(url) === 'seller_products' ? 'seller_products' : null; }
 const w1CtFetch = window.fetch;
 window.fetch = async function (url, init) {
-  const table = W1_CT.flag ? w1CtTable(url) : null; if (!table) return w1CtFetch.apply(window, arguments);
+  const table = W1_CT.flag ? w1CtTable(url) : w1PwTable(url, init); if (!table) return w1CtFetch.apply(window, arguments);
   const method = String((init && init.method) || 'GET').toUpperCase();
   try { return await (method === 'GET' ? w1CtGet(table, url) : w1CtWrite(table, url, method, init || {})); } catch (e) {
     const mark = method === 'GET' && /[?&]select=(starred|pinned)(&|$)/.test(url); if (method === 'GET' && !mark) { W1_CT.fails++; W1_CT.why = e.message; }   // only what a screen could not read
@@ -30341,7 +30344,7 @@ async function w1CtRowsIn(rows, cb) {
   cb.onResult([T.rowsSaved.replace('{n}', saved), noName ? T.rowsName.replace('{n}', noName) : '', failed ? T.rowsNot.replace('{n}', failed) + why : '', unit ? T.unitNote.replace('{n}', unit).replace('{u}', T.unit) : ''].filter(Boolean).join(' '));
 }
 bulkImportProductsFromCsv = function (file, cb) {
-  if (!W1_CT.flag) return w1CtImport.apply(this, arguments);
+  if (!W1_CT.flag && !W1_PW.flag) return w1CtImport.apply(this, arguments);
   Papa.parse(file, { header: true, skipEmptyLines: true, error: function () { w1CtImport(file, cb); }, complete: function (x) {
     const rows = x.data || []; if (!rows.length) { w1CtImport(file, cb); return; } cb.onUserMessage(file.name); cb.onTypingStart();
     W1_CT.csv = W1_CT.csv.then(function () { return w1CtRowsIn(rows, cb); }).catch(function (e) { cb.onResult(e.message); }).then(function () { cb.onTypingEnd(); });
