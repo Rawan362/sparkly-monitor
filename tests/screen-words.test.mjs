@@ -89,3 +89,14 @@ test('today says a real error with Try again, and claims nothing it did not read
   await page.evaluate(() => document.querySelector('#w1art-today .w1ars-retry').click()); await page.waitForTimeout(500);
   const t = (await read(page, 'w1art-today')).text; assert.match(t, /Other status: 3/); assert.match(t, /another status/); assert.doesNotMatch(t, /Nothing needs fixing|Nothing has been spent/); await page.close();
 });
+
+test('the menu line never rewrites an open window; a failed words call keeps the words; a login that throws is said', { skip }, async () => {
+  const { page, errors } = await open((k, v) => 'X-' + v);
+  await page.evaluate(() => { const row = document.createElement('div'); row.id = 'test-row'; row.appendChild(document.createElement('span')); document.body.appendChild(row); w1ArsOpen(); w1WordsEntry(row, { ars: W1_ARS_TEXT }, () => W1_ARS_TEXT.open, 'w1ars-overlay'); }); await page.waitForTimeout(700);
+  assert.match((await read(page, 'w1ars-box')).text, /X-Ads results/);   // the window loaded although the line came into view
+  await page.route('**/webhook/seller-screen-words', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }));
+  await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(600);
+  assert.match((await read(page, 'w1ars-box')).text, /X-Ads results/);
+  await page.evaluate(() => { getValidAuthToken = async () => { throw new Error('login not confirmed'); }; document.querySelector('[data-w1art="rejected"]').click(); }); await page.waitForTimeout(500);
+  assert.doesNotMatch((await read(page, 'w1ars-box')).text, /Loading/); assert.deepEqual(errors, []); await page.close();
+});

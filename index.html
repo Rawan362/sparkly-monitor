@@ -31300,22 +31300,23 @@ async function w1Words(tables) {
     return j && j.ok === true && j.words && typeof j.words === 'object' ? j.words : null;
   })().catch(function () { return null; });
   const got = await Promise.race([ask, late]); clearTimeout(timer);
-  if (Object.keys(tables).some(function (n) { return W1_WORDS.turn.get(tables[n]) !== mine[n]; })) return { stale: true, translated: false, rtl: false };   // a newer call writes the words
   let translated = false; let sample = '';
   Object.keys(tables).forEach(function (n) {
+    const write = !!got && W1_WORDS.turn.get(tables[n]) === mine[n];   // a newer call, or no answer: keep the words that are there
     w1WordsEach(tables[n], n, function (o, k, key) {
       let e = W1_WORDS.en.get(tables[n]); key.slice(n.length + 1).split('.').forEach(function (p) { e = e[p]; });
-      const w = got && typeof got[key] === 'string' ? got[key].trim().slice(0, 600) : '';
-      if (w && w1WordsPlaces(w) === w1WordsPlaces(e)) { o[k] = (/^\s*/.exec(e))[0] + w + (/\s*$/.exec(e))[0]; if (w !== e.trim()) { translated = true; sample += w; } } else o[k] = e;
+      if (write) { const w = typeof got[key] === 'string' ? got[key].trim().slice(0, 600) : ''; o[k] = w && w1WordsPlaces(w) === w1WordsPlaces(e) ? (/^\s*/.exec(e))[0] + w + (/\s*$/.exec(e))[0] : e; }
+      if (o[k] !== e) { translated = true; sample += o[k]; }
     });
   });
   const letters = sample.match(/\p{L}/gu) || []; const back = letters.filter(function (c) { return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u.test(c); });
   return { translated: translated, rtl: back.length * 2 > letters.length };
 }
 // The menu line gets its words each time it comes into view (the seller is signed in by then).
-function w1WordsEntry(row, tables, label) {
+function w1WordsEntry(row, tables, label, windowId) {
   if (typeof IntersectionObserver !== 'function') return;
-  const seen = new IntersectionObserver(function (list) { if (!list.some(function (x) { return x.isIntersecting; })) return; w1Words(tables).then(function () { row.firstChild.textContent = label(); }); });
+  const seen = new IntersectionObserver(function (list) { if (!list.some(function (x) { return x.isIntersecting; })) return; const o = document.getElementById(windowId); if (o && o.classList.contains('open')) return;   // an open window keeps its words
+    w1Words(tables).then(function () { row.firstChild.textContent = label(); }); });
   seen.observe(row);
 }
 </script>
@@ -31446,23 +31447,23 @@ function w1ArsBuild() {
   const back = w1ArsEl('button', W1_ARS_TEXT.back, 'w1ars-btn', 'w1ars-back'); back.type = 'button'; back.style.display = 'none'; back.addEventListener('click', w1ArsBack); box.appendChild(back);
   const note = w1ArsEl('p', '', '', 'w1ars-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1ArsEl('div', '', '', 'w1ars-body'));
   const d = w1ArsEl('button', W1_ARS_TEXT.done, 'w1ars-btn', 'w1ars-done'); d.type = 'button'; d.addEventListener('click', w1ArsClose); box.appendChild(d);
-  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1ArsClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1ArsClose(); }); document.body.appendChild(o);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o && !(Date.now() - W1_ARS.at < 500)) w1ArsClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1ArsClose(); }); document.body.appendChild(o);
 }
 async function w1ArsOpen() {
-  if (!W1_ARS.flag) return; const turn = ++W1_ARS.opening;
+  if (!W1_ARS.flag) return; const turn = ++W1_ARS.opening; W1_ARS.at = Date.now();
   const show = function () {
     const was = document.getElementById('w1ars-overlay'); if (was) was.remove();
     w1ArsBuild(); document.getElementById('w1ars-box').setAttribute('dir', W1_ARS.rtl ? 'rtl' : 'ltr'); document.getElementById('w1ars-overlay').classList.add('open'); const c = document.getElementById('w1ars-close'); if (c) c.focus();
   };
   show(); w1ArsNote(W1_ARS_TEXT.loading, false);   // something on screen at once; Close cancels
-  const w = await w1Words(typeof W1_ART_TEXT === 'object' ? { ars: W1_ARS_TEXT, art: W1_ART_TEXT } : { ars: W1_ARS_TEXT }); if (turn !== W1_ARS.opening || w.stale) return; W1_ARS.translated = w.translated; W1_ARS.rtl = w.rtl;
+  const w = await w1Words(typeof W1_ART_TEXT === 'object' ? { ars: W1_ARS_TEXT, art: W1_ART_TEXT } : { ars: W1_ARS_TEXT }); if (turn !== W1_ARS.opening) return; W1_ARS.translated = w.translated; W1_ARS.rtl = w.rtl;
   const row = document.getElementById('w1ars-entry'); if (row) row.firstChild.textContent = W1_ARS_TEXT.open;
   show(); W1_ARS.stack = []; w1ArsGo({ action: 'overview' }, true);
 }
 window.w1ArsOpen = w1ArsOpen;
 document.addEventListener('DOMContentLoaded', function () {
   if (!W1_ARS.flag) return; const row = document.getElementById('w1ad-menu-row'); if (!row || !row.parentNode) return;
-  const b = w1ArsEl('div', '', 'settings-row', 'w1ars-entry'); b.appendChild(w1ArsEl('span', W1_ARS_TEXT.open)); b.addEventListener('click', w1ArsOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, { ars: W1_ARS_TEXT }, function () { return W1_ARS_TEXT.open; });
+  const b = w1ArsEl('div', '', 'settings-row', 'w1ars-entry'); b.appendChild(w1ArsEl('span', W1_ARS_TEXT.open)); b.addEventListener('click', w1ArsOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, { ars: W1_ARS_TEXT }, function () { return W1_ARS_TEXT.open; }, 'w1ars-overlay');
 });
 </script>
 <!-- w1-ads-results:js:end -->
@@ -31478,8 +31479,8 @@ const W1_ART_TEXT = { today: 'Today', rejectedBtn: 'Rejected ads', rejectedTitle
   fixReason: 'Change the ad as the reason says, then ask Meta to review it again.', fixRead: 'Open the ad in Meta Ads Manager to read the review notes, then change the ad.' };
 const W1_ART_NO_REASON = 'Meta did not give a reason for this ad.';   // the door's own filler when Meta sent none
 async function w1ArtCall(action, extra) {
-  const token = await getValidAuthToken(); if (!token) return { error: W1_ARS_TEXT.relogin };
   try {
+    const token = await getValidAuthToken(); if (!token) return { error: W1_ARS_TEXT.relogin };
     const r = await fetch(W1_ART_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
     if (r.status === 503 || r.status === 404) return { off: true };
     const j = r.ok ? await r.json() : null; if (j && j.ok === true) return j;
@@ -31632,23 +31633,23 @@ function w1TrkBuild() {
   const back = w1TrkEl('button', W1_TRK_TEXT.back, 'w1trk-btn', 'w1trk-back'); back.type = 'button'; back.style.display = 'none'; back.addEventListener('click', w1TrkBack); box.appendChild(back);
   const note = w1TrkEl('p', '', '', 'w1trk-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1TrkEl('div', '', '', 'w1trk-body'));
   const d = w1TrkEl('button', W1_TRK_TEXT.done, 'w1trk-btn', 'w1trk-done'); d.type = 'button'; d.addEventListener('click', w1TrkClose); box.appendChild(d);
-  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1TrkClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1TrkClose(); }); document.body.appendChild(o);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o && !(Date.now() - W1_TRK.at < 500)) w1TrkClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1TrkClose(); }); document.body.appendChild(o);
 }
 async function w1TrkOpen() {
-  if (!W1_TRK.flag) return; const turn = ++W1_TRK.opening;
+  if (!W1_TRK.flag) return; const turn = ++W1_TRK.opening; W1_TRK.at = Date.now();
   const show = function () {
     const was = document.getElementById('w1trk-overlay'); if (was) was.remove();
     w1TrkBuild(); document.getElementById('w1trk-box').setAttribute('dir', W1_TRK.rtl ? 'rtl' : 'ltr'); document.getElementById('w1trk-overlay').classList.add('open'); const c = document.getElementById('w1trk-close'); if (c) c.focus();
   };
   show(); w1TrkNote(W1_TRK_TEXT.loading, false);   // something on screen at once; Close cancels
-  const w = await w1Words({ trk: W1_TRK_TEXT }); if (turn !== W1_TRK.opening || w.stale) return; W1_TRK.translated = w.translated; W1_TRK.rtl = w.rtl;
+  const w = await w1Words({ trk: W1_TRK_TEXT }); if (turn !== W1_TRK.opening) return; W1_TRK.translated = w.translated; W1_TRK.rtl = w.rtl;
   const row = document.getElementById('w1trk-entry'); if (row) row.firstChild.textContent = W1_TRK_TEXT.open;
   show(); w1TrkTab(W1_TRK.tab);
 }
 window.w1TrkOpen = w1TrkOpen;
 document.addEventListener('DOMContentLoaded', function () {
   if (!W1_TRK.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
-  const b = w1TrkEl('div', '', 'settings-row', 'w1trk-entry'); b.appendChild(w1TrkEl('span', W1_TRK_TEXT.open)); b.addEventListener('click', w1TrkOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, { trk: W1_TRK_TEXT }, function () { return W1_TRK_TEXT.open; });
+  const b = w1TrkEl('div', '', 'settings-row', 'w1trk-entry'); b.appendChild(w1TrkEl('span', W1_TRK_TEXT.open)); b.addEventListener('click', w1TrkOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, { trk: W1_TRK_TEXT }, function () { return W1_TRK_TEXT.open; }, 'w1trk-overlay');
 });
 </script>
 <!-- w1-tracking:js:end -->
