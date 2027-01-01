@@ -28689,7 +28689,7 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
   ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-product-writes', 'seller-chat-flags', 'seller-manage', 'seller-order-asks', 'shipping-carrier-api'],
-  rest: ['seller-orders-reads', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api', 'seller-device-link', 'seller-order-changes', 'shipping-reads', 'seller-inbox-cards']
+  rest: ['seller-orders-reads', 'seller-ads-read', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api', 'seller-device-link', 'seller-order-changes', 'shipping-reads', 'seller-inbox-cards']
 };
 const W1_DR_LOST = {
   en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
@@ -29686,6 +29686,190 @@ async function w1StopSentence() {
 })();
 </script>
 <!-- w1-ai-stopped:js:end -->
+<!-- w1-delivery-price:js:start - The delivery price the customer pays: for all products (Shipping window) and for one product (product form) -->
+<style>
+.w1dvp { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); font-size: 14px; color: var(--text); }
+.w1dvp b { display: block; font-size: 15px; } .w1dvp div { margin-top: 6px; }
+.w1dvp label { display: block; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
+.w1dvp select, .w1dvp input { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 4px; padding: 8px 12px; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+.w1dvp button { min-height: 44px; margin: 8px 8px 0 0; padding: 8px 18px; font-size: 14px; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--w1-edge); border-radius: 10px; cursor: pointer; }
+.w1dvp button:disabled { opacity: .5; }
+.w1dvp .bad { color: var(--w1-danger-text); }
+</style>
+<script>
+// Doors (backend src/shipping/delivery-fees), POST /webhook/shipping-fees with the person's own login: generalGet, generalSet, flatGet, flatSet, productFeeGet, productFeeSet, undo. A change is shown first and saved only after a yes.
+// A part whose server switch is off (bad_action, not_available) is not shown. "Off" for one single product does not exist on the server yet.
+const W1_DVP = { flag: false, url: 'https://sparklly.site/webhook/shipping-fees', waitMs: 20000, turn: { general: 0, product: 0 } };
+const W1_DVP_WORDS = {
+  en: { general: 'Delivery price for all products', product: 'Delivery price for this product', now: 'Now:', own: 'Its own price', useGeneral: 'Use the general price', how: 'How is delivery charged?', one: 'One price per order', pieces: 'A price for a number of pieces (piece, set or carton)', free: 'Free delivery', ask: 'Off: ask me for each order', amount: 'Delivery price', per: 'For how many pieces (1 = per piece; a set or carton = the pieces in it)', currency: 'Currency', save: 'Save', yes: 'Yes, save', no: 'No', from: 'From', to: 'To', saved: 'Saved.', same: 'It is already like that.', undo: 'Undo', undone: 'Put back.', brackets: 'This product has delivery prices by quantity. Change them in the chat.', lost: 'We did not get a confirmation in time. Look at what is saved now before you try again.', failed: 'Nothing was saved. Please try again.', bad: 'Type a number above zero.', badPieces: 'Type a whole number from 1.', loading: 'Loading...' },
+  ar: { general: '\u0633\u0639\u0631 \u0627\u0644\u062a\u0648\u0635\u064a\u0644 \u0644\u0643\u0644 \u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a', product: '\u0633\u0639\u0631 \u062a\u0648\u0635\u064a\u0644 \u0647\u0630\u0627 \u0627\u0644\u0645\u0646\u062a\u062c', now: '\u0627\u0644\u0622\u0646:', own: '\u0633\u0639\u0631 \u062e\u0627\u0635 \u0628\u0647', useGeneral: '\u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0633\u0639\u0631 \u0627\u0644\u0639\u0627\u0645', how: '\u0643\u064a\u0641 \u064a\u064f\u062d\u0633\u0628 \u0627\u0644\u062a\u0648\u0635\u064a\u0644\u061f', one: '\u0633\u0639\u0631 \u0648\u0627\u062d\u062f \u0644\u0643\u0644 \u0637\u0644\u0628', pieces: '\u0633\u0639\u0631 \u0644\u0639\u062f\u062f \u0645\u0646 \u0627\u0644\u0642\u0637\u0639 (\u0642\u0637\u0639\u0629 \u0623\u0648 \u0637\u0642\u0645 \u0623\u0648 \u0643\u0631\u062a\u0648\u0646\u0629)', free: '\u062a\u0648\u0635\u064a\u0644 \u0645\u062c\u0627\u0646\u064a', ask: '\u0645\u062a\u0648\u0642\u0641: \u0627\u0633\u0623\u0644\u0646\u064a \u0641\u064a \u0643\u0644 \u0637\u0644\u0628', amount: '\u0633\u0639\u0631 \u0627\u0644\u062a\u0648\u0635\u064a\u0644', per: '\u0644\u0643\u0645 \u0642\u0637\u0639\u0629 (1 = \u0644\u0643\u0644 \u0642\u0637\u0639\u0629\u061b \u0627\u0644\u0637\u0642\u0645 \u0623\u0648 \u0627\u0644\u0643\u0631\u062a\u0648\u0646\u0629 = \u0639\u062f\u062f \u0642\u0637\u0639\u0647)', currency: '\u0627\u0644\u0639\u0645\u0644\u0629', save: '\u062d\u0641\u0638', yes: '\u0646\u0639\u0645\u060c \u0627\u062d\u0641\u0638', no: '\u0644\u0627', from: '\u0645\u0646', to: '\u0625\u0644\u0649', saved: '\u062a\u0645 \u0627\u0644\u062d\u0641\u0638.', same: '\u0647\u0648 \u0643\u0630\u0644\u0643 \u0628\u0627\u0644\u0641\u0639\u0644.', undo: '\u062a\u0631\u0627\u062c\u0639', undone: '\u062a\u0645\u062a \u0627\u0644\u0625\u0639\u0627\u062f\u0629.', brackets: '\u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0646\u062a\u062c \u0623\u0633\u0639\u0627\u0631 \u062a\u0648\u0635\u064a\u0644 \u062d\u0633\u0628 \u0627\u0644\u0643\u0645\u064a\u0629. \u063a\u064a\u0651\u0631\u0647\u0627 \u0641\u064a \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629.', lost: '\u0644\u0645 \u064a\u0635\u0644\u0646\u0627 \u062a\u0623\u0643\u064a\u062f \u0641\u064a \u0627\u0644\u0648\u0642\u062a \u0627\u0644\u0645\u0646\u0627\u0633\u0628. \u0627\u0646\u0638\u0631 \u0625\u0644\u0649 \u0627\u0644\u0645\u062d\u0641\u0648\u0638 \u0627\u0644\u0622\u0646 \u0642\u0628\u0644 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', failed: '\u0644\u0645 \u064a\u064f\u062d\u0641\u0638 \u0634\u064a\u0621. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', bad: '\u0627\u0643\u062a\u0628 \u0631\u0642\u0645\u064b\u0627 \u0623\u0643\u0628\u0631 \u0645\u0646 \u0635\u0641\u0631.', badPieces: '\u0627\u0643\u062a\u0628 \u0639\u062f\u062f\u064b\u0627 \u0635\u062d\u064a\u062d\u064b\u0627 \u0645\u0646 1.', loading: '\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644...' },
+  es: { general: 'Precio de env\u00edo para todos los productos', product: 'Precio de env\u00edo de este producto', now: 'Ahora:', own: 'Su propio precio', useGeneral: 'Usar el precio general', how: '\u00bfC\u00f3mo se cobra el env\u00edo?', one: 'Un precio por pedido', pieces: 'Un precio por un n\u00famero de piezas (pieza, juego o caja)', free: 'Env\u00edo gratis', ask: 'Apagado: preg\u00fantame en cada pedido', amount: 'Precio de env\u00edo', per: 'Para cu\u00e1ntas piezas (1 = por pieza; un juego o caja = sus piezas)', currency: 'Moneda', save: 'Guardar', yes: 'S\u00ed, guardar', no: 'No', from: 'De', to: 'A', saved: 'Guardado.', same: 'Ya est\u00e1 as\u00ed.', undo: 'Deshacer', undone: 'Restaurado.', brackets: 'Este producto tiene precios de env\u00edo por cantidad. C\u00e1mbialos en el chat.', lost: 'No recibimos confirmaci\u00f3n a tiempo. Mira lo que est\u00e1 guardado antes de intentarlo de nuevo.', failed: 'No se guard\u00f3 nada. Int\u00e9ntalo de nuevo.', bad: 'Escribe un n\u00famero mayor que cero.', badPieces: 'Escribe un n\u00famero entero desde 1.', loading: 'Cargando...' },
+  fr: { general: 'Prix de livraison pour tous les produits', product: 'Prix de livraison de ce produit', now: 'Maintenant :', own: 'Son propre prix', useGeneral: 'Utiliser le prix g\u00e9n\u00e9ral', how: 'Comment la livraison est-elle factur\u00e9e ?', one: 'Un prix par commande', pieces: 'Un prix pour un nombre de pi\u00e8ces (pi\u00e8ce, lot ou carton)', free: 'Livraison gratuite', ask: 'D\u00e9sactiv\u00e9 : demandez-moi \u00e0 chaque commande', amount: 'Prix de livraison', per: 'Pour combien de pi\u00e8ces (1 = par pi\u00e8ce ; lot ou carton = ses pi\u00e8ces)', currency: 'Devise', save: 'Enregistrer', yes: 'Oui, enregistrer', no: 'Non', from: 'De', to: '\u00c0', saved: 'Enregistr\u00e9.', same: 'C\'est d\u00e9j\u00e0 ainsi.', undo: 'Annuler', undone: 'R\u00e9tabli.', brackets: 'Ce produit a des prix de livraison par quantit\u00e9. Modifiez-les dans le chat.', lost: 'Aucune confirmation \u00e0 temps. Regardez ce qui est enregistr\u00e9 avant de r\u00e9essayer.', failed: 'Rien n\'a \u00e9t\u00e9 enregistr\u00e9. Veuillez r\u00e9essayer.', bad: 'Saisissez un nombre sup\u00e9rieur \u00e0 z\u00e9ro.', badPieces: 'Saisissez un nombre entier \u00e0 partir de 1.', loading: 'Chargement...' },
+  tr: { general: 'T\u00fcm \u00fcr\u00fcnler i\u00e7in teslimat \u00fccreti', product: 'Bu \u00fcr\u00fcn\u00fcn teslimat \u00fccreti', now: '\u015eu an:', own: 'Kendi \u00fccreti', useGeneral: 'Genel \u00fccreti kullan', how: 'Teslimat nas\u0131l \u00fccretlendirilir?', one: 'Sipari\u015f ba\u015f\u0131na tek \u00fccret', pieces: 'Belirli say\u0131da par\u00e7a i\u00e7in \u00fccret (par\u00e7a, tak\u0131m veya koli)', free: '\u00dccretsiz teslimat', ask: 'Kapal\u0131: her sipari\u015fte bana sor', amount: 'Teslimat \u00fccreti', per: 'Ka\u00e7 par\u00e7a i\u00e7in (1 = par\u00e7a ba\u015f\u0131; tak\u0131m veya koli = i\u00e7indeki par\u00e7a)', currency: 'Para birimi', save: 'Kaydet', yes: 'Evet, kaydet', no: 'Hay\u0131r', from: '\u00d6nce', to: 'Sonra', saved: 'Kaydedildi.', same: 'Zaten b\u00f6yle.', undo: 'Geri al', undone: 'Geri al\u0131nd\u0131.', brackets: 'Bu \u00fcr\u00fcn\u00fcn miktara g\u00f6re teslimat \u00fccretleri var. Bunlar\u0131 sohbette de\u011fi\u015ftirin.', lost: 'Zaman\u0131nda onay gelmedi. Tekrar denemeden \u00f6nce kay\u0131tl\u0131 olana bak\u0131n.', failed: 'Hi\u00e7bir \u015fey kaydedilmedi. L\u00fctfen tekrar deneyin.', bad: 'S\u0131f\u0131rdan b\u00fcy\u00fck bir say\u0131 yaz\u0131n.', badPieces: '1 veya daha b\u00fcy\u00fck bir tam say\u0131 yaz\u0131n.', loading: 'Y\u00fckleniyor...' },
+};
+function w1DvpLang() { const m = /^([a-z]{2,3})(?:-|$)/i.exec(String((navigator && navigator.language) || '')); return typeof currentLang !== 'undefined' && currentLang === 'ar' ? 'ar' : (m && W1_DVP_WORDS[m[1].toLowerCase()] ? m[1].toLowerCase() : 'en'); }
+function w1DvpW() { return W1_DVP_WORDS[w1DvpLang()]; }
+function w1DvpServer(t) { return w1DvpLang() === 'en' && typeof t === 'string' ? t.slice(0, 500) : ''; }
+async function w1DvpCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) return { ok: false, error: 'not_logged_in' };
+  const stop = new AbortController(); const t = setTimeout(function () { stop.abort(); }, W1_DVP.waitMs);
+  try {
+    const r = await fetch(W1_DVP.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})), signal: stop.signal });
+    if (r.status === 503 || r.status === 404) return { ok: false, error: 'not_available' };
+    const j = await r.json(); return j && typeof j === 'object' ? j : { ok: false, error: 'lost' };
+  } catch (e) { return { ok: false, error: 'lost' }; } finally { clearTimeout(t); }
+}
+function w1DvpOff(j) { return !!j && (j.error === 'not_available' || j.error === 'bad_action'); }
+function w1DvpEl(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function w1DvpField(box, label, el, id) { const l = w1DvpEl('label', label); el.id = id; l.appendChild(el); box.appendChild(l); return l; }
+function w1DvpSelect(options) { const s = document.createElement('select'); options.forEach(function (o) { const x = w1DvpEl('option', o[1]); x.value = o[0]; s.appendChild(x); }); return s; }
+function w1DvpInput(mode) { const i = document.createElement('input'); i.type = 'text'; i.inputMode = mode; i.autocomplete = 'off'; return i; }
+function w1DvpButton(box, text, id, fn) { const b = w1DvpEl('button', text); b.type = 'button'; b.id = id; b.onclick = fn; box.appendChild(b); return b; }
+// Arabic and Persian digits are read as the same numbers. A comma is a decimal point only where the device writes decimals with a comma; elsewhere it is refused, never dropped.
+function w1DvpNum(v) {
+  let t = String(v || '').replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); }).replace(/[\u06f0-\u06f9]/g, function (d) { return String(d.charCodeAt(0) - 0x6f0); }).replace(/\u066b/g, '.').trim();
+  if ((1.5).toLocaleString(navigator.language || 'en').indexOf(',') >= 0 && /^\d+,\d{1,4}$/.test(t)) t = t.replace(',', '.');
+  return t;
+}
+function w1DvpMsg(card, text, bad) { const m = card.querySelector('[data-w1dvp="msg"]'); m.textContent = text || ''; m.className = bad ? 'bad' : ''; }
+function w1DvpWhy(j) { const w = w1DvpW(); if (j.error === 'lost' || j.error === 'unsure') return w.lost; return w1DvpServer(j.message) || w.failed; }
+// After a yes nobody knows about an answer that did not come, whatever stands in its place: never "nothing was saved".
+function w1DvpSaveWhy(j) { return !j.message || ['not_available', 'unconfirmed', 'failed'].indexOf(j.error) >= 0 ? w1DvpW().lost : w1DvpWhy(j); }
+function w1DvpLock(card, on) { card.querySelectorAll('[data-w1dvp="form"] input, [data-w1dvp="form"] select, [data-w1dvp="form"] button, [data-w1dvp="after"] button').forEach(function (e) { e.disabled = on; }); }
+// The yes/no question before a change. yes() does the save; the form stays locked until one of the two is tapped.
+function w1DvpAsk(card, from, to, note, yes) {
+  const w = w1DvpW(); const box = card.querySelector('[data-w1dvp="ask"]'); box.textContent = '';
+  box.appendChild(w1DvpEl('div', w.from + ': ' + from)); box.appendChild(w1DvpEl('div', w.to + ': ' + to)); if (note) box.appendChild(w1DvpEl('div', note));
+  w1DvpLock(card, true);
+  w1DvpButton(box, w.yes, 'w1dvp-yes', function () { box.textContent = ''; yes(); });   // stays locked until the card is drawn again from the server
+  w1DvpButton(box, w.no, 'w1dvp-no', function () { box.textContent = ''; w1DvpLock(card, false); });
+  box.scrollIntoView({ block: 'nearest' });   // on a phone the question can be below the fold
+}
+function w1DvpShell(id, title) {
+  const card = w1DvpEl('div', '', 'w1dvp'); card.id = id; card.appendChild(w1DvpEl('b', title));
+  card.dir = w1DvpLang() === 'ar' ? 'rtl' : 'ltr';
+  ['now', 'form', 'ask', 'msg', 'after'].forEach(function (k) { const d = w1DvpEl('div'); d.setAttribute('data-w1dvp', k); card.appendChild(d); });
+  return card;
+}
+function w1DvpAfter(card, undoId, reload) {
+  const w = w1DvpW(); const box = card.querySelector('[data-w1dvp="after"]'); box.textContent = ''; if (!undoId) return;
+  w1DvpButton(box, w.undo, 'w1dvp-undo', async function () {
+    w1DvpLock(card, true); const j = await w1DvpCall('undo', { undoId: undoId });
+    await w1DvpShow(card, reload, j.ok ? w.undone : w1DvpSaveWhy(j), !j.ok);
+  });
+}
+// Draws what the server holds now and says what happened, only while the person is still on the same card: a late answer never lands on another product.
+async function w1DvpShow(card, reload, text, bad) {
+  if (!card.isConnected || (card.dataset.pid && String(currentEditingProductId) !== card.dataset.pid)) return null;
+  await reload(); const fresh = document.getElementById(card.id);
+  if (!fresh || fresh.dataset.pid !== card.dataset.pid) return null;
+  w1DvpMsg(fresh, text, bad); return fresh;
+}
+async function w1DvpDone(card, j, reload) {
+  const w = w1DvpW(); const fresh = await w1DvpShow(card, reload, j.ok ? (j.unchanged ? w.same : w.saved) : w1DvpSaveWhy(j), !j.ok);
+  if (fresh && j.ok) w1DvpAfter(fresh, j.undoId, reload);
+}
+
+async function w1DvpGeneral(after) {
+  if (!W1_DVP.flag) return;
+  const mount = document.getElementById('w1sh-mount'); if (!mount || !mount.parentElement) return;
+  const turn = ++W1_DVP.turn.general;
+  const stale = document.getElementById('w1dvp-general'); if (stale) { if (after) w1DvpLock(stale, true); else stale.remove(); }
+  const [g, f] = await Promise.all([w1DvpCall('generalGet'), w1DvpCall('flatGet')]);
+  if (turn !== W1_DVP.turn.general) return;
+  const old = document.getElementById('w1dvp-general'); if (old) old.remove();
+  if (w1DvpOff(g) && !after) return;
+  const w = w1DvpW(); const card = w1DvpShell('w1dvp-general', w.general); mount.parentElement.insertBefore(card, mount);
+  if (!g.ok) { w1DvpMsg(card, w1DvpWhy(g), true); return; }
+  card.querySelector('[data-w1dvp="now"]').textContent = w.now + ' ' + String(g.text || '');
+  if (w1DvpServer(g.note)) card.querySelector('[data-w1dvp="now"]').appendChild(w1DvpEl('div', w1DvpServer(g.note)));
+  if (!f.ok && !w1DvpOff(f)) { w1DvpMsg(card, w1DvpWhy(f), true); return; }
+  const curs = Array.isArray(g.currencies) ? g.currencies.map(String) : [];
+  const form = card.querySelector('[data-w1dvp="form"]');
+  const how = w1DvpSelect((f.ok ? [['one', w.one]] : []).concat([['per_unit', w.pieces], ['free', w.free], ['ask_seller', w.ask]]));
+  w1DvpField(form, w.how, how, 'w1dvp-how');
+  const is = g.type === 'flat' && f.ok ? 'one' : g.type;
+  if (['one', 'per_unit', 'free', 'ask_seller'].indexOf(is) >= 0) how.value = is; else { const none = w1DvpEl('option', '\u2014'); none.value = ''; how.insertBefore(none, how.firstChild); how.value = ''; }   // never a mode that is not the saved one
+  const amount = w1DvpInput('decimal'); const lAmount = w1DvpField(form, w.amount, amount, 'w1dvp-amount');
+  const pieces = w1DvpInput('numeric'); pieces.value = '1'; const lPieces = w1DvpField(form, w.per, pieces, 'w1dvp-pieces');
+  const cur = w1DvpSelect(curs.map(function (c) { return [c, c]; })); const lCur = w1DvpField(form, w.currency, cur, 'w1dvp-currency');
+  const show = function () {
+    const v = how.value; lAmount.style.display = v === 'one' || v === 'per_unit' ? '' : 'none'; lPieces.style.display = v === 'per_unit' ? '' : 'none';
+    lCur.style.display = v === 'per_unit' && curs.length > 1 ? '' : 'none';
+    lAmount.firstChild.textContent = w.amount + (v === 'one' && f.currency ? ' (' + f.currency + ')' : (v === 'per_unit' && curs.length === 1 ? ' (' + curs[0] + ')' : ''));
+  };
+  how.onchange = show; show();
+  w1DvpButton(form, w.save, 'w1dvp-save', async function () {
+    const v = how.value; const n = w1DvpNum(amount.value); const p = w1DvpNum(pieces.value);
+    if (!v) return;
+    w1DvpMsg(card, ''); card.querySelector('[data-w1dvp="after"]').textContent = '';
+    if ((v === 'one' || v === 'per_unit') && !(/^\d{1,9}(\.\d{1,4})?$/.test(n) && Number(n) > 0)) { w1DvpMsg(card, w.bad, true); return; }
+    if (v === 'per_unit' && !/^[1-9]\d{0,6}$/.test(p)) { w1DvpMsg(card, w.badPieces, true); return; }
+    const ltr = function (s) { return card.dir === 'rtl' ? '\u2066' + s + '\u2069' : s; };   // a price keeps its own order inside a right-to-left sentence
+    const toWords = how.options[how.selectedIndex].text + (v === 'one' ? ': ' + ltr(n + ' ' + String(f.currency || '')) : (v === 'per_unit' ? ': ' + ltr(n + ' ' + cur.value + ' / ' + p) : ''));
+    const save = async function (action, body) { await w1DvpDone(card, await w1DvpCall(action, body), function () { return w1DvpGeneral(true); }); };
+    if (v === 'one') {   // this door has no preview of its own: what is saved is read again, the question names both sides, and the yes covers replacing the older way
+      this.disabled = true; const now = await w1DvpCall('generalGet'); this.disabled = false;
+      if (!card.isConnected) return; if (!now.ok) { w1DvpMsg(card, w1DvpWhy(now), true); return; }
+      w1DvpAsk(card, String(now.text || ''), toWords, '', function () { save('flatSet', { amount: n, replace: true }); });
+      return;
+    }
+    const body = v === 'per_unit' ? { type: v, amount: n, currency: cur.value, pieces: Number(p) } : { type: v };
+    this.disabled = true; const j = await w1DvpCall('generalSet', body); this.disabled = false;
+    if (!card.isConnected) return;
+    if (j.error === 'needs_confirmation') {
+      w1DvpAsk(card, String(j.before || ''), w1DvpServer(j.after) || toWords, w1DvpServer(j.note), function () { save('generalSet', Object.assign({ confirm: true, seen: j.seen }, body)); });
+    } else if (j.ok && j.unchanged) w1DvpMsg(card, w.same);
+    else w1DvpMsg(card, w1DvpWhy(j), true);
+  });
+}
+
+async function w1DvpProduct(productId, after) {
+  const holder = document.getElementById('product-form-fields'); const turn = ++W1_DVP.turn.product;
+  const old = document.getElementById('w1dvp-product'); if (old) { if (after) w1DvpLock(old, true); else old.remove(); }
+  if (!W1_DVP.flag || !holder || !productId) return;
+  const id = String(productId); const g = await w1DvpCall('productFeeGet', { productId: id });
+  if (turn !== W1_DVP.turn.product || String(currentEditingProductId) !== id || (w1DvpOff(g) && !after)) return;
+  const prior = document.getElementById('w1dvp-product'); if (prior) prior.remove();
+  const w = w1DvpW(); const card = w1DvpShell('w1dvp-product', w.product); card.dataset.pid = id; holder.appendChild(card);
+  if (!g.ok) { w1DvpMsg(card, w1DvpWhy(g), true); return; }
+  const words = function (v) {
+    if (!v) return w.useGeneral; if (Number(v.amount) === 0) return w.free;
+    return String(v.amount) + ' ' + String(v.currency || '') + (Number(v.pieces) > 1 ? ' / ' + v.pieces : '');
+  };
+  const now = g.amount === null || g.amount === undefined ? null : { amount: g.amount, currency: g.currency, pieces: g.pieces };
+  card.querySelector('[data-w1dvp="now"]').textContent = g.hasBrackets ? w.brackets : w.now + ' ' + words(now);
+  if (g.hasBrackets) return;
+  const curs = Array.isArray(g.currencies) ? g.currencies.map(String) : [];
+  const form = card.querySelector('[data-w1dvp="form"]');
+  const how = w1DvpSelect([['own', w.own], ['free', w.free], ['general', w.useGeneral]]); w1DvpField(form, w.how, how, 'w1dvp-phow');
+  how.value = !now ? 'general' : (Number(now.amount) === 0 ? 'free' : 'own');
+  const amount = w1DvpInput('decimal'); const lAmount = w1DvpField(form, w.amount, amount, 'w1dvp-pamount');
+  const pieces = w1DvpInput('numeric'); const lPieces = w1DvpField(form, w.per, pieces, 'w1dvp-ppieces'); pieces.value = String(g.pieces || 1);
+  const cur = w1DvpSelect(curs.map(function (c) { return [c, c]; })); const lCur = w1DvpField(form, w.currency, cur, 'w1dvp-pcurrency');
+  if (now && Number(now.amount) > 0) { amount.value = String(now.amount); if (curs.indexOf(String(now.currency)) >= 0) cur.value = String(now.currency); }
+  const show = function () { const own = how.value === 'own'; lAmount.style.display = own ? '' : 'none'; lPieces.style.display = own ? '' : 'none'; lCur.style.display = own && curs.length > 1 ? '' : 'none'; lAmount.firstChild.textContent = w.amount + (curs.length === 1 ? ' (' + curs[0] + ')' : ''); };
+  how.onchange = show; show();
+  const reload = function () { return w1DvpProduct(id, true); };
+  w1DvpButton(form, w.save, 'w1dvp-psave', async function () {
+    const v = how.value; const n = w1DvpNum(amount.value); const p = w1DvpNum(pieces.value);
+    w1DvpMsg(card, ''); card.querySelector('[data-w1dvp="after"]').textContent = '';
+    if (v === 'own' && !(/^\d{1,9}(\.\d{1,4})?$/.test(n) && Number(n) > 0)) { w1DvpMsg(card, w.bad, true); return; }
+    if (v === 'own' && !/^[1-9]\d{0,6}$/.test(p)) { w1DvpMsg(card, w.badPieces, true); return; }
+    const body = v === 'general' ? { productId: id, amount: null } : { productId: id, amount: v === 'free' ? '0' : n, currency: v === 'free' ? (curs[0] || '') : cur.value, pieces: v === 'free' ? 1 : Number(p) };
+    this.disabled = true; const j = await w1DvpCall('productFeeSet', body); this.disabled = false;
+    if (!card.isConnected) return;
+    if (j.error === 'needs_confirmation') {
+      w1DvpAsk(card, words(j.before), words(j.after), w1DvpServer(j.note), async function () { await w1DvpDone(card, await w1DvpCall('productFeeSet', Object.assign({ confirm: true }, body)), reload); });
+    } else w1DvpMsg(card, w1DvpWhy(j), true);
+  });
+}
+(function () {
+  if (typeof window.openShippingWindow === 'function') { const ship = window.openShippingWindow; window.openShippingWindow = async function () { const r = await ship.apply(this, arguments); w1DvpGeneral(); return r; }; }
+  if (typeof window.openProductForm === 'function') { const form = window.openProductForm; window.openProductForm = async function (product) { const p = form.apply(this, arguments); w1DvpProduct(product && product.id); return await p; }; }
+})();
+</script>
+<!-- w1-delivery-price:js:end -->
 <!-- w1-send-to-company:js:start - Order shipping window: send one waiting order to the shipping company, with a preview and one confirm (F3a's doors) -->
 <script>
 // Works inside the order shipping window (W1_OS). Doors: shipping-reads { action:'connections' } -> { connections: [{ id, label, route, state }] }; shipping-carrier-api { action:'createPrepare', connectionId,
@@ -31094,5 +31278,242 @@ W1_CC_DOOR.media.pollMax = Math.max(W1_CC_DOOR.media.pollMax, 1200);
 })();
 </script>
 <!-- w1-many-files:js:end -->
+
+<!-- w1-ads-results:js:start - Ads results: spend, results and status per campaign, ad set and ad (read-only) -->
+<style>
+/* w1-ads-results:css:start */
+#w1ars-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1ars-overlay.open { display: flex; }
+#w1ars-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+#w1ars-head { display: flex; align-items: center; gap: 8px; }
+#w1ars-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1ars-close, #w1ars-done, #w1ars-back, #w1ars-box select, .w1ars-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+#w1ars-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+#w1ars-note.err { color: var(--danger, var(--text)); }
+.w1ars-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.w1ars-tile { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; }
+.w1ars-tile b { display: block; font-size: 17px; }
+.w1ars-tile span, .w1ars-sub { font-size: 12px; color: var(--text-muted); }
+.w1ars-row { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; background: transparent; color: var(--text); text-align: start; width: 100%; box-sizing: border-box; }
+.w1ars-row .w1ars-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.w1ars-chip { font-size: 11px; border: 1px solid var(--line, var(--border)); border-radius: 10px; padding: 2px 8px; }
+.w1ars-sect { font-weight: 700; font-size: 14px; margin-top: 4px; }
+.w1ars-thumb { max-width: 160px; max-height: 160px; border-radius: 10px; }
+#w1ars-box button:not(.w1ars-row), #w1ars-box select { color: var(--text); background: var(--panel); border: 1px solid var(--w1-edge, var(--border)); border-radius: 10px; font: inherit; font-size: 14px; padding: 8px 12px; cursor: pointer; }
+/* w1-ads-results:css:end */
+</style>
+<script>
+// Door (F2, merged): POST /webhook/seller-ads-read with { token, action: overview | campaigns | adsets | ads | ad_detail, range, parentId?, adId? }; the login decides the seller, no seller id is sent.
+// 503 not_ready = not available yet. Errors: { ok:false, code, message, why?, next? }. Money is shown in the account's own currency (answer.currency). Read-only: this screen never changes anything.
+const W1_ARS = { flag: false, seq: 0, range: 'last_7d', stack: [] };
+const W1_ARS_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-read', ranges: ['today', 'yesterday', 'last_7d', 'last_30d'], levelNext: { campaigns: 'adsets', adsets: 'ads', ads: 'ad_detail' } };
+const W1_ARS_TEXT = {
+  title: 'Ads results', open: 'Ads results...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...', retry: 'Try again', to: ' to ', zone: ['Days are in ', ' time, your ad account\'s time zone.'],
+  ranges: { today: 'Today', yesterday: 'Yesterday', last_7d: 'Last 7 days', last_30d: 'Last 30 days' },
+  fromMeta: 'From Meta', ownOrders: 'Your own orders', spend: 'Spent', impressions: 'Shown', clicks: 'Clicks', conversations: 'Conversations', perConv: 'Cost per conversation',
+  delivered: 'Delivered orders', revenue: 'Revenue', profit: 'Calculated profit', campaigns: 'Campaigns', adsets: 'Ad sets', ads: 'Ads', none: 'Nothing to show for this period.',
+  daily: 'Daily budget: ', lifetime: 'Total budget: ', creative: 'The ad', product: 'Product: ', unknownProduct: 'Not known',
+  relogin: 'Please sign out and sign in again, then try once more.', noConnection: 'Could not reach the server. Check your internet connection and try again.',
+  off: 'Ads results are not available yet. Please try again later.', failed: 'The results could not be loaded. Nothing was changed. Press Back or choose the period again.',
+  codes: { notConnected: 'Facebook is not connected yet. Connect it in the Ads manager first.', noAccount: 'No ad account was found. Connect one in the Ads manager first.', unavailable: 'Meta did not answer. Please try again in a moment.', notFound: 'That item was not found. Press Back.', login: 'Please sign out and sign in again, then try once more.' }
+};
+function w1ArsEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1ArsNum(v) { const n = Number(v); return isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '-'; }
+function w1ArsMoney(v, cur) {
+  const n = Number(v); if (v === null || v === undefined || !isFinite(n)) return '-'; let d = 2;
+  if (cur) { try { d = new Intl.NumberFormat(undefined, { style: 'currency', currency: String(cur).toUpperCase() }).resolvedOptions().maximumFractionDigits; } catch (e) { d = 2; } }
+  return n.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) + (cur ? ' ' + String(cur).toUpperCase().slice(0, 8) : '');
+}
+function w1ArsNote(t, bad) { const n = document.getElementById('w1ars-note'); if (!n) return; n.textContent = t || ''; n.className = bad ? 'err' : ''; }
+function w1ArsPlain(j) { const c = j && typeof j.code === 'string' ? j.code : ''; return (j && typeof j.why === 'string' && j.why ? j.why.slice(0, 300) + (typeof j.next === 'string' && j.next ? ' ' + j.next.slice(0, 200) : '') : '') || (W1_ARS_TEXT.codes[c] ? W1_ARS_TEXT.codes[c] : (j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_ARS_TEXT.failed)); }
+async function w1ArsCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) { const e = new Error(W1_ARS_TEXT.relogin); throw e; }
+  let r; try { r = await fetch(W1_ARS_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action, range: W1_ARS.range }, extra || {})) }); } catch (e) { throw new Error(W1_ARS_TEXT.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_ARS_TEXT.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { const e = new Error(w1ArsZoneBad(j) ? String(j.message || W1_ARS_TEXT.failed).slice(0, 400) : w1ArsPlain(j)); e.retry = w1ArsZoneBad(j); throw e; } return j;
+}
+// The days follow the ad account's own time zone (F2, SELLER_TIME_ZONE). Field missing (switch off) or null = no line, never a guess; a note of the door is shown as it is.
+function w1ArsZoneBad(j) { return !!j && (j.code === 'timeZoneUnreadable' || j.error === 'timeZoneUnreadable'); }
+function w1ArsZone(j, body) { const t = typeof j.timeZone === 'string' && j.timeZone ? W1_ARS_TEXT.zone[0] + j.timeZone.slice(0, 64) + W1_ARS_TEXT.zone[1] : (typeof j.timeZoneNote === 'string' ? j.timeZoneNote.slice(0, 300) : ''); const d = /^\d{4}-\d\d-\d\d$/; if (t && d.test(j.since) && d.test(j.until)) body.insertBefore(w1ArsEl('p', j.since === j.until ? j.since : j.since + W1_ARS_TEXT.to + j.until, 'w1ars-sub w1ars-days'), body.firstChild); if (t) body.insertBefore(w1ArsEl('p', t, 'w1ars-sub w1ars-zone'), body.firstChild); }
+function w1ArsRetry(fn) { const b = w1ArsEl('button', W1_ARS_TEXT.retry, 'w1ars-btn w1ars-retry'); b.type = 'button'; b.addEventListener('click', fn); return b; }
+function w1ArsTile(label, value) { const t = w1ArsEl('div', '', 'w1ars-tile'); t.appendChild(w1ArsEl('b', value)); t.appendChild(w1ArsEl('span', label)); return t; }
+function w1ArsHidden(j, body) { const m = j && j.amountsHiddenReason && typeof j.amountsHiddenReason.message === 'string' ? j.amountsHiddenReason.message : (j && j.currencySupported === false && typeof j.currencyNotice === 'string' ? j.currencyNotice : ''); if (m) body.appendChild(w1ArsEl('p', m.slice(0, 300), 'w1ars-sub')); }
+function w1ArsDrawOverview(j, body) {
+  const cur = j.currency || ''; const m = j.meta || {};
+  body.appendChild(w1ArsEl('div', (m.label || W1_ARS_TEXT.fromMeta).slice(0, 80), 'w1ars-sect'));
+  const g = w1ArsEl('div', '', 'w1ars-tiles'); g.appendChild(w1ArsTile(W1_ARS_TEXT.spend, w1ArsMoney(m.spend, cur))); g.appendChild(w1ArsTile(W1_ARS_TEXT.impressions, w1ArsNum(m.impressions))); g.appendChild(w1ArsTile(W1_ARS_TEXT.clicks, w1ArsNum(m.clicks))); g.appendChild(w1ArsTile(W1_ARS_TEXT.conversations, w1ArsNum(m.conversations))); g.appendChild(w1ArsTile(W1_ARS_TEXT.perConv, m.costPerConversation == null ? '-' : w1ArsMoney(m.costPerConversation, cur))); body.appendChild(g);
+  const b = j.business;
+  if (b && typeof b === 'object') {
+    body.appendChild(w1ArsEl('div', (b.label || W1_ARS_TEXT.ownOrders).slice(0, 80), 'w1ars-sect')); const g2 = w1ArsEl('div', '', 'w1ars-tiles');
+    g2.appendChild(w1ArsTile(W1_ARS_TEXT.delivered, w1ArsNum(b.deliveredOrders))); g2.appendChild(w1ArsTile(W1_ARS_TEXT.revenue, w1ArsNum(b.revenue)));
+    if (b.calculatedProfit && b.calculatedProfit.value != null) g2.appendChild(w1ArsTile((b.calculatedProfit.label || W1_ARS_TEXT.profit).slice(0, 60), w1ArsNum(b.calculatedProfit.value))); body.appendChild(g2);
+    if (typeof b.note === 'string' && b.note) body.appendChild(w1ArsEl('p', b.note.slice(0, 300), 'w1ars-sub'));
+  } else if (typeof j.businessNote === 'string' && j.businessNote) body.appendChild(w1ArsEl('p', j.businessNote.slice(0, 300), 'w1ars-sub'));
+  const bt = w1ArsEl('button', W1_ARS_TEXT.campaigns, 'w1ars-btn'); bt.type = 'button'; bt.setAttribute('data-w1ars', 'campaigns'); bt.addEventListener('click', function () { w1ArsGo({ action: 'campaigns' }, true); }); body.appendChild(bt);
+}
+function w1ArsDrawList(j, body, view) {
+  const cur = j.currency || ''; const rows = Array.isArray(j.rows) ? j.rows.slice(0, 200) : []; w1ArsHidden(j, body);
+  body.appendChild(w1ArsEl('div', (W1_ARS_TEXT[view.action] || j.label || '').toString().slice(0, 80), 'w1ars-sect'));
+  if (!rows.length) { body.appendChild(w1ArsEl('p', W1_ARS_TEXT.none, 'w1ars-sub')); return; }
+  rows.forEach(function (r) {
+    const m = r.metrics || {}; const next = W1_ARS_DOOR.levelNext[view.action]; const b = w1ArsEl('button', '', 'w1ars-row'); b.type = 'button'; b.setAttribute('data-w1ars', 'row');
+    const main = w1ArsEl('div', '', 'w1ars-main'); main.appendChild(w1ArsEl('div', String(r.name || r.id || '').slice(0, 120)));
+    main.appendChild(w1ArsEl('div', W1_ARS_TEXT.spend + ': ' + w1ArsMoney(m.spend, cur) + ' | ' + W1_ARS_TEXT.conversations + ': ' + w1ArsNum(m.conversations) + ' | ' + W1_ARS_TEXT.perConv + ': ' + (m.costPerConversation == null ? '-' : w1ArsMoney(m.costPerConversation, cur)), 'w1ars-sub'));
+    const bud = (r.dailyBudget != null ? W1_ARS_TEXT.daily + w1ArsMoney(r.dailyBudget, cur) : '') + (r.lifetimeBudget != null ? (r.dailyBudget != null ? ' | ' : '') + W1_ARS_TEXT.lifetime + w1ArsMoney(r.lifetimeBudget, cur) : ''); if (bud) main.appendChild(w1ArsEl('div', bud, 'w1ars-sub'));
+    b.appendChild(main); if (r.status) b.appendChild(w1ArsEl('span', String(r.status).slice(0, 30), 'w1ars-chip'));
+    const id = String(r.id || '').replace(/[^0-9]/g, '');
+    b.addEventListener('click', function () { if (!id) return; if (view.action === 'ads') w1ArsGo({ action: 'ad_detail', adId: id }, true); else if (next) w1ArsGo({ action: next, parentId: id }, true); });
+    body.appendChild(b);
+  });
+}
+function w1ArsDrawDetail(j, body) {
+  const cur = j.currency || ''; const a = j.ad || {}; w1ArsHidden(j, body);
+  body.appendChild(w1ArsEl('div', String(a.name || '').slice(0, 120), 'w1ars-sect')); const m = a.metrics || {}; const g = w1ArsEl('div', '', 'w1ars-tiles');
+  g.appendChild(w1ArsTile(W1_ARS_TEXT.spend, w1ArsMoney(m.spend, cur))); g.appendChild(w1ArsTile(W1_ARS_TEXT.conversations, w1ArsNum(m.conversations))); g.appendChild(w1ArsTile(W1_ARS_TEXT.perConv, m.costPerConversation == null ? '-' : w1ArsMoney(m.costPerConversation, cur))); body.appendChild(g);
+  const c = a.creative; if (c && typeof c === 'object') { body.appendChild(w1ArsEl('div', W1_ARS_TEXT.creative, 'w1ars-sect')); if (c.title) body.appendChild(w1ArsEl('div', String(c.title).slice(0, 200))); if (c.body) body.appendChild(w1ArsEl('div', String(c.body).slice(0, 600), 'w1ars-sub'));
+    if (typeof c.thumbnailUrl === 'string' && /^https:\/\//.test(c.thumbnailUrl)) { const im = document.createElement('img'); im.src = c.thumbnailUrl; im.alt = ''; im.className = 'w1ars-thumb'; body.appendChild(im); } }
+  body.appendChild(w1ArsEl('div', W1_ARS_TEXT.product + (j.linkedProduct && j.linkedProduct !== 'unknown' ? String(j.linkedProduct).slice(0, 120) : W1_ARS_TEXT.unknownProduct), 'w1ars-sub'));
+  const o = j.orders;
+  if (o && typeof o === 'object') { body.appendChild(w1ArsEl('div', (o.label || W1_ARS_TEXT.ownOrders).slice(0, 80), 'w1ars-sect')); const g2 = w1ArsEl('div', '', 'w1ars-tiles'); g2.appendChild(w1ArsTile(W1_ARS_TEXT.delivered, w1ArsNum(o.deliveredOrders))); g2.appendChild(w1ArsTile(W1_ARS_TEXT.revenue, w1ArsNum(o.revenue)));
+    if (o.calculatedProfit && o.calculatedProfit.value != null) g2.appendChild(w1ArsTile((o.calculatedProfit.label || W1_ARS_TEXT.profit).slice(0, 60), w1ArsNum(o.calculatedProfit.value))); body.appendChild(g2); if (o.caution) body.appendChild(w1ArsEl('p', String(o.caution).slice(0, 300), 'w1ars-sub')); }
+  else if (typeof j.ordersNote === 'string' && j.ordersNote) body.appendChild(w1ArsEl('p', j.ordersNote.slice(0, 300), 'w1ars-sub'));
+}
+async function w1ArsGo(view, push) {
+  const body = document.getElementById('w1ars-body'); if (!body) return; const seq = ++W1_ARS.seq;
+  if (push && W1_ARS.stack.length && W1_ARS.stack[W1_ARS.stack.length - 1].action !== view.action) { /* kept */ }
+  if (push) W1_ARS.stack.push(view); body.textContent = ''; w1ArsNote(W1_ARS_TEXT.loading, false);
+  try {
+    const extra = {}; if (view.parentId) extra.parentId = view.parentId; if (view.adId) extra.adId = view.adId; const j = await w1ArsCall(view.action, extra); if (seq !== W1_ARS.seq) return;
+    body.textContent = ''; w1ArsNote('', false); if (view.action === 'overview') w1ArsDrawOverview(j, body); else if (view.action === 'ad_detail') w1ArsDrawDetail(j, body); else w1ArsDrawList(j, body, view); w1ArsZone(j, body);
+  } catch (e) { if (seq !== W1_ARS.seq) return; body.textContent = ''; w1ArsNote(e.message || W1_ARS_TEXT.failed, true); if (e.retry) body.appendChild(w1ArsRetry(function () { w1ArsGo(view, false); })); }
+  const back = document.getElementById('w1ars-back'); if (back) back.style.display = W1_ARS.stack.length > 1 ? '' : 'none';
+}
+function w1ArsBack() { if (W1_ARS.stack.length > 1) { W1_ARS.stack.pop(); const v = W1_ARS.stack.pop(); w1ArsGo(v, true); } }
+function w1ArsClose() { const o = document.getElementById('w1ars-overlay'); if (o) o.classList.remove('open'); W1_ARS.seq++; }
+function w1ArsBuild() {
+  if (document.getElementById('w1ars-overlay')) return;
+  const o = w1ArsEl('div', '', '', 'w1ars-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1ars-title');
+  const box = w1ArsEl('div', '', '', 'w1ars-box'); const head = w1ArsEl('div', '', '', 'w1ars-head'); head.appendChild(w1ArsEl('h2', W1_ARS_TEXT.title, '', 'w1ars-title'));
+  const x = w1ArsEl('button', '\u00d7', '', 'w1ars-close'); x.type = 'button'; x.setAttribute('aria-label', W1_ARS_TEXT.close); x.addEventListener('click', w1ArsClose); head.appendChild(x); box.appendChild(head);
+  const sel = document.createElement('select'); sel.id = 'w1ars-range'; sel.setAttribute('aria-label', W1_ARS_TEXT.title);
+  W1_ARS_DOOR.ranges.forEach(function (r) { const op = document.createElement('option'); op.value = r; op.textContent = W1_ARS_TEXT.ranges[r]; sel.appendChild(op); }); sel.value = W1_ARS.range;
+  sel.addEventListener('change', function () { W1_ARS.range = sel.value; const v = W1_ARS.stack.pop() || { action: 'overview' }; w1ArsGo(v, true); }); box.appendChild(sel);
+  const back = w1ArsEl('button', W1_ARS_TEXT.back, 'w1ars-btn', 'w1ars-back'); back.type = 'button'; back.style.display = 'none'; back.addEventListener('click', w1ArsBack); box.appendChild(back);
+  const note = w1ArsEl('p', '', '', 'w1ars-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1ArsEl('div', '', '', 'w1ars-body'));
+  const d = w1ArsEl('button', W1_ARS_TEXT.done, 'w1ars-btn', 'w1ars-done'); d.type = 'button'; d.addEventListener('click', w1ArsClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1ArsClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1ArsClose(); }); document.body.appendChild(o);
+}
+function w1ArsOpen() { if (!W1_ARS.flag) return; w1ArsBuild(); W1_ARS.stack = []; document.getElementById('w1ars-overlay').classList.add('open'); w1ArsGo({ action: 'overview' }, true); const c = document.getElementById('w1ars-close'); if (c) c.focus(); }
+window.w1ArsOpen = w1ArsOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_ARS.flag) return; const row = document.getElementById('w1ad-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1ArsEl('div', '', 'settings-row', 'w1ars-entry'); b.appendChild(w1ArsEl('span', W1_ARS_TEXT.open)); b.addEventListener('click', w1ArsOpen); row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-ads-results:js:end -->
+
+<!-- w1-tracking:js:start - Shipment tracking window: open parcels, problems, one parcel's steps (read-only, F3a's shipping-reads door) -->
+<style>
+/* w1-tracking:css:start */
+#w1trk-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1trk-overlay.open { display: flex; }
+#w1trk-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+#w1trk-head { display: flex; align-items: center; gap: 8px; }
+#w1trk-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1trk-close, #w1trk-done, #w1trk-back, .w1trk-btn, #w1trk-tabs button { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+#w1trk-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+#w1trk-tabs button[aria-pressed="true"] { border: 2px solid var(--accent, var(--text)); }
+#w1trk-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+#w1trk-note.err { color: var(--danger, var(--text)); }
+.w1trk-row { border: 1px solid var(--line, var(--border)); border-radius: 12px; padding: 10px; display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; background: transparent; color: var(--text); text-align: start; width: 100%; box-sizing: border-box; }
+.w1trk-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.w1trk-sub { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.w1trk-chip { font-size: 11px; border: 1px solid var(--line, var(--border)); border-radius: 10px; padding: 2px 8px; }
+.w1trk-chip.bad { border-color: var(--danger, var(--text)); color: var(--danger, var(--text)); }
+#w1trk-box button:not(.w1trk-row), #w1trk-box select { color: var(--text); background: var(--panel); border: 1px solid var(--w1-edge, var(--border)); border-radius: 10px; font: inherit; font-size: 14px; padding: 8px 12px; cursor: pointer; }
+#w1trk-box #w1trk-tabs button[aria-pressed="true"] { border: 2px solid var(--accent, var(--text)); }
+/* w1-tracking:css:end */
+</style>
+<script>
+// Door (F3a, merged): POST /webhook/shipping-reads with { token, action: 'list' | 'detail' | 'summary', ... }. list { open?, status?, order_id?, before?, limit<=200, lang? } -> { ok, count, truncated, shipments:[...] };
+// detail { shipment_id, lang? } -> { ok, shipment, events:[...] }; summary {} -> { ok, byStatus, flagged, cod:[per currency], badAmounts }. 503 not_ready = not available yet. Errors { ok:false, error, message }. No seller id is sent. Read-only.
+const W1_TRK = { flag: false, seq: 0, tab: 'open', stack: [] };
+const W1_TRK_DOOR = { url: 'https://sparklly.site/webhook/shipping-reads', problemStatuses: ['failed_attempt', 'refused', 'on_hold', 'returned'], limit: 50 };
+const W1_TRK_TEXT = {
+  title: 'Parcels', open: 'Parcels...', close: 'Close', done: 'Done', back: 'Back', loading: 'Loading...',
+  tabs: { open: 'On the way', problems: 'Problems', all: 'All' }, none: 'No parcels to show here.', order: 'Order: ', tracking: 'Tracking number: ', place: 'Where: ', updated: 'Last update: ', expected: 'Expected: ', reason: 'Reason: ',
+  cod: 'Cash to collect: ', collected: 'collected', steps: 'Steps', noSteps: 'No steps yet.', more: 'Only the newest are shown. Pick a shorter list to see the others.',
+  off: 'Parcel tracking is not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.', failed: 'The parcels could not be loaded. Nothing was changed. Press a tab to try again.'
+};
+function w1TrkEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1TrkNote(t, bad) { const n = document.getElementById('w1trk-note'); if (!n) return; n.textContent = t || ''; n.className = bad ? 'err' : ''; }
+function w1TrkDate(v) { if (!v) return ''; const d = new Date(v); return isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
+async function w1TrkCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) throw new Error(W1_TRK_TEXT.relogin);
+  let r; try { r = await fetch(W1_TRK_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_TRK_TEXT.noConnection); }
+  if (r.status === 503 || r.status === 404 || r.status === 502) throw new Error(W1_TRK_TEXT.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { if (j && (j.error === 'not_available' || j.error === 'bad_action')) throw new Error(W1_TRK_TEXT.off); if (j && j.error === 'not_logged_in') throw new Error(W1_TRK_TEXT.relogin); throw new Error(j && typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_TRK_TEXT.failed); }
+  return j;
+}
+function w1TrkIsBad(s) { return W1_TRK_DOOR.problemStatuses.indexOf(s.status) >= 0 || (s.flags && typeof s.flags === 'object' && (Array.isArray(s.flags) ? s.flags.length > 0 : Object.keys(s.flags).some(function (k) { return s.flags[k] === true; }))); }
+function w1TrkDrawList(j, body, tab) {
+  let rows = Array.isArray(j.shipments) ? j.shipments : []; if (tab === 'problems') rows = rows.filter(w1TrkIsBad); rows = rows.slice(0, 200);
+  if (!rows.length) { body.appendChild(w1TrkEl('p', W1_TRK_TEXT.none, 'w1trk-sub')); return; }
+  rows.forEach(function (s) {
+    const b = w1TrkEl('button', '', 'w1trk-row'); b.type = 'button'; b.setAttribute('data-w1trk', 'row'); const m = w1TrkEl('div', '', 'w1trk-main');
+    m.appendChild(w1TrkEl('div', s.orderId != null ? W1_TRK_TEXT.order + String(s.orderId).slice(0, 40) : String(s.trackingNumber || '').slice(0, 60)));
+    if (s.trackingNumber) m.appendChild(w1TrkEl('div', W1_TRK_TEXT.tracking + String(s.trackingNumber).slice(0, 60), 'w1trk-sub'));
+    if (s.location) m.appendChild(w1TrkEl('div', W1_TRK_TEXT.place + String(s.location).slice(0, 120), 'w1trk-sub'));
+    const u = w1TrkDate(s.lastUpdateAt || s.updatedAt); if (u) m.appendChild(w1TrkEl('div', W1_TRK_TEXT.updated + u, 'w1trk-sub'));
+    b.appendChild(m); b.appendChild(w1TrkEl('span', String(s.statusLabel || s.status || '').slice(0, 40), 'w1trk-chip' + (w1TrkIsBad(s) ? ' bad' : '')));
+    const id = s.shipmentId != null ? String(s.shipmentId).slice(0, 80) : ''; b.addEventListener('click', function () { if (id) w1TrkGo({ kind: 'detail', id: id }, true); }); body.appendChild(b);
+  });
+  if (j.truncated === true) body.appendChild(w1TrkEl('p', W1_TRK_TEXT.more, 'w1trk-sub'));
+}
+function w1TrkDrawDetail(j, body) {
+  const s = j.shipment || {}; body.appendChild(w1TrkEl('div', s.orderId != null ? W1_TRK_TEXT.order + String(s.orderId).slice(0, 40) : '', 'w1trk-main'));
+  body.appendChild(w1TrkEl('span', String(s.statusLabel || s.status || '').slice(0, 40), 'w1trk-chip' + (w1TrkIsBad(s) ? ' bad' : '')));
+  if (s.trackingNumber) body.appendChild(w1TrkEl('div', W1_TRK_TEXT.tracking + String(s.trackingNumber).slice(0, 60), 'w1trk-sub'));
+  if (s.location) body.appendChild(w1TrkEl('div', W1_TRK_TEXT.place + String(s.location).slice(0, 120), 'w1trk-sub'));
+  const e1 = w1TrkDate(s.expectedAt); if (e1) body.appendChild(w1TrkEl('div', W1_TRK_TEXT.expected + e1, 'w1trk-sub'));
+  if (s.reason) body.appendChild(w1TrkEl('div', W1_TRK_TEXT.reason + String(s.reason).slice(0, 300), 'w1trk-sub'));
+  if (s.cod && typeof s.cod === 'object') body.appendChild(w1TrkEl('div', W1_TRK_TEXT.cod + String(s.cod.amount).slice(0, 30) + ' ' + String(s.cod.currency || '').slice(0, 8) + (s.cod.collected ? ' (' + W1_TRK_TEXT.collected + ')' : ''), 'w1trk-sub'));
+  body.appendChild(w1TrkEl('div', W1_TRK_TEXT.steps, 'w1trk-main')); const ev = Array.isArray(j.events) ? j.events.slice(0, 50) : [];
+  if (!ev.length) body.appendChild(w1TrkEl('p', W1_TRK_TEXT.noSteps, 'w1trk-sub'));
+  ev.forEach(function (x) { const t = [x.statusLabel || x.status || x.rawStatus, x.location, w1TrkDate(x.at || x.occurredAt || x.createdAt)].filter(Boolean).map(function (v) { return String(v).slice(0, 120); }).join(' | '); if (t) body.appendChild(w1TrkEl('div', t, 'w1trk-sub')); });
+}
+async function w1TrkGo(view, push) {
+  const body = document.getElementById('w1trk-body'); if (!body) return; const seq = ++W1_TRK.seq; if (push) W1_TRK.stack.push(view);
+  body.textContent = ''; w1TrkNote(W1_TRK_TEXT.loading, false);
+  try {
+    let j; if (view.kind === 'detail') j = await w1TrkCall('detail', { shipment_id: view.id }); else j = await w1TrkCall('list', view.tab === 'open' ? { open: true, limit: W1_TRK_DOOR.limit } : { limit: W1_TRK_DOOR.limit });
+    if (seq !== W1_TRK.seq) return; body.textContent = ''; w1TrkNote('', false); if (view.kind === 'detail') w1TrkDrawDetail(j, body); else w1TrkDrawList(j, body, view.tab);
+  } catch (e) { if (seq !== W1_TRK.seq) return; body.textContent = ''; w1TrkNote(e.message || W1_TRK_TEXT.failed, true); }
+  const back = document.getElementById('w1trk-back'); if (back) back.style.display = view.kind === 'detail' ? '' : 'none'; const tabs = document.getElementById('w1trk-tabs'); if (tabs) tabs.style.display = view.kind === 'detail' ? 'none' : '';
+}
+function w1TrkTab(tab) { W1_TRK.tab = tab; W1_TRK.stack = []; document.querySelectorAll('#w1trk-tabs button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tab') === tab ? 'true' : 'false'); }); w1TrkGo({ kind: 'list', tab: tab }, true); }
+function w1TrkBack() { W1_TRK.stack.pop(); w1TrkTab(W1_TRK.tab); }
+function w1TrkClose() { const o = document.getElementById('w1trk-overlay'); if (o) o.classList.remove('open'); W1_TRK.seq++; }
+function w1TrkBuild() {
+  if (document.getElementById('w1trk-overlay')) return;
+  const o = w1TrkEl('div', '', '', 'w1trk-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1trk-title');
+  const box = w1TrkEl('div', '', '', 'w1trk-box'); const head = w1TrkEl('div', '', '', 'w1trk-head'); head.appendChild(w1TrkEl('h2', W1_TRK_TEXT.title, '', 'w1trk-title'));
+  const x = w1TrkEl('button', '\u00d7', '', 'w1trk-close'); x.type = 'button'; x.setAttribute('aria-label', W1_TRK_TEXT.close); x.addEventListener('click', w1TrkClose); head.appendChild(x); box.appendChild(head);
+  const tabs = w1TrkEl('div', '', '', 'w1trk-tabs'); ['open', 'problems', 'all'].forEach(function (t) { const b = w1TrkEl('button', W1_TRK_TEXT.tabs[t], 'w1trk-btn'); b.type = 'button'; b.setAttribute('data-tab', t); b.setAttribute('aria-pressed', t === W1_TRK.tab ? 'true' : 'false'); b.addEventListener('click', function () { w1TrkTab(t); }); tabs.appendChild(b); }); box.appendChild(tabs);
+  const back = w1TrkEl('button', W1_TRK_TEXT.back, 'w1trk-btn', 'w1trk-back'); back.type = 'button'; back.style.display = 'none'; back.addEventListener('click', w1TrkBack); box.appendChild(back);
+  const note = w1TrkEl('p', '', '', 'w1trk-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1TrkEl('div', '', '', 'w1trk-body'));
+  const d = w1TrkEl('button', W1_TRK_TEXT.done, 'w1trk-btn', 'w1trk-done'); d.type = 'button'; d.addEventListener('click', w1TrkClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o) w1TrkClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1TrkClose(); }); document.body.appendChild(o);
+}
+function w1TrkOpen() { if (!W1_TRK.flag) return; w1TrkBuild(); document.getElementById('w1trk-overlay').classList.add('open'); w1TrkTab(W1_TRK.tab); const c = document.getElementById('w1trk-close'); if (c) c.focus(); }
+window.w1TrkOpen = w1TrkOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_TRK.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1TrkEl('div', '', 'settings-row', 'w1trk-entry'); b.appendChild(w1TrkEl('span', W1_TRK_TEXT.open)); b.addEventListener('click', w1TrkOpen); row.parentNode.insertBefore(b, row.nextSibling);
+});
+</script>
+<!-- w1-tracking:js:end -->
 </body>
 </html>
