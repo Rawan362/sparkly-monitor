@@ -25353,12 +25353,13 @@ async function w1CcPost(action, extra, url) {
   try {
     const r = await fetch(url || W1_CC_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
     if (r.status === 429) return { ok: false, code: 'tooMany' };
-    if (r.status === 503 || r.status === 404 || r.status === 502) return { ok: false, off: true };
+    if (r.status === 503) return { ok: false, off: true, unready: true };
+    if (r.status === 404 || r.status === 502) return { ok: false, off: true };
     const j = await r.json();
     if (!j || typeof j !== 'object') return { ok: false, code: 'failed' };
     const code = j.code || j.error || '';
     if (j.ok === false && (code === 'not_available' || code === 'not_ready')) return { ok: false, off: true };
-    if (j.ok === false) return { ok: false, code: code || 'failed', message: typeof j.message === 'string' ? j.message : '', key: typeof j.key === 'string' ? j.key : '' };
+    if (j.ok === false) return { ok: false, code: code || 'failed', message: typeof j.message === 'string' ? j.message : '', key: typeof j.key === 'string' ? j.key : '', ...(Array.isArray(j.done) ? { done: j.done } : {}) };
     return j;
   } catch (e) { return { ok: false, code: 'network' }; }
 }
@@ -31094,5 +31095,270 @@ W1_CC_DOOR.media.pollMax = Math.max(W1_CC_DOOR.media.pollMax, 1200);
 })();
 </script>
 <!-- w1-many-files:js:end -->
+<!-- w1-big-upload:js:start - a video goes to Facebook in pieces through the server, with percent, Continue and Cancel. OFF here and on the server. -->
+<script>
+const W1_BU = { flag: false, job: null, waitMs: 3000, showFrom: 2000000 };
+const W1_BU_TEXT = {
+  en: { busy: 'The server is busy. Trying again\u2026', other: 'Another upload is still running.', sending: 'Uploading {p}%', lost: 'Connection lost at {p}%.', go: 'Continue', cancel: 'Cancel', cancelled: 'Upload cancelled.', type: 'This type of file is not accepted.', big: 'This video is {size} MB, too big. The most is {max} MB.' },
+  ar: { busy: '\u0627\u0644\u062e\u0627\u062f\u0645 \u0645\u0634\u063a\u0648\u0644. \u062a\u062a\u0645 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649\u2026', other: '\u0645\u0627 \u0632\u0627\u0644 \u0647\u0646\u0627\u0643 \u0631\u0641\u0639 \u0622\u062e\u0631 \u062c\u0627\u0631\u064d.', sending: '\u062c\u0627\u0631\u064d \u0627\u0644\u0631\u0641\u0639 {p}%', lost: '\u0627\u0646\u0642\u0637\u0639 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0639\u0646\u062f {p}%.', go: '\u0645\u062a\u0627\u0628\u0639\u0629', cancel: '\u0625\u0644\u063a\u0627\u0621', cancelled: '\u0623\u064f\u0644\u063a\u064a \u0627\u0644\u0631\u0641\u0639.', type: '\u0647\u0630\u0627 \u0627\u0644\u0646\u0648\u0639 \u0645\u0646 \u0627\u0644\u0645\u0644\u0641\u0627\u062a \u063a\u064a\u0631 \u0645\u0642\u0628\u0648\u0644.', big: '\u062d\u062c\u0645 \u0647\u0630\u0627 \u0627\u0644\u0641\u064a\u062f\u064a\u0648 {size} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a\u060c \u0648\u0647\u0648 \u0643\u0628\u064a\u0631 \u062c\u062f\u064b\u0627. \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 {max} \u0645\u064a\u063a\u0627\u0628\u0627\u064a\u062a.' },
+  es: { busy: 'El servidor est\u00e1 ocupado. Reintentando\u2026', other: 'Todav\u00eda hay otra subida en curso.', sending: 'Subiendo {p}%', lost: 'Se perdi\u00f3 la conexi\u00f3n en el {p}%.', go: 'Continuar', cancel: 'Cancelar', cancelled: 'Subida cancelada.', type: 'Este tipo de archivo no se acepta.', big: 'Este v\u00eddeo pesa {size} MB, es demasiado grande. El m\u00e1ximo es {max} MB.' },
+  fr: { busy: 'Le serveur est occup\u00e9. Nouvel essai\u2026', other: 'Un autre envoi est encore en cours.', sending: 'Envoi {p}%', lost: 'Connexion perdue \u00e0 {p}%.', go: 'Continuer', cancel: 'Annuler', cancelled: 'Envoi annul\u00e9.', type: 'Ce type de fichier n\u2019est pas accept\u00e9.', big: 'Cette vid\u00e9o fait {size} Mo, c\u2019est trop. Le maximum est {max} Mo.' },
+  tr: { busy: 'Sunucu me\u015fgul. Yeniden deneniyor\u2026', other: 'Ba\u015fka bir y\u00fckleme h\u00e2l\u00e2 s\u00fcr\u00fcyor.', sending: 'Y\u00fckleniyor %{p}', lost: 'Ba\u011flant\u0131 %{p} noktas\u0131nda koptu.', go: 'Devam et', cancel: '\u0130ptal', cancelled: 'Y\u00fckleme iptal edildi.', type: 'Bu dosya t\u00fcr\u00fc kabul edilmiyor.', big: 'Bu video {size} MB, \u00e7ok b\u00fcy\u00fck. En fazla {max} MB.' },
+};
+function w1BuWords() { return W1_BU_TEXT[typeof currentLang === 'string' ? currentLang : 'en'] || W1_BU_TEXT.en; }
+// The server's limits; null = it does not have the big upload (today's screen stays).
+async function w1BuLimits() {
+  const r = await w1CcPost('upload_limits', {});
+  return r && r.ok === true && r.video && Array.isArray(r.video.types) && Number(r.pieceBytes) > 0 ? r : null;
+}
+function w1BuShow(box, text, buttons) {
+  const el = box(); if (!el) return; el.textContent = text;
+  buttons.forEach(function (b) { const e = document.createElement('button'); e.type = 'button'; e.dataset.w1bu = b[0]; e.textContent = b[1]; e.style.marginInlineStart = '8px'; e.onclick = b[2]; el.appendChild(e); });
+}
+function w1BuB64(blob) { return new Promise(function (ok, no) { const f = new FileReader(); f.onload = function () { ok(String(f.result).split(',')[1] || ''); }; f.onerror = no; f.readAsDataURL(blob); }); }
+async function w1BuSend(job) {
+  const T = w1BuWords(); const file = job.file; let session = ''; let cancelled = false; let wake = null;
+  const stop = function () { cancelled = true; if (wake) wake(); };
+  const gone = function () { return cancelled || !job.alive(); };
+  const sleep = function (ms) { return new Promise(function (res) { const t = setTimeout(res, ms); wake = function () { clearTimeout(t); res(); }; }); };
+  const percent = function (n) { return String(Math.min(100, Math.floor(n * 100 / file.size))); };
+  const drop = async function (r) { if (session) await w1CcPost('video_cancel', { sessionId: session }); return r; };
+  const end = async function () { await drop(); return { ok: false, code: 'cancelled', message: cancelled ? T.cancelled : '' }; };
+  // One call that survives a lost connection (the seller taps Continue) and a busy server (asked again shortly).
+  const call = async function (action, extra, at) {
+    let waits = 0;
+    for (;;) {
+      if (gone()) return null;
+      w1BuShow(job.box, T.sending.replace('{p}', percent(at)), [['cancel', T.cancel, stop]]);
+      const r = await w1CcPost(action, extra);
+      if (gone()) return null;
+      if (r && (r.code === 'busy' || r.code === 'tooMany') && waits++ < 100) { await sleep(W1_BU.waitMs); continue; }
+      if (r && r.unready && waits++ < 20) { w1BuShow(job.box, T.busy, [['cancel', T.cancel, stop]]); await sleep(W1_BU.waitMs); continue; }   // too many big files at once
+      if (r && (r.code === 'network' || r.off)) {
+        await new Promise(function (res) {
+          const watch = setInterval(function () { if (!job.alive()) done(); }, 500); const done = function () { clearInterval(watch); res(); }; wake = done;
+          w1BuShow(job.box, T.lost.replace('{p}', percent(at)), [['go', T.go, done], ['cancel', T.cancel, function () { cancelled = true; done(); }]]);
+        });
+        continue;
+      }
+      return r;
+    }
+  };
+  let r = await call('video_start', { fileName: String(file.name || 'video').slice(0, 120), size: file.size }, 0);
+  if (!r) return end();
+  const up = r.ok === true ? r.upload : null; if (!up || !up.sessionId) return r.ok === true ? { ok: false, code: 'failed' } : r;
+  session = String(up.sessionId); const videoId = up.videoId; let start = Number(up.start); let to = Number(up.end); let stuck = 0;
+  while (start < file.size) {
+    if (!(start >= 0) || !(to > start) || stuck > 20) return drop({ ok: false, code: 'failed' });
+    const data = await w1BuB64(file.slice(start, Math.min(to, start + job.piece)));
+    r = await call('video_piece', { sessionId: session, offset: start, dataBase64: data }, start);
+    if (!r) return end();
+    if (r.ok !== true) return drop(r);
+    stuck = Number(r.start) > start ? 0 : stuck + 1; start = Number(r.start); to = Number(r.end);
+  }
+  r = await call('video_finish', { sessionId: session, videoId: videoId, title: String(file.name || '').slice(0, 120) }, file.size);
+  return r || end();
+}
+// The screens keep their own code: for a video, the "file store" step only remembers the file and the "upload" call sends the pieces.
+(function () {
+  const store = window.w1FdUpload; const post = window.w1CcPost; const M = W1_CC_DOOR.media;
+  window.w1FdUpload = async function (folder, file) { if (W1_BU.job && W1_BU.job.file === file) return { publicUrl: 'w1big:video' }; return store.apply(this, arguments); };
+  window.w1CcPost = async function (action, extra) {
+    if (action === W1_CC_DOOR.actions.upload && W1_BU.job && extra && extra[W1_CC_FIELDS.fileUrl] === 'w1big:video') return w1BuSend(W1_BU.job);
+    let r = await post.apply(this, arguments);
+    if (action === W1_CC_DOOR.actions.mediaStatus && W1_BU.job && r && typeof r.message === 'string' && r.message) W1_BU.job.reason = r.message.slice(0, 300);
+    // "busy" means the server did not take the file yet: the same one is sent again shortly (about a minute at most).
+    for (let n = 0; W1_BU.flag && action === W1_CC_DOOR.actions.upload && r && (r.code === 'busy' || r.unready) && n < 20; n++) {
+      if (W1_BU.job && W1_BU.job.say) W1_BU.job.say(w1BuWords().busy);
+      await new Promise(function (res) { setTimeout(res, W1_BU.waitMs); }); r = await post.apply(this, arguments);
+    }
+    return r;
+  };
+  // A large photo goes in one request: it is sent in a way that can say how far it is. Everything about the answer stays as before.
+  const plain = window.fetch;
+  window.fetch = function (url, init) {
+    const job = W1_BU.job;
+    if (!job || url !== W1_CC_DOOR.url || !init || typeof init.body !== 'string' || init.body.length < W1_BU.showFrom) return plain.apply(this, arguments);
+    return new Promise(function (res, rej) {
+      const x = new XMLHttpRequest(); x.open(init.method, url);
+      Object.keys(init.headers || {}).forEach(function (k) { x.setRequestHeader(k, init.headers[k]); });
+      const show = function (p) { if (job.alive()) w1BuShow(job.box, w1BuWords().sending.replace('{p}', String(p)), []); };
+      show(0); x.upload.onprogress = function (e) { if (e.lengthComputable) show(Math.min(100, Math.floor(e.loaded * 100 / e.total))); };
+      x.onload = function () { res(new Response(x.responseText, { status: x.status })); };
+      x.onerror = x.onabort = function () { rej(new TypeError('network')); };
+      x.send(init.body);
+    });
+  };
+  document.addEventListener('click', function (e) {
+    const f = e.target;
+    if (W1_BU.flag && f && f.type === 'file' && /video\/mp4/.test(f.accept) && f.closest('#w1-cc-panel, [data-card="attach_request"]')) f.accept = '';   // some video kinds are not "video/..." to the browser: the server's list decides after the choice
+  }, true);
+  async function big(file, box, alive, say, run) {
+    if (W1_BU.job) { say(w1BuWords().other); return null; }   // one at a time
+    const job = W1_BU.job = { file: null, piece: 0, box: box, alive: alive, say: say }; const was = M.maxVideoMB; const wasPhoto = M.maxImageMB;
+    try {
+      const l = await w1BuLimits();
+      if (!alive()) return null;
+      if (!l) return await run(file);
+      const T = w1BuWords(); const ext = String(file.name || '').split('.').pop().toLowerCase();
+      // which way a file goes comes from the server's lists: a kind it lists as video (a GIF, say) goes as video
+      const listed = l.video.types.indexOf(ext) >= 0;
+      if (/^image\//.test(file.type) && !listed) {   // a photo goes the usual way; only the limit is the server's (null = Facebook answers)
+        if (l.image && l.image.maxBytes !== undefined) M.maxImageMB = l.image.maxBytes === null ? Infinity : Number(l.image.maxBytes) / 1048576;
+        return await run(file);
+      }
+      if (!listed) { say(T.type); return null; }
+      const max = l.video.maxBytes === null ? Infinity : Number(l.video.maxBytes);
+      if (file.size > max) { say(T.big.replace('{size}', Math.ceil(file.size / 1048576 * 10) / 10).replace('{max}', Math.floor(max / 1048576))); return null; }
+      // the usual screens know mp4 and mov by their type: any other video kind is handed to them under that label, with its own name
+      const as = /^video\/(mp4|quicktime)$/.test(file.type) ? file : new File([file], file.name, { type: 'video/mp4' });
+      job.file = as; job.piece = Number(l.pieceBytes); M.maxVideoMB = Infinity;
+      const got = await run(as);
+      if (!got && job.reason && alive()) say(job.reason);   // Meta's own reason for refusing the video
+      return got;
+    } finally { M.maxVideoMB = was; M.maxImageMB = wasPhoto; W1_BU.job = null; }
+  }
+  const agent = window.w1AaUpload;
+  window.w1AaUpload = async function (file, kind, msg) {
+    const args = Array.from(arguments); const self = this; const run = function (f) { if (f) args[0] = f; return agent.apply(self, args); };
+    if (!W1_BU.flag) return run();
+    return big(file, function () { return msg; }, function () { return msg.isConnected; }, function (t) { msg.className = 'w1at-msg bad'; msg.textContent = t; }, run);
+  };
+  const chat = window.w1CcUpload;
+  window.w1CcUpload = async function (f) {
+    const args = arguments; const self = this; const run = function () { return chat.apply(self, args); };
+    const file = f && f.files && f.files[0];
+    if (!W1_BU.flag || !file || W1_CC.busy) return run();
+    const at = W1_CC.run || 0;
+    const kept = function (as) { return chat.call(self, { files: [as] }); };   // the input may be cleared while the server is asked
+    return big(file, function () { return document.getElementById('w1-cc-media-state'); }, function () { return (W1_CC.run || 0) === at; }, w1CcMediaMsg, kept);
+  };
+})();
+</script>
+<!-- w1-big-upload:js:end -->
+<!-- w1-ad-many:js:start - several files in one ad on the Ads screen, and one Confirm for a separate ad each. Behind W1_MF (OFF) and the server's manyFiles. -->
+<script>
+const W1_AM = { many: false, items: [], plan: null, max: 10, tried: null, sending: false };
+const W1_AM_TEXT = {
+  en: { stopped: 'It did not finish, or no clear answer came. Check Ads Manager before you try again.', turnAll: 'Turn on switches on all {n} ads.', send: 'Send these files', remove: 'Remove', max: 'At most 10 files.', failed: 'Fix or remove the file that failed.', all: 'Create all, paused', confirm: 'Confirm', cancel: 'Cancel', campaign: 'Campaign', adset: 'Ad set', ad: 'Ad', perDay: 'Most per day', cap: 'Daily limit', done: 'Everything was made, and it is paused.' },
+  ar: { stopped: '\u0644\u0645 \u064a\u0643\u062a\u0645\u0644 \u0627\u0644\u0623\u0645\u0631 \u0623\u0648 \u0644\u0645 \u064a\u0635\u0644 \u0631\u062f \u0648\u0627\u0636\u062d. \u062a\u062d\u0642\u0651\u0642 \u0645\u0646 \u0645\u062f\u064a\u0631 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062a \u0642\u0628\u0644 \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.', turnAll: '\u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u064a\u0634\u063a\u0651\u0644 \u0643\u0644 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u0627\u062a ({n}).', send: '\u0625\u0631\u0633\u0627\u0644 \u0647\u0630\u0647 \u0627\u0644\u0645\u0644\u0641\u0627\u062a', remove: '\u0625\u0632\u0627\u0644\u0629', max: '10 \u0645\u0644\u0641\u0627\u062a \u0643\u062d\u062f \u0623\u0642\u0635\u0649.', failed: '\u0623\u0635\u0644\u062d \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0630\u064a \u0641\u0634\u0644 \u0623\u0648 \u0623\u0632\u0644\u0647.', all: '\u0623\u0646\u0634\u0626 \u0627\u0644\u0643\u0644\u060c \u0645\u062a\u0648\u0642\u0641\u064b\u0627', confirm: '\u062a\u0623\u0643\u064a\u062f', cancel: '\u0625\u0644\u063a\u0627\u0621', campaign: '\u0627\u0644\u062d\u0645\u0644\u0629', adset: '\u0627\u0644\u0645\u062c\u0645\u0648\u0639\u0629 \u0627\u0644\u0625\u0639\u0644\u0627\u0646\u064a\u0629', ad: '\u0627\u0644\u0625\u0639\u0644\u0627\u0646', perDay: '\u0627\u0644\u0623\u0642\u0635\u0649 \u064a\u0648\u0645\u064a\u064b\u0627', cap: '\u0627\u0644\u062d\u062f \u0627\u0644\u064a\u0648\u0645\u064a', done: '\u062a\u0645 \u0625\u0646\u0634\u0627\u0621 \u0643\u0644 \u0634\u064a\u0621\u060c \u0648\u0647\u0648 \u0645\u062a\u0648\u0642\u0641.' },
+  es: { stopped: 'No termin\u00f3, o no lleg\u00f3 una respuesta clara. Revisa el Administrador de anuncios antes de volver a intentarlo.', turnAll: 'Activar enciende los {n} anuncios.', send: 'Enviar estos archivos', remove: 'Quitar', max: 'Como m\u00e1ximo 10 archivos.', failed: 'Corrige o quita el archivo que fall\u00f3.', all: 'Crear todo, en pausa', confirm: 'Confirmar', cancel: 'Cancelar', campaign: 'Campa\u00f1a', adset: 'Conjunto de anuncios', ad: 'Anuncio', perDay: 'M\u00e1ximo por d\u00eda', cap: 'L\u00edmite diario', done: 'Se cre\u00f3 todo y est\u00e1 en pausa.' },
+  fr: { stopped: 'Cela n\u2019a pas abouti, ou aucune r\u00e9ponse claire n\u2019est arriv\u00e9e. V\u00e9rifiez le Gestionnaire de publicit\u00e9s avant de r\u00e9essayer.', turnAll: 'Activer allume les {n} publicit\u00e9s.', send: 'Envoyer ces fichiers', remove: 'Retirer', max: '10 fichiers au maximum.', failed: 'Corrigez ou retirez le fichier en \u00e9chec.', all: 'Tout cr\u00e9er, en pause', confirm: 'Confirmer', cancel: 'Annuler', campaign: 'Campagne', adset: 'Ensemble de publicit\u00e9s', ad: 'Publicit\u00e9', perDay: 'Maximum par jour', cap: 'Limite quotidienne', done: 'Tout a \u00e9t\u00e9 cr\u00e9\u00e9, en pause.' },
+  tr: { stopped: '\u0130\u015flem bitmedi ya da net bir yan\u0131t gelmedi. Yeniden denemeden \u00f6nce Reklam Y\u00f6neticisi\u2019ni kontrol edin.', turnAll: 'A\u00e7mak {n} reklam\u0131n t\u00fcm\u00fcn\u00fc a\u00e7ar.', send: 'Bu dosyalar\u0131 g\u00f6nder', remove: 'Kald\u0131r', max: 'En fazla 10 dosya.', failed: 'Ba\u015far\u0131s\u0131z dosyay\u0131 d\u00fczeltin veya kald\u0131r\u0131n.', all: 'Hepsini duraklat\u0131lm\u0131\u015f olu\u015ftur', confirm: 'Onayla', cancel: '\u0130ptal', campaign: 'Kampanya', adset: 'Reklam seti', ad: 'Reklam', perDay: 'G\u00fcnl\u00fck en fazla', cap: 'G\u00fcnl\u00fck s\u0131n\u0131r', done: 'Hepsi olu\u015fturuldu ve duraklat\u0131ld\u0131.' },
+};
+function w1AmWords() { return W1_AM_TEXT[typeof currentLang === 'string' ? currentLang : 'en'] || W1_AM_TEXT.en; }
+function w1AmOn() { return W1_MF.flag === true && W1_AM.many; }
+function w1AmClear() { W1_AM.items.forEach(function (i) { URL.revokeObjectURL(i.url); }); W1_AM.items = []; W1_AM.plan = null; }
+function w1AmSeparate() { const d = W1_CC.draft; return !!(w1AmOn() && W1_CC.summary && d && d.filesAs === 'separate' && Array.isArray(d.moreFiles) && d.moreFiles.length); }
+// The chosen files, each with a small preview, its own state and a way to take it out.
+function w1AmList() {
+  const area = document.getElementById('w1-cc-area'); if (!area) return;
+  let box = document.getElementById('w1am-list'); if (!box) { box = w1CcEl('div', '', 'margin-top:8px;'); box.id = 'w1am-list'; area.appendChild(box); }
+  box.textContent = ''; const T = w1AmWords();
+  W1_AM.items.forEach(function (it, i) {
+    const row = w1CcEl('div', '', 'display:flex;gap:8px;align-items:center;margin-top:4px;'); row.className = 'w1am-item';
+    const m = document.createElement(it.video ? 'video' : 'img'); m.src = it.url; if (it.video) { m.muted = true; m.preload = 'metadata'; } else m.alt = ''; m.style.cssText = 'width:52px;height:52px;object-fit:cover;border-radius:8px;flex:0 0 auto;'; row.appendChild(m);
+    const mid = w1CcEl('div', '', 'min-width:0;flex:1;font-size:12.5px;overflow-wrap:anywhere;'); mid.appendChild(w1CcEl('div', it.file.name)); mid.appendChild(it.state); row.appendChild(mid);
+    const x = w1CcBtn('\u2715', function () { if (W1_CC.busy) return; URL.revokeObjectURL(it.url); W1_AM.items.splice(i, 1); w1AmList(); }); x.setAttribute('aria-label', T.remove); row.appendChild(x); box.appendChild(row);
+  });
+  if (W1_AM.items.length) { const send = w1CcBtn(T.send, function () { w1AmSend(); }); send.dataset.w1am = 'send'; box.appendChild(send); }
+}
+async function w1AmSend() {
+  if (W1_CC.busy || !W1_AM.items.length) return; const run = W1_CC.run || 0; const F = W1_CC_FIELDS;
+  const q = W1_CC.q; W1_CC.busy = true; W1_AM.sending = true;
+  try {
+    for (const it of W1_AM.items.slice()) {
+      if (it.id) continue;
+      const id = await w1AaUpload(it.file, '', it.state);   // the same upload as everywhere: size, progress, Cancel, "processing"
+      if ((W1_CC.run || 0) !== run) return;
+      if (!id) { w1CcMediaMsg(w1AmWords().failed); return; }
+      it.id = id; it.state.textContent = '\u2713';
+    }
+  } finally { if (W1_AM.sending) { W1_CC.busy = false; W1_AM.sending = false; } }   // closed or not; a new chat already released it
+  const list = W1_AM.items.map(function (it) { return { id: it.id, kind: it.video ? F.upKindVideo : 'image' }; });
+  const names = W1_AM.items.map(function (it) { return it.file.name; }).join(', ');
+  const bubble = { who: 'you', text: names }; W1_CC.log.push(bubble);
+  const one = list.length === 1;
+  await w1CcTurn(W1_CC_DOOR.actions.answer, { [F.key]: one ? W1_CC_DOOR.mediaKey : 'files', [F.value]: one ? list[0] : list }, bubble);
+  if ((W1_CC.run || 0) !== run) return;
+  if (W1_CC.draft && W1_CC.draft.media && W1_CC.draft.media.id === list[0].id) { w1AmClear(); w1CcDraw(); }
+  else if (!W1_CC.q) { W1_CC.q = q; w1CcDraw(); }   // the answer did not get through: the files stay, already uploaded
+}
+// What was already sent, kept for this exact draft (also when the screen is closed before the answer comes).
+function w1AmTried() { return W1_AM.tried && W1_AM.tried.key === JSON.stringify(W1_CC.draft) ? W1_AM.tried : null; }
+// One ad per file cannot be made step by step: one Confirm on the changes door makes the campaign, the ad set and every ad, all paused.
+function w1AmDrawChain() {
+  const host = document.getElementById('w1-cc-steps'); if (!host) return; const T = w1AmWords(); const t = w1AmTried();
+  if (t) {   // one Confirm was already sent for exactly this ad: it is never offered again
+    if (t.ok) { const n = w1CcEl('div', T.turnAll.replace('{n}', t.ads), 'font-size:13.5px;font-weight:600;margin-top:6px;'); n.id = 'w1am-turnall'; host.appendChild(n); return; }
+    host.textContent = ''; const stop = w1CcEl('div', T.stopped, 'font-size:13.5px;margin-top:6px;'); stop.id = 'w1am-stopped'; host.appendChild(stop);
+    if (W1_CC.created.length) host.appendChild(w1CcBtn(W1_CC_TEXT.removeMade, function () { w1CcRemoveMade(); }));
+    return;
+  }
+  if (W1_CC.steps.campaign !== 'todo') return;
+  host.textContent = ''; const p = W1_AM.plan;
+  if (!p) { const b = w1CcBtn(T.all, function () { w1AmPrepare(); }); b.dataset.w1am = 'all'; b.disabled = !!W1_CC.summary.noLimit; host.appendChild(b); return; }
+  const s = p.summary; const cur = w1CcStr(s.currency); const box = w1CcEl('div', '', 'border:1px solid var(--border);border-radius:10px;padding:10px;'); box.id = 'w1am-plan';
+  (Array.isArray(s.steps) ? s.steps : []).forEach(function (st) { const money = w1CcNum(st.dailyBudget, cur); box.appendChild(w1CcEl('div', (T[st.level] || st.level) + ': ' + w1CcStr(st.name) + (money ? ' - ' + money : ''), 'font-size:13.5px;margin-top:2px;')); });
+  [[T.perDay, s.maxDailyAmount], [T.cap, s.dailyCap]].forEach(function (k) { const v = w1CcNum(k[1], cur); if (v) box.appendChild(w1CcEl('div', k[0] + ': ' + v, 'font-size:14px;font-weight:600;')); });
+  (Array.isArray(s.warnings) ? s.warnings : []).forEach(function (l) { if (w1CcStr(l)) box.appendChild(w1CcEl('div', l, 'font-size:12.5px;margin-top:4px;')); });
+  const go = w1CcBtn(T.confirm, function () { w1AmConfirm(); }); go.dataset.w1am = 'confirm'; box.appendChild(go);
+  box.appendChild(w1CcBtn(T.cancel, function () { W1_AM.plan = null; w1CcDraw(); }));
+  host.appendChild(box);
+}
+async function w1AmPrepare() {
+  if (W1_CC.busy) return; const F = W1_CC_FIELDS; const run = W1_CC.run || 0; const change = { [F.draftArg]: W1_CC.draft }; W1_CC.busy = true;
+  try {
+    const r = await w1CcPost('prepare_chain', { [F.change]: change }, W1_CC_DOOR.changesUrl);
+    if ((W1_CC.run || 0) !== run) return;
+    if (r.ok !== true || !w1CcStr(r[F.token]) || !r.summary) { w1CcPush('us', w1CcErrorText(r.ok === true ? { code: 'failed' } : r)); w1CcDraw(); return; }
+    W1_AM.plan = { token: r[F.token], change: change, summary: r.summary }; w1CcDraw();
+  } finally { W1_CC.busy = false; }
+}
+// ONE call per tap: the plan is dropped first, whatever the answer.
+async function w1AmConfirm() {
+  if (W1_CC.busy || !W1_AM.plan || w1AmTried()) return; const F = W1_CC_FIELDS; const p = W1_AM.plan; const run = W1_CC.run || 0; W1_AM.plan = null; W1_CC.busy = true;
+  const d = p.change[F.draftArg]; const t = W1_AM.tried = { key: JSON.stringify(d), ok: false, ads: 1 + d.moreFiles.length, made: [] };
+  try {
+    const r = await w1CcPost('confirm_chain', { [F.token]: p.token, [F.change]: p.change }, W1_CC_DOOR.changesUrl);
+    t.ok = r.ok === true && r.status === 'done' && r.verified === true;
+    // the campaign is what is turned on and what is removed: removing it takes everything under it
+    t.made = (Array.isArray(t.ok ? r.steps : r.done) ? (t.ok ? r.steps : r.done) : []).filter(function (m) { return m && m.id && m.level === 'campaign'; }).map(function (m) { return { kind: m.level, id: String(m.id) }; });
+    if ((W1_CC.run || 0) !== run && !w1AmTried()) return;
+    w1AmApply();
+    w1CcPush('us', t.ok ? w1AmWords().done : w1CcErrorText(r.ok === true ? { code: 'unverified' } : r));
+  } finally { W1_CC.busy = false; }
+  w1CcDraw();
+}
+function w1AmApply() {
+  const t = w1AmTried(); if (!t || !W1_CC.summary || !W1_CC.steps) return;
+  if (t.made.length && !W1_CC.created.length && !t.removed) W1_CC.created = t.made.slice();
+  if (t.ok) { W1_CC.steps.campaign = 'done'; W1_CC.steps.adset = 'done'; W1_CC.steps.ad = 'done'; }
+}
+(function () {
+  const remove = window.w1CcRemoveMade; const handle = window.w1CcHandle; const draw = window.w1CcDraw; const reset = window.w1CcReset; const upload = window.w1CcUpload;
+  window.w1CcHandle = function (r) { W1_AM.many = !!r && r.manyFiles === true; return handle.apply(this, arguments); };
+  window.w1CcReset = function () { w1AmClear(); if (W1_AM.sending) { W1_AM.sending = false; W1_CC.busy = false; } return reset.apply(this, arguments); };
+  window.w1CcRemoveMade = function () { const t = w1AmTried(); if (t) t.removed = true; return remove.apply(this, arguments); };
+  window.w1CcDraw = function () {
+    if (w1AmSeparate()) w1AmApply();
+    const out = draw.apply(this, arguments);
+    if (w1AmOn() && W1_CC.q && W1_CC.q.kind === 'media') { const f = document.getElementById('w1-cc-file'); if (f) f.multiple = true; if (W1_AM.items.length) w1AmList(); }
+    if (w1AmSeparate()) w1AmDrawChain();
+    return out;
+  };
+  window.w1CcUpload = function (f) {
+    const files = f && f.files ? Array.from(f.files) : [];
+    if (!w1AmOn() || W1_CC.busy || (files.length < 2 && !W1_AM.items.length) || !files.length) return upload.apply(this, arguments);
+    for (const file of files) {
+      if (W1_AM.items.length >= W1_AM.max) { w1CcMediaMsg(w1AmWords().max); break; }
+      if (!(typeof W1_BU === 'object' && W1_BU.flag) && !/^(image\/(jpeg|png)|video\/(mp4|quicktime))$/.test(file.type)) { w1CcMediaMsg(W1_CC_TEXT.mediaBad); continue; }   // with big upload on, the server's lists decide
+      W1_AM.items.push({ file: file, url: URL.createObjectURL(file), video: !/^image\/(jpeg|png)$/.test(file.type), id: null, state: w1CcEl('div', '') });
+    }
+    w1AmList(); return Promise.resolve();
+  };
+})();
+</script>
+<!-- w1-ad-many:js:end -->
 </body>
 </html>
