@@ -121,3 +121,10 @@ test('the chat is changed while the Agent answers and the Agent is off: the file
   await stage(x, 'image', 'a.png', 'image/png', 'Hi'); const d = send(x); await x.page.waitForTimeout(400); await x.page.evaluate(() => { activeConversationId = 'c2'; document.getElementById('bc-messages').innerHTML = ''; window.__go(); }); await d;
   assert.deepEqual([x.turns.length, x.sent.length], [1, 0]); assert.match(await x.page.locator('#bc-messages').innerText(), /the chat was changed/); assert.equal(await x.page.evaluate(() => document.getElementById('bc-send-btn').disabled), false); assert.deepEqual(x.errors, []); await x.page.close();
 });
+
+test('a long name keeps its ending, and a saved message with two files shows no path', { skip }, async () => {
+  const x = await open({}); await stage(x, 'image', 'a'.repeat(130) + '.jpg', 'image/jpeg', 'Make an ad'); await send(x);
+  const name = x.files[0].fileName; assert.ok(name.length <= 100 && name.endsWith('.jpg'), name); assert.deepEqual(x.errors, []); await x.page.close();
+  const y = await open({}); await reopen(y, [row('A\nmedia ref web_s1/inbox-answers/1-a (picture)\nfile name: a.png\nmedia ref web_s1/inbox-answers/2-a (picture)\nfile name: c.png')]);
+  assert.doesNotMatch(await bubble(y).innerText(), /media ref|file name|web_s1/); assert.deepEqual(y.errors, []); await y.page.close();
+});

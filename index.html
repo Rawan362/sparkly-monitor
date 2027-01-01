@@ -29562,6 +29562,9 @@ const W1_PC = { flag: false };
 const W1_PC_KINDS = { image: 'picture', video: 'video', document: 'file' };
 const W1_PC_REF = /(?:^|\n)media ref (\S+) \((picture|video|voice|file)\)(?:\nfile name: ([^\n]*))?\s*$/;
 function w1PcType(f) { const t = String(f.mimeType || '').split(';')[0].trim().toLowerCase(); return t && t !== 'application/octet-stream' ? t : W1_AF_DOCS[(/\.([a-z0-9]+)$/i.exec(f.fileName || '') || ['', ''])[1].toLowerCase()] || ''; }
+// The server cuts a long name at 100 characters. The name is shortened here and keeps its ending, so a picture stays a picture.
+const W1_PC_ENDINGS = { 'image/jpeg': '.jpg', 'image/png': '.png', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'application/pdf': '.pdf' };
+function w1PcName(f) { const n = String(f.fileName || 'file'); const had = (/\.[a-z0-9]{1,5}$/i.exec(n) || [''])[0]; return n.slice(0, n.length - had.length).slice(0, 90) + (had || W1_PC_ENDINGS[w1PcType(f)] || ''); }
 // A type the Seller Files page does not take (for example a table as CSV) goes the older way.
 function w1PcTakes(f) { return !!(W1_PC.flag && W1_AF_KINDS.file.types.indexOf(w1PcType(f)) >= 0); }
 // The chat was changed meanwhile: the file never goes into another chat, and it is said.
@@ -29573,7 +29576,7 @@ async function w1PcAdd(body, f, text, wrap) {
   if (!f.saved) {
     try {
       const blob = await w1AmBlob(f.dataUrl); if (blob.size > W1_AF_PURPOSES.inbox_answer.max * W1_AF_MB) { w1AmFailed(wrap, text, f, 'big'); return false; }
-      f.saved = await w1AfUpload(new File([blob], f.fileName || 'file', { type: w1PcType(f) }), 'inbox_answer', 'file');
+      f.saved = await w1AfUpload(new File([blob], w1PcName(f), { type: w1PcType(f) }), 'inbox_answer', 'file');
     } catch (e) { const m = e && e.message; w1AmFailed(wrap, text, f, m === W1_AF_TEXT.relogin ? m : 'notup'); return false; }
   }
   if (w1PcMoved(f, wrap)) return false;
@@ -29589,7 +29592,7 @@ function w1PcAnswer(r, f, text, wrap) {
 }
 // A saved message: the lines about the file are hidden and the file is drawn, only from the folder of this shop.
 function w1PcSaved(wrap, text) {
-  if (!W1_PC.flag) return false;
+  if (!W1_PC.flag || (text.match(/^media ref /gm) || []).length > 1) return false;   // several files: the ad-files display names them all
   const m = W1_PC_REF.exec(text); if (!m) return false; const kind = m[2] === 'picture' ? 'image' : m[2] === 'video' ? 'video' : 'document'; const own = ['/inbox-answers/', '/invoice-logo/'].some(function (d) { return m[1].indexOf(SELLER_CHAT_ID + d) === 0; }) && m[1].indexOf('..') < 0 && /^[A-Za-z0-9._\/-]+$/.test(m[1]);
   w1AmShow(wrap, text.slice(0, m.index).trim(), { kind: kind, name: (m[3] || '').trim() || w1AmT(kind === 'image' ? 'photo' : kind === 'video' ? 'video' : 'file'), url: own ? SUPABASE_URL + '/storage/v1/object/public/chat-media/' + m[1] : '' }); return true;
 }
