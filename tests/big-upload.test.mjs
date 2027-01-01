@@ -236,3 +236,34 @@ test('a video kind the browser does not call video goes as video when listed; Me
   assert.deepEqual(out, { id: null, text: 'Test reason from Meta.' });
   await x.page.close();
 });
+
+test('no clear answer from Facebook: the same piece goes again by itself, nothing is cancelled', { skip }, async () => {
+  const log = []; const x = await start(false); const answer = bigDoor(log, {}); let unsure = 1;
+  await x.page.evaluate(() => { W1_BU.flag = true; W1_BU.waitMs = 20; });
+  await x.page.route(await x.page.evaluate(() => W1_CC_DOOR.url), (route) => {
+    const b = route.request().postDataJSON(); const a = answer(b);
+    const j = b.action === 'video_piece' && b.offset === PIECE && unsure-- > 0 ? { ok: false, code: 'unconfirmed', message: 'Send the same piece again.' } : a.json;
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(j) });
+  });
+  await x.page.setInputFiles('[data-w1aa="file"]', VIDEO);
+  await x.page.waitForFunction(() => document.querySelector('#bc-messages .w1mf-sent'));
+  assert.deepEqual(log, ['video_start', 'piece@0:1000', 'piece@1000:1000', 'piece@1000:1000', 'piece@2000:500', 'video_finish']);
+  await x.page.close();
+});
+test('a piece as big as the real ones keeps its Cancel button and the percent of the whole video', { skip }, async () => {
+  const x = await start(false); const size = 3000000; let held = null;
+  await x.page.evaluate(() => { W1_BU.flag = true; });
+  await x.page.route(await x.page.evaluate(() => W1_CC_DOOR.url), (route) => {
+    const b = route.request().postDataJSON(); const ok = (j) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(j) });
+    if (b.action === 'upload_limits') return ok({ ok: true, pieceBytes: size, video: { types: ['mp4'], maxBytes: null }, image: {} });
+    if (b.action === 'video_start') return ok({ ok: true, upload: { sessionId: 's1', videoId: 'v1', start: 0, end: size } });
+    if (b.action === 'video_piece') { held = route; return; }   // stays unanswered: the screen is "sending"
+    return ok({ ok: true });
+  });
+  await x.page.setInputFiles('[data-w1aa="file"]', { name: 'big.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(size, 7) });
+  for (let i = 0; i < 100 && !held; i++) await x.page.waitForTimeout(100);
+  await x.page.waitForTimeout(200);
+  assert.equal(await x.page.locator('[data-w1bu="cancel"]').count(), 1);
+  assert.match(await cardText(x.page), /Uploading 0%/);
+  await x.page.close();
+});

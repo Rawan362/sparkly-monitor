@@ -163,3 +163,28 @@ test('closing the screen while files upload leaves nothing stuck', { skip }, asy
   assert.deepEqual(await page.evaluate(() => [W1_CC.busy, W1_AM.sending]), [false, false]);
   await page.close();
 });
+
+test('an old card makes nothing and a new one can be asked for; a lost answer never says nothing was changed', { skip }, async () => {
+  for (const [reply, again] of [[{ json: { ok: false, code: 'badToken' } }, true], [{ status: 502, json: {} }, false]]) {
+    const calls = [];
+    const { page } = await opened(door((b) => {
+      if (b.action === 'prepare_chain') return { json: { ok: true, confirmToken: 'tok', expiresAt: '2030-01-01T00:00:00Z', summary: { currency: 'USD', steps: [{ level: 'campaign', name: 'C' }] } } };
+      if (b.action === 'confirm_chain') return reply;
+      return { json: { ok: true } };
+    }), calls);
+    await flag(page); await page.click('text=New campaign'); await settle(page);
+    await page.setInputFiles('#w1-cc-file', [PNG('a.png'), PNG('b.png')]); await tap(page, 'Choose a file'); await settle(page);
+    await page.locator('[data-w1am="send"]').evaluate((e) => e.click()); await settle(page);
+    await tap(page, 'A separate ad each'); await settle(page);
+    await page.locator('[data-w1am="all"]').evaluate((e) => e.click()); await settle(page);
+    assert.match(await page.textContent('#w1am-plan'), /Valid until /);
+    await page.locator('[data-w1am="confirm"]').evaluate((e) => e.click()); await settle(page);
+    assert.equal(await page.locator('[data-w1am="all"]').count(), again ? 1 : 0);
+    if (!again) {
+      assert.doesNotMatch(await area(page), /Nothing was changed/);
+      assert.equal(await page.locator('#w1am-stopped').count(), 1);
+      assert.equal(await page.locator('#w1-cc-steps button', { hasText: 'Start again' }).count(), 1);
+    }
+    await page.close();
+  }
+});
