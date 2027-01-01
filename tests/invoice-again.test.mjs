@@ -16,7 +16,7 @@ let server; let browser; let base;
 test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const s = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); s.listen(0, '127.0.0.1', () => resolve(s)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 async function open(flag, opts) {
-  const o = opts || {}; const page = await browser.newPage({ viewport: { width: 420, height: 900 }, serviceWorkers: 'block' }); const calls = []; const reads = [];
+  const o = opts || {}; const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 420, height: 900 } }); const calls = []; const reads = [];
   await page.route('**/*', async (route) => {
     const u = route.request().url(); if (u.startsWith(base)) return route.continue();
     const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
@@ -100,4 +100,30 @@ test('ON: a gave-up order shows one send button; making switched off shows the t
   const b = await open(true, { rows, door: (x) => (x.action === 'list' ? list(x) : failed({ canRetry: false, confirmToken: null })) }); await show(b.page); assert.match(await box(b.page), /12\.5.*not available yet/s); assert.equal(await b.page.evaluate(() => document.querySelectorAll('#w1ina-box button').length), 0); await b.page.close();
   const c = await open(true, { rows, door: (x) => (x.action === 'list' ? list(x) : failed()) }); await c.page.evaluate(() => { currentLang = 'ar'; }); await show(c.page); assert.match(await box(c.page), /[\u0600-\u06ff]/); await c.page.close();
   const d = await open(true, { rows, door: () => ({ json: { ok: false, code: 'read_failed', message: 'x' } }) }); await d.page.evaluate(async () => { await loadOrders(); }); await d.page.waitForTimeout(300); assert.match(await d.page.evaluate(() => document.getElementById('orders-list').textContent), /Could not check for failed invoices/); await d.page.close();
+});
+const oldBox = (page) => page.evaluate(() => { const x = document.getElementById('w1sf-box'); return x ? getComputedStyle(x).display : 'gone'; });
+const waitingRows = (u) => (u.includes('/orders?') ? [Object.assign({}, ORDERS[0], { order_status: 'AWAITING_SHIPPING', shipping_cost: 2 })] : []);
+test('ON: a waiting order never gets the old send button back while the invoice is made, and its price can still be corrected', { skip }, async () => {
+  const { page } = await open(true, { rows: waitingRows, door: (b) => (b.action === 'list' ? list(b) : b.action === 'make' || b.shippingCost === 99 ? { json: { ok: true, state: 'in_progress' } } : failed()) });
+  await page.evaluate(() => { W1_INA.pollMs = 60000; }); await show(page); assert.ok(await page.evaluate(() => !!document.getElementById('w1ina-ship'))); await tap(page, 'Make invoice again'); await tap(page, 'Yes, make the invoice'); await page.waitForTimeout(300);
+  assert.match(await box(page), /being made/); assert.notEqual(await oldBox(page), 'block'); await page.close();
+});
+test('ON: a finished invoice never redraws the open order over what she typed, and leaving early drops the old mark', { skip }, async () => {
+  let made = false; const door = (b) => { if (b.action === 'list') return made ? { json: { ok: true, orders: [] } } : list(b); if (b.action === 'make') { made = true; return { json: { ok: true, state: 'in_progress' } }; } return made ? { json: { ok: true, state: 'made', invoiceUrl: null } } : failed(); };
+  const { page } = await open(true, { rows, door }); await page.evaluate(() => { W1_INA.pollMs = 600; }); await show(page); await tap(page, 'Make invoice again'); await tap(page, 'Yes, make the invoice');
+  await page.evaluate(() => { document.getElementById('order-detail-fields').appendChild(Object.assign(document.createElement('input'), { id: 'typed', value: '12' })); }); await page.waitForTimeout(1200);
+  assert.match(await box(page), /already sent/); assert.equal(await page.evaluate(() => document.getElementById('typed').value), '12');
+  await page.evaluate(() => { closeOrderDetail(); }); await page.waitForTimeout(400); assert.equal(await page.evaluate(() => document.querySelectorAll('#orders-list .w1ina-mark').length), 0); await page.close();
+});
+test('ON: a door that fails on her tap answers in words and does not hide failed invoices for a minute', { skip }, async () => {
+  let down = false; const { page } = await open(true, { rows, door: (b) => (down ? { status: 503, json: {} } : b.action === 'list' ? list(b) : failed({ canRetry: false, confirmToken: null, total: null, missing: [{ field: 'shipping', label: 'x' }] })) });
+  await show(page); down = true; await page.evaluate(() => { document.getElementById('w1ina-ship').value = '4'; }); await tap(page, 'Use this price'); await page.waitForTimeout(300); assert.match(await box(page), /could not be checked/);
+  down = false; await show(page); assert.match(await box(page), /Missing/); await page.close();
+});
+test('ON: cancelled meanwhile says why, and the door sentences follow the seller language', { skip }, async () => {
+  let n = 0; const closed = 'An invoice can be made again only while the order is still pending.';
+  const a = await open(true, { rows, door: (b) => (b.action === 'list' ? list(b) : b.action === 'make' ? { json: { ok: false, code: 'changed', message: 'x' } } : n++ ? { json: { ok: true, state: 'not_expected', reasonText: closed } } : failed()) });
+  await show(a.page); await tap(a.page, 'Make invoice again'); await tap(a.page, 'Yes, make the invoice'); await a.page.waitForTimeout(300); assert.equal(await box(a.page), closed); await a.page.close();
+  const b = await open(true, { rows, door: (x) => (x.action === 'list' ? list(x) : failed({ reasonText: closed, nextStep: '', shippingQuestion: 'The shipping price is 50 KWD, more than the items on this order (10 KWD). Are you sure?' })) });
+  await b.page.evaluate(() => { currentLang = 'es'; }); await show(b.page); assert.match(await box(b.page), /mientras el pedido siga pendiente.*El precio de env\u00edo es 50 KWD/s); await b.page.close();
 });
