@@ -28689,7 +28689,7 @@ w1OrRun = async function(action, extra, direct, emptyCodes) {
 const W1_DR = {
   flag: true, onMs: 300000, waitMs: 6000, on: {}, site: 'https://sparklly.site/',
   ask: ['seller-orders', 'seller-customers', 'seller-bot-settings', 'seller-chats', 'seller-small-writes', 'seller-business-chats', 'seller-business-messages', 'seller-notifications', 'seller-media', 'seller-agent', 'seller-product-writes', 'seller-chat-flags', 'seller-manage', 'seller-order-asks', 'shipping-carrier-api'],
-  rest: ['seller-orders-reads', 'seller-ads-read', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api', 'seller-device-link', 'seller-order-changes', 'shipping-reads', 'seller-inbox-cards', 'seller-ads-reports', 'seller-screen-words']
+  rest: ['seller-orders-reads', 'seller-ads-read', 'shipping-fees', 'seller-files', 'seller-customers-export', 'seller-ads', 'seller-ads-changes', 'seller-ads-connect', 'seller-ads-advisor', 'seller-ads-extras', 'seller-ads-setup', 'seller-ads-chat', 'seller-alerts', 'seller-delete-business', 'seller-own-row', 'seller-stock-invoices', 'seller-admin-reads', 'seller-business-read', 'seller-calling-settings', 'seller-call-detail', 'seller-chats-read', 'seller-counts', 'seller-debts-reads', 'seller-delivery-marks', 'seller-engine-reads', 'seller-error-log-reads', 'seller-inbox-read', 'seller-migrate', 'seller-reports', 'seller-sessions', 'seller-message-templates', 'seller-location', 'shipping-connect', 'admin-market-defaults', 'seller-market-defaults', 'seller-model-picker', 'seller-process-rules', 'connect-by-api', 'seller-device-link', 'seller-order-changes', 'shipping-reads', 'seller-inbox-cards', 'seller-ads-reports', 'seller-screen-words', 'shipping-stages']
 };
 const W1_DR_LOST = {
   en: 'No answer came back, so we do not know yet if this was saved. Reload and check before you try again.',
@@ -31654,5 +31654,140 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <!-- w1-tracking:js:end -->
+<!-- w1-steps:js:start - Order steps window: when an order goes to the shipping company by itself, and automatic sending (the shipping-stages door) -->
+<style>
+/* w1-steps:css:start */
+#w1stp-overlay { position: fixed; inset: 0; z-index: 9500; display: none; align-items: center; justify-content: center; background: var(--scrim, rgba(0,0,0,0.4)); padding: 16px; box-sizing: border-box; }
+#w1stp-overlay.open { display: flex; }
+#w1stp-box { width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; box-sizing: border-box; background: var(--card, var(--panel)); color: var(--text); border: 1px solid var(--line, var(--border)); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+#w1stp-head { display: flex; align-items: center; gap: 8px; }
+#w1stp-head h2 { flex: 1; margin: 0; font-size: 18px; }
+#w1stp-close, #w1stp-done, #w1stp-undo, #w1stp-box select, #w1stp-box input[type="checkbox"], .w1stp-btn { min-height: 44px; min-width: 44px; box-sizing: border-box; }
+#w1stp-box select { width: 100%; }
+#w1stp-box button, #w1stp-box select { color: var(--text); background: var(--panel); border: 1px solid var(--w1-edge, var(--border)); border-radius: 10px; font: inherit; font-size: 14px; padding: 8px 12px; cursor: pointer; }
+#w1stp-box input[type="checkbox"] { width: 22px; height: 22px; min-width: 22px; min-height: 22px; flex: none; }
+.w1stp-check span:first-of-type { flex: 1; }
+#w1stp-body, #w1stp-why { display: flex; flex-direction: column; gap: 12px; }
+.w1stp-field { display: flex; flex-direction: column; gap: 4px; }
+.w1stp-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.w1stp-sub { font-size: 12px; color: var(--text-muted); }
+#w1stp-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+#w1stp-note.err, .w1stp-warn { color: var(--danger, var(--text)); }
+.w1stp-warn { margin: 0; font-size: 13px; }
+#w1stp-example { margin: 0; }
+/* w1-steps:css:end */
+</style>
+<script>
+// POST /webhook/shipping-stages { token, action: 'get' | 'set', sendAfter?, autoSend? } (null puts a setting back to the platform default). The seller comes only from the login.
+// get -> { ok, settings, own, defaults, options, cannotWork? }; set -> { ok, settings, own, previous } or { ok:false, error, message }. Nothing is saved before the seller taps Save.
+// "Review before the invoice" (reviewBeforeInvoice) is not offered: the door saves it, but nothing in the product reads it yet.
+const W1_STP = { flag: false, seq: 0, opening: 0, at: 0, state: null, undo: null, busy: false, translated: false, rtl: false };
+const W1_STP_DOOR = { url: 'https://sparklly.site/webhook/shipping-stages' };
+const W1_STP_TEXT = {
+  title: 'Order steps', open: 'Order steps...', close: 'Close', done: 'Done', save: 'Save', undo: 'Undo', loading: 'Loading...', saved: 'Saved.', undone: 'Put back as it was.',
+  sendAfter: 'When does an order go to the shipping company by itself?', auto: 'Send orders to the shipping company automatically', def: 'Default', mine: 'Your choice',
+  noEffect: 'Note: the sending time only matters while automatic sending is on.', instead: 'Choose one of these instead:',
+  choice: { invoice_sent: 'When the invoice reaches the customer', invoice_approved: 'After the customer approves the invoice', seller_ok: 'After I approve (check first)', customer_yes: 'As soon as the customer says yes to the order', manual: 'Never by itself' },
+  example: { invoice_sent: 'The invoice is sent, and the order goes to the shipping company right away without waiting for the customer.', invoice_approved: 'The customer replies that the invoice is fine, then the order goes to the shipping company.', seller_ok: 'You look at the prepared order and approve it, then the order goes to the shipping company.', manual: 'You send each order to the shipping company yourself.' },
+  why: {
+    no_invoice: 'You chose to send no invoice, so an order that waits for the invoice would never go to the shipping company. Choose another time, or turn the invoice on again.',
+    customer_approval_not_stored: 'The app does not keep the approval of the invoice by the customer yet, so the order would wait and never go to the shipping company. Choose another time for now.',
+    seller_approval_not_stored: 'The app does not keep your OK for each order yet, so the order would wait and never go to the shipping company by itself. Choose another time for now.'
+  },
+  off: 'Order steps are not available yet. Please try again later.', noConnection: 'Could not reach the server. Check your internet connection and try again.', relogin: 'Please sign out and sign in again, then try once more.',
+  failed: 'The settings could not be loaded. Nothing was changed. Close this window and open it again in a minute.', unsure: 'No answer came back, so your change may or may not be saved. Close this window, open it again and look before you try twice.'
+};
+function w1StpEl(tag, text, cls, id) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; if (id) e.id = id; return e; }
+function w1StpNote(t, bad) { const n = document.getElementById('w1stp-note'); if (!n) return; n.textContent = t || ''; n.className = bad ? 'err' : ''; }
+async function w1StpCall(action, extra) {
+  const token = await getValidAuthToken(); if (!token) throw new Error(W1_STP_TEXT.relogin);
+  const lost = action === 'set' ? 'unsure' : 'noConnection';   // a change that got no answer may be saved
+  let r; try { r = await fetch(W1_STP_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_STP_TEXT[lost]); }
+  if (r.status === 503 || r.status === 404) throw new Error(W1_STP_TEXT.off);
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j.ok !== 'boolean') throw new Error(action === 'set' ? W1_STP_TEXT.unsure : W1_STP_TEXT.failed);
+  if (j.ok !== true) { if (j.error === 'not_available' || j.error === 'bad_action') throw new Error(W1_STP_TEXT.off); if (j.error === 'not_logged_in') throw new Error(W1_STP_TEXT.relogin); if (j.error === 'unsure') throw new Error(W1_STP_TEXT.unsure); throw new Error(typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_STP_TEXT.failed); }
+  return j;
+}
+function w1StpList(v) { return Array.isArray(v) ? v.slice(0, 12) : []; }
+// The choices to show: the door's own list, plus any extra choice it says works (no invoice: "as soon as the customer says yes"), plus the saved one.
+function w1StpChoices() {
+  const st = W1_STP.state; const all = []; const add = function (o) { if (o && typeof o.value === 'string' && !all.some(function (x) { return x.value === o.value; })) all.push(o); };
+  w1StpList(st.options).forEach(add); w1StpList(st.cannotWork).forEach(function (c) { w1StpList(c && c.choices).forEach(add); }); add({ value: (st.settings || {}).sendAfter }); return all;
+}
+// The seller's own words for a choice the app knows; otherwise exactly what the door sent.
+function w1StpWord(table, value, sent) { const mine = W1_STP_TEXT[table][value]; return String((W1_STP.translated && mine) || sent || mine || '').slice(0, 300); }
+function w1StpLabel(o) { return w1StpWord('choice', o.value, o.label) || o.value; }
+// Under the list: the example of the picked choice, or why it can never happen and what does work.
+function w1StpPicked() {
+  const sel = document.getElementById('w1stp-sendafter'); const ex = document.getElementById('w1stp-example'); const why = document.getElementById('w1stp-why'); if (!sel || !W1_STP.state) return;
+  const o = w1StpChoices().filter(function (x) { return x.value === sel.value; })[0] || {}; const bad = w1StpList(W1_STP.state.cannotWork).filter(function (c) { return c && c.value === sel.value; })[0];
+  ex.textContent = bad ? '' : w1StpWord('example', o.value, o.example); why.textContent = ''; why.style.display = bad ? '' : 'none'; if (!bad) return;
+  const t = w1StpEl('p', w1StpWord('why', bad.reason, bad.message), 'w1stp-warn'); why.appendChild(t);
+  const works = w1StpList(bad.choices).filter(function (c) { return c && typeof c.value === 'string'; }); if (!works.length) return;
+  why.appendChild(w1StpEl('span', W1_STP_TEXT.instead, 'w1stp-sub'));
+  works.forEach(function (c) { const b = w1StpEl('button', w1StpLabel(c), 'w1stp-btn'); b.type = 'button'; b.setAttribute('data-w1stp-choice', c.value); b.addEventListener('click', function () { sel.value = c.value; w1StpPicked(); sel.focus(); }); why.appendChild(b); });
+}
+function w1StpDraw() {
+  const st = W1_STP.state; if (!st) return; const s = st.settings || {}; const own = st.own || {};
+  const body = document.getElementById('w1stp-body'); if (!body) return; body.style.display = '';
+  const sel = document.getElementById('w1stp-sendafter'); sel.textContent = ''; w1StpChoices().forEach(function (o) { const op = document.createElement('option'); op.value = o.value; op.textContent = w1StpLabel(o).slice(0, 120); sel.appendChild(op); }); sel.value = s.sendAfter;
+  document.getElementById('w1stp-auto').checked = s.autoSend === true;
+  [['sendAfter', 'w1stp-sendafter-src'], ['autoSend', 'w1stp-auto-src']].forEach(function (p) { document.getElementById(p[1]).textContent = Object.prototype.hasOwnProperty.call(own, p[0]) ? W1_STP_TEXT.mine : W1_STP_TEXT.def; });
+  document.getElementById('w1stp-noeffect').style.display = s.autoSend !== true ? '' : 'none';
+  document.getElementById('w1stp-undo').style.display = W1_STP.undo ? '' : 'none';
+  w1StpPicked();
+}
+function w1StpBusy(on) { W1_STP.busy = on; ['w1stp-save', 'w1stp-undo'].forEach(function (id) { const b = document.getElementById(id); if (b) b.disabled = on; }); }
+async function w1StpLoad() { const seq = ++W1_STP.seq; w1StpNote(W1_STP_TEXT.loading, false); try { const j = await w1StpCall('get'); if (seq !== W1_STP.seq) return; W1_STP.state = j; w1StpNote('', false); w1StpDraw(); } catch (e) { if (seq !== W1_STP.seq) return; w1StpNote(e.message || W1_STP_TEXT.failed, true); } }
+// One change at a time. An answer that comes after the window was closed and opened again only reloads what is shown.
+async function w1StpWrite(patch, done) {
+  const turn = W1_STP.opening; w1StpBusy(true); w1StpNote(W1_STP_TEXT.loading, false);
+  try {
+    const j = await w1StpCall('set', patch); if (turn !== W1_STP.opening) { w1StpBusy(false); w1StpLoad(); return; }
+    done(j); const fresh = Object.assign({}, W1_STP.state, { settings: j.settings || {}, own: j.own || {} }); W1_STP.state = fresh; w1StpDraw();
+    w1StpNote(patch === W1_STP.lastUndo ? W1_STP_TEXT.undone : W1_STP_TEXT.saved, false);
+  } catch (e) { if (turn === W1_STP.opening) w1StpNote(e.message || W1_STP_TEXT.unsure, true); }
+  w1StpBusy(false);
+}
+function w1StpSave() {
+  if (W1_STP.busy || !W1_STP.state) return; const cur = W1_STP.state.settings || {}; const patch = {};
+  const sa = document.getElementById('w1stp-sendafter').value; const au = document.getElementById('w1stp-auto').checked;
+  if (sa && sa !== cur.sendAfter) patch.sendAfter = sa; if (au !== (cur.autoSend === true)) patch.autoSend = au;
+  if (!Object.keys(patch).length) { w1StpNote('', false); return; }
+  return w1StpWrite(patch, function (j) { const prev = j.previous && typeof j.previous === 'object' ? j.previous : {}; const undo = {}; Object.keys(patch).forEach(function (k) { undo[k] = Object.prototype.hasOwnProperty.call(prev, k) ? prev[k] : null; }); W1_STP.undo = undo; });
+}
+function w1StpUndo() { if (W1_STP.busy || !W1_STP.undo) return; W1_STP.lastUndo = W1_STP.undo; return w1StpWrite(W1_STP.undo, function () { W1_STP.undo = null; }); }
+function w1StpClose() { const o = document.getElementById('w1stp-overlay'); if (o) o.classList.remove('open'); W1_STP.seq++; W1_STP.opening++; }
+function w1StpBuild() {
+  const o = w1StpEl('div', '', '', 'w1stp-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1stp-title');
+  const box = w1StpEl('div', '', '', 'w1stp-box'); box.setAttribute('dir', W1_STP.rtl ? 'rtl' : 'ltr'); const head = w1StpEl('div', '', '', 'w1stp-head'); head.appendChild(w1StpEl('h2', W1_STP_TEXT.title, '', 'w1stp-title'));
+  const x = w1StpEl('button', '\u00d7', '', 'w1stp-close'); x.type = 'button'; x.setAttribute('aria-label', W1_STP_TEXT.close); x.addEventListener('click', w1StpClose); head.appendChild(x); box.appendChild(head);
+  const body = w1StpEl('div', '', '', 'w1stp-body'); body.style.display = 'none'; box.appendChild(body);
+  const f1 = w1StpEl('label', '', 'w1stp-field'); f1.appendChild(w1StpEl('span', W1_STP_TEXT.sendAfter)); const sel = document.createElement('select'); sel.id = 'w1stp-sendafter'; sel.addEventListener('change', w1StpPicked); f1.appendChild(sel); f1.appendChild(w1StpEl('span', '', 'w1stp-sub', 'w1stp-sendafter-src')); body.appendChild(f1);
+  body.appendChild(w1StpEl('p', '', 'w1stp-sub', 'w1stp-example')); const why = w1StpEl('div', '', '', 'w1stp-why'); why.setAttribute('role', 'alert'); why.style.display = 'none'; body.appendChild(why);
+  const l = w1StpEl('label', '', 'w1stp-check'); const c = document.createElement('input'); c.type = 'checkbox'; c.id = 'w1stp-auto'; l.appendChild(c); l.appendChild(w1StpEl('span', W1_STP_TEXT.auto)); l.appendChild(w1StpEl('span', '', 'w1stp-sub', 'w1stp-auto-src')); body.appendChild(l);
+  const ne = w1StpEl('p', W1_STP_TEXT.noEffect, 'w1stp-sub', 'w1stp-noeffect'); ne.style.display = 'none'; body.appendChild(ne);
+  const sv = w1StpEl('button', W1_STP_TEXT.save, 'w1stp-btn', 'w1stp-save'); sv.type = 'button'; sv.disabled = W1_STP.busy; sv.addEventListener('click', w1StpSave); body.appendChild(sv);
+  const un = w1StpEl('button', W1_STP_TEXT.undo, 'w1stp-btn', 'w1stp-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1StpUndo); body.appendChild(un);
+  const note = w1StpEl('p', '', '', 'w1stp-note'); note.setAttribute('role', 'status'); box.appendChild(note);
+  const d = w1StpEl('button', W1_STP_TEXT.done, 'w1stp-btn', 'w1stp-done'); d.type = 'button'; d.addEventListener('click', w1StpClose); box.appendChild(d);
+  o.appendChild(box); o.addEventListener('mousedown', function (ev) { if (ev.target === o) ev.preventDefault(); }); o.addEventListener('click', function (ev) { if (ev.target === o && !(Date.now() - W1_STP.at < 500)) w1StpClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1StpClose(); }); document.body.appendChild(o);
+}
+async function w1StpOpen() {
+  if (!W1_STP.flag) return; const turn = ++W1_STP.opening; W1_STP.at = Date.now(); W1_STP.undo = null; W1_STP.state = null;
+  const show = function () { const was = document.getElementById('w1stp-overlay'); if (was) was.remove(); w1StpBuild(); document.getElementById('w1stp-overlay').classList.add('open'); document.getElementById('w1stp-close').focus(); };
+  show(); w1StpNote(W1_STP_TEXT.loading, false);   // something on screen at once; Close cancels
+  const w = await w1Words({ stp: W1_STP_TEXT }); if (turn !== W1_STP.opening) return; W1_STP.translated = w.translated; W1_STP.rtl = w.rtl;
+  const row = document.getElementById('w1stp-entry'); if (row) row.firstChild.textContent = W1_STP_TEXT.open;
+  show(); w1StpLoad();
+}
+window.w1StpOpen = w1StpOpen;
+document.addEventListener('DOMContentLoaded', function () {
+  if (!W1_STP.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
+  const b = w1StpEl('div', '', 'settings-row', 'w1stp-entry'); b.appendChild(w1StpEl('span', W1_STP_TEXT.open)); b.addEventListener('click', w1StpOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, function () { return { stp: W1_STP_TEXT }; }, function () { return W1_STP_TEXT.open; }, 'w1stp-overlay');
+});
+</script>
+<!-- w1-steps:js:end -->
 </body>
 </html>
