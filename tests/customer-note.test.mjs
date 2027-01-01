@@ -41,7 +41,7 @@ function door(s, a) {
 }
 // An empty question (no action) is the app asking whether the door is on; it changes nothing and is not counted.
 async function open(flag, handler) {
-  const page = await browser.newPage({ viewport: { width: 400, height: 850 } }); const calls = [];
+  const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 400, height: 850 } }); const calls = [];
   await page.route('**/*', (route) => {
     const q = route.request(); const u = q.url(); if (u.startsWith(base)) return route.continue();
     const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }; if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h });
@@ -80,7 +80,7 @@ test('ON: Delete asks first; Keep sends nothing; Yes deletes and can be undone',
 test('ON: a refusal shows the words of the door and keeps what was typed; "changed" offers Load again', { skip }, async () => {
   const d = door('a', 'b'); const { page } = await open(true, d); await show(page); await type(page, 'sellerNote', 'price 5'); await tap(page, 'save'); assert.equal(await msg(page), 'Test: no prices here.'); assert.equal(await val(page, 'sellerNote'), 'price 5'); assert.equal(await has(page, 'again'), false);
   d({ action: 'memorySave', digest: 'd1', aiNote: 'new from AI' }); await type(page, 'sellerNote', 'c'); await tap(page, 'save'); assert.equal(await msg(page), 'Test: it changed.'); assert.equal(await val(page, 'sellerNote'), 'c');
-  await tap(page, 'again'); assert.equal(await val(page, 'aiNote'), 'new from AI'); assert.equal(await val(page, 'sellerNote'), 'a'); await page.close();
+  await tap(page, 'again'); assert.equal(await val(page, 'aiNote'), 'new from AI'); assert.equal(await val(page, 'sellerNote'), 'c'); assert.match(await msg(page), /still in the box/); await tap(page, 'use'); assert.equal(await val(page, 'sellerNote'), 'a'); await page.close();
 });
 test('ON: a failed read offers Load again and nothing to save; a lost answer is never called saved or unchanged', { skip }, async () => {
   let bad = true; const d = door('a', 'b'); const a = await open(true, (b) => (bad ? { json: { ok: false, error: 'read_failed', message: 'Test: not read.' } } : d(b))); await show(a.page); assert.equal(await msg(a.page), 'Test: not read.'); assert.equal(await has(a.page, 'save'), false); bad = false; await tap(a.page, 'again'); assert.equal(await val(a.page, 'aiNote'), 'b'); await a.page.close();
@@ -115,4 +115,28 @@ test('ON: with the shared words helper the box uses the words of the seller and 
   await page.evaluate(() => { window.w1Words = async function (tables) { tables.cnm.save = 'T-save'; return { translated: true, rtl: true }; }; }); await show(page);
   assert.equal(await page.evaluate(() => document.querySelector('[data-w1cnm="save"]').textContent), 'T-save'); assert.equal(await page.evaluate(() => document.getElementById('w1cnm').dir), 'rtl');
   await type(page, 'aiNote', 'z'); await tap(page, 'save'); assert.equal(await msg(page), 'Test: not sure it was saved.'); assert.ok(await has(page, 'again')); await page.close();
+});
+// A save that answers only when the test lets it, so the seller can act while it is on its way.
+const hold = (page) => page.evaluate(() => { const real = w1CnmCall; window.release = null; w1CnmCall = async function (a, x) { const r = await real(a, x); if (a === 'save') await new Promise((ok) => { window.release = ok; }); return r; }; });
+const release = async (page) => { await page.evaluate(() => window.release()); await page.waitForTimeout(400); };
+test('ON: nothing can be typed over while a save runs; another customer can still be saved; the same one is told to wait', { skip }, async () => {
+  const { page, calls } = await open(true, door('a', 'b')); await show(page); await hold(page); await type(page, 'sellerNote', 'first'); await tap(page, 'save');
+  assert.equal(await page.evaluate(() => document.getElementById('w1cnm-sellerNote').readOnly), true); await tap(page, 'save'); assert.match(await msg(page), /Still saving/);
+  await show(page); assert.equal(await msg(page), 'Saving...'); const first = await page.evaluate(() => { window.first = window.release; return true; }); assert.ok(first);
+  await show(page, '10000000002'); await type(page, 'sellerNote', 'for the second'); await tap(page, 'save'); assert.equal(calls.filter((c) => c.action === 'memorySave').length, 2);
+  await show(page); await page.evaluate(() => window.first()); await page.waitForTimeout(400); assert.equal(await msg(page), 'Saved.'); assert.equal(await page.evaluate(() => document.getElementById('w1cnm-sellerNote').readOnly), false); await page.close();
+});
+test('ON: a refusal that arrives after the seller left is said when the customer is opened again', { skip }, async () => {
+  const { page } = await open(true, door('a', 'b')); await show(page); await hold(page); await type(page, 'sellerNote', 'price 5'); await tap(page, 'save');
+  await page.evaluate(() => closeProfile()); await release(page); await show(page); assert.equal(await msg(page), 'Not saved: Test: no prices here.'); assert.equal(await val(page, 'sellerNote'), 'price 5'); await page.close();
+});
+test('ON: typed text survives a change by the AI, an Undo and a lost re-read', { skip }, async () => {
+  const d = door('a', 'b'); let off = false; const { page } = await open(true, (b) => (off && b.action === 'memoryGet' ? { status: 502 } : d(b))); await show(page);
+  await type(page, 'sellerNote', 'long typed text'); await page.evaluate(() => closeProfile()); d({ action: 'memorySave', digest: 'd1', aiNote: 'new from AI' }); await show(page);
+  assert.equal(await val(page, 'sellerNote'), 'long typed text'); assert.match(await msg(page), /still in the box/);
+  await tap(page, 'save'); await type(page, 'sellerNote', 'newer words'); await tap(page, 'undo'); assert.equal(await val(page, 'sellerNote'), 'newer words');
+  off = true; await tap(page, 'save'); assert.equal(await msg(page), 'Saved.'); assert.equal(await val(page, 'sellerNote'), 'newer words'); await page.close();
+});
+test('ON: when the door does not know if it saved, the seller is offered Load again', { skip }, async () => {
+  for (const error of ['unconfirmed', 'save_failed']) { const d = door('a', 'b'); const { page } = await open(true, (b) => (b.action === 'memorySave' ? { json: { ok: false, error, message: 'Test: maybe.' } } : d(b))); await show(page); await type(page, 'aiNote', 'z'); await tap(page, 'save'); assert.ok(await has(page, 'again')); assert.equal(await val(page, 'aiNote'), 'z'); await page.close(); }
 });
