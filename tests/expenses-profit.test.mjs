@@ -51,3 +51,8 @@ test('ON: server switch off or door off keeps the old line; a failure says so; o
   const b = await open(true, 500); assert.match(b.text, /could not be read/); await b.page.close();
   const c = await open(true, { ok: true, expenses: EXP }, { ...LIST, from: null, to: null }); assert.equal(c.calls.length, 0); assert.match(c.text, /not part of your profit/); await c.page.close();
 });
+
+test('ON: too many orders is said next to the profit; the ad spend reason from the door is shown', { skip }, async () => {
+  const a = await open(true, { ok: true, truncated: ['orders_created'], expenses: { ...EXP, total: 1250000 } }); assert.match(a.text, /Profit after expenses: 12\.5 USD.*not complete/); assert.match(a.text, /Expenses counted: 1,250,000 USD/); await a.page.close();
+  const b = await open(true, { ok: true, truncated: [], adSpendNote: { message: 'Door: the ad account has no rate.' }, expenses: { ...EXP, afterExpenses: { profitBeforeShipping: null, realProfit: null } } }); assert.match(b.text, /Door: the ad account has no rate\./); assert.doesNotMatch(b.text, /not complete|cost is still missing/); await b.page.close();
+});

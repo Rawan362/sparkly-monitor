@@ -31803,7 +31803,7 @@ const W1_XPP = { flag: false };
 const W1_XPP_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-profit', maxDays: 366, waitMs: 15000 };
 const W1_XPP_TEXT = {
   counted: 'Expenses counted: ', profit: 'Profit after expenses: ', before: 'Profit after expenses, shipping cost not taken off: ', unknown: 'Profit after expenses is not known yet.',
-  why: 'A cost is still missing, for example the ad spend or a buying price.', loading: 'Working out your profit...', failed: 'Your profit after expenses could not be read. Open this window again in a minute.'
+  why: 'A cost is still missing, for example the ad spend or a buying price.', cut: 'There are too many orders to count them all, so this profit is not complete. Choose a shorter time.', loading: 'Working out your profit...', failed: 'Your profit after expenses could not be read. Open this window again in a minute.'
 };
 function w1XppNumber(v) { return typeof v === 'number' && isFinite(v); }
 async function w1XppLoad(list, line, v) {
@@ -31823,7 +31823,7 @@ async function w1XppLoad(list, line, v) {
   if (j.ok === false) { line.textContent = typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_XPP_TEXT.failed; return; }
   const x = j.expenses; if (!x || typeof x !== 'object') { line.textContent = old; return; }
   const code = typeof x.currency === 'string' ? x.currency.slice(0, 8) : '';
-  const money = function (n) { const t = String(n) + (code ? ' ' + code : ''); return rtl || document.documentElement.dir === 'rtl' ? '\u2066' + t + '\u2069' : t; };
+  const money = function (n) { const t = n.toLocaleString(undefined, { maximumFractionDigits: 4 }) + (code ? ' ' + code : ''); return rtl || document.documentElement.dir === 'rtl' ? '\u2066' + t + '\u2069' : t; };
   const a = x.afterExpenses && typeof x.afterExpenses === 'object' ? x.afterExpenses : {};
   const box = document.createElement('div'); box.id = 'w1xpp'; box.setAttribute('role', 'status');
   const add = function (text, cls) { const d = document.createElement('div'); d.textContent = text; d.className = cls; d.dir = 'auto'; box.appendChild(d); };
@@ -31831,7 +31831,8 @@ async function w1XppLoad(list, line, v) {
   const problems = Array.isArray(x.problems) ? x.problems.filter(function (p) { return p && typeof p.message === 'string' && p.message; }).slice(0, 12) : [];
   if (w1XppNumber(a.realProfit)) add(W1_XPP_TEXT.profit + money(a.realProfit), 'w1xp-main');
   else if (w1XppNumber(a.profitBeforeShipping)) add(W1_XPP_TEXT.before + money(a.profitBeforeShipping), 'w1xp-main');
-  else { add(W1_XPP_TEXT.unknown, 'w1xp-main'); if (!problems.length) add(W1_XPP_TEXT.why, 'w1xp-sub'); }
+  else { add(W1_XPP_TEXT.unknown, 'w1xp-main'); const ad = j.adSpendNote && typeof j.adSpendNote.message === 'string' ? j.adSpendNote.message : ''; if (ad) add(ad.slice(0, 400), 'w1xp-sub'); else if (!problems.length) add(W1_XPP_TEXT.why, 'w1xp-sub'); }
+  if (Array.isArray(j.truncated) ? j.truncated.length : j.truncated === true) add(W1_XPP_TEXT.cut, 'w1xp-sub');   // the door stopped reading: its totals are short
   problems.forEach(function (p) { add(p.message.slice(0, 400), 'w1xp-sub'); });
   line.replaceWith(box);
 }
