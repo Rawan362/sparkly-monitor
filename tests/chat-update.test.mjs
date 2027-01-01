@@ -11,9 +11,10 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { oldTables } from './old-tables.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = oldTables('index.html', fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 
 let chromium = null;
@@ -39,7 +40,7 @@ function makeServer() {
       const file = path.join(root, f);
       if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
-      res.end(fs.readFileSync(file));
+      res.end(oldTables(file, fs.readFileSync(file)));
     });
     srv.listen(0, '127.0.0.1', () => resolve(srv));
   });
