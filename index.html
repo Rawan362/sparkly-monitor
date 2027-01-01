@@ -31681,10 +31681,10 @@ document.addEventListener('DOMContentLoaded', function () {
 // POST /webhook/shipping-stages { token, action: 'get' | 'set', sendAfter?, autoSend? } (null puts a setting back to the platform default). The seller comes only from the login.
 // get -> { ok, settings, own, defaults, options, cannotWork? }; set -> { ok, settings, own, previous } or { ok:false, error, message }. Nothing is saved before the seller taps Save.
 // "Review before the invoice" (reviewBeforeInvoice) is not offered: the door saves it, but nothing in the product reads it yet.
-const W1_STP = { flag: false, seq: 0, opening: 0, at: 0, state: null, undo: null, busy: false, translated: false, rtl: false };
+const W1_STP = { flag: false, seq: 0, opening: 0, at: 0, state: null, undo: null, busy: false, stale: false, waitMs: 15000, translated: false, rtl: false };
 const W1_STP_DOOR = { url: 'https://sparklly.site/webhook/shipping-stages' };
 const W1_STP_TEXT = {
-  title: 'Order steps', open: 'Order steps...', close: 'Close', done: 'Done', save: 'Save', undo: 'Undo', loading: 'Loading...', saved: 'Saved.', undone: 'Put back as it was.',
+  title: 'Order steps', open: 'Order steps...', close: 'Close', done: 'Done', save: 'Save', undo: 'Undo', loading: 'Loading...', saved: 'Saved.', undone: 'Put back as it was.', same: 'Nothing to change.', checked: 'No answer came back. What you see now is what is saved.',
   sendAfter: 'When does an order go to the shipping company by itself?', auto: 'Send orders to the shipping company automatically', def: 'Default', mine: 'Your choice',
   noEffect: 'Note: the sending time only matters while automatic sending is on.', instead: 'Choose one of these instead:',
   choice: { invoice_sent: 'When the invoice reaches the customer', invoice_approved: 'After the customer approves the invoice', seller_ok: 'After I approve (check first)', customer_yes: 'As soon as the customer says yes to the order', manual: 'Never by itself' },
@@ -31702,11 +31702,11 @@ function w1StpNote(t, bad) { const n = document.getElementById('w1stp-note'); if
 async function w1StpCall(action, extra) {
   const token = await getValidAuthToken(); if (!token) throw new Error(W1_STP_TEXT.relogin);
   const lost = action === 'set' ? 'unsure' : 'noConnection';   // a change that got no answer may be saved
-  let r; try { r = await fetch(W1_STP_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); } catch (e) { throw new Error(W1_STP_TEXT[lost]); }
-  if (r.status === 503 || r.status === 404) throw new Error(W1_STP_TEXT.off);
-  let j = null; try { j = await r.json(); } catch (e) { j = null; }
-  if (!j || typeof j.ok !== 'boolean') throw new Error(action === 'set' ? W1_STP_TEXT.unsure : W1_STP_TEXT.failed);
-  if (j.ok !== true) { if (j.error === 'not_available' || j.error === 'bad_action') throw new Error(W1_STP_TEXT.off); if (j.error === 'not_logged_in') throw new Error(W1_STP_TEXT.relogin); if (j.error === 'unsure') throw new Error(W1_STP_TEXT.unsure); throw new Error(typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_STP_TEXT.failed); }
+  const stop = new AbortController(); const timer = setTimeout(function () { stop.abort(); }, W1_STP.waitMs); let r; let j = null;
+  try { r = await fetch(W1_STP_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})), signal: stop.signal }); try { j = await r.json(); } catch (e) { j = null; } } catch (e) { r = null; } finally { clearTimeout(timer); }
+  if (action === 'get' && r && (r.status === 503 || r.status === 404 || r.status === 502)) throw new Error(W1_STP_TEXT.off);
+  if (!j || typeof j.ok !== 'boolean') { const e = new Error(action === 'set' ? W1_STP_TEXT.unsure : !r ? W1_STP_TEXT[lost] : r.status === 503 || r.status === 404 ? W1_STP_TEXT.off : W1_STP_TEXT.failed); e.unsure = action === 'set'; throw e; }
+  if (j.ok !== true) { if (j.error === 'not_available' || j.error === 'bad_action') throw new Error(W1_STP_TEXT.off); if (j.error === 'not_logged_in') throw new Error(W1_STP_TEXT.relogin); if (j.error === 'unsure' || j.error === 'unconfirmed') { const e = new Error(W1_STP_TEXT.unsure); e.unsure = true; throw e; } throw new Error(typeof j.message === 'string' && j.message ? j.message.slice(0, 300) : W1_STP_TEXT.failed); }
   return j;
 }
 function w1StpList(v) { return Array.isArray(v) ? v.slice(0, 12) : []; }
@@ -31738,44 +31738,50 @@ function w1StpDraw() {
   document.getElementById('w1stp-undo').style.display = W1_STP.undo ? '' : 'none';
   w1StpPicked();
 }
-function w1StpBusy(on) { W1_STP.busy = on; ['w1stp-save', 'w1stp-undo'].forEach(function (id) { const b = document.getElementById(id); if (b) b.disabled = on; }); }
-async function w1StpLoad() { const seq = ++W1_STP.seq; w1StpNote(W1_STP_TEXT.loading, false); try { const j = await w1StpCall('get'); if (seq !== W1_STP.seq) return; W1_STP.state = j; w1StpNote('', false); w1StpDraw(); } catch (e) { if (seq !== W1_STP.seq) return; w1StpNote(e.message || W1_STP_TEXT.failed, true); } }
-// One change at a time. An answer that comes after the window was closed and opened again only reloads what is shown.
-async function w1StpWrite(patch, done) {
-  const turn = W1_STP.opening; w1StpBusy(true); w1StpNote(W1_STP_TEXT.loading, false);
-  try {
-    const j = await w1StpCall('set', patch); if (turn !== W1_STP.opening) { w1StpBusy(false); w1StpLoad(); return; }
-    done(j); const fresh = Object.assign({}, W1_STP.state, { settings: j.settings || {}, own: j.own || {} }); W1_STP.state = fresh; w1StpDraw();
-    w1StpNote(patch === W1_STP.lastUndo ? W1_STP_TEXT.undone : W1_STP_TEXT.saved, false);
-  } catch (e) { if (turn === W1_STP.opening) w1StpNote(e.message || W1_STP_TEXT.unsure, true); }
+function w1StpBusy(on) { W1_STP.busy = on; ['w1stp-save', 'w1stp-undo', 'w1stp-sendafter', 'w1stp-auto'].forEach(function (id) { const e = document.getElementById(id); if (e) e.disabled = on; }); const why = document.getElementById('w1stp-why'); if (why) why.querySelectorAll('button').forEach(function (x) { x.disabled = on; }); }
+// Answers true when what is saved is now on screen.
+async function w1StpLoad() { const seq = ++W1_STP.seq; w1StpNote(W1_STP_TEXT.loading, false); try { const j = await w1StpCall('get'); if (seq !== W1_STP.seq) return false; W1_STP.state = j; W1_STP.stale = false; w1StpNote('', false); w1StpDraw(); w1StpBusy(W1_STP.busy); return true; } catch (e) { if (seq !== W1_STP.seq) return false; w1StpNote(e.message || W1_STP_TEXT.failed, true); return false; } }
+// One change at a time. After a lost answer, or when the window was closed and opened again meanwhile, what is saved is read again.
+async function w1StpWrite(patch, done, said) {
+  const turn = W1_STP.opening; let bad = null; let j = null; w1StpBusy(true); w1StpNote(W1_STP_TEXT.loading, false);
+  try { j = await w1StpCall('set', patch); } catch (e) { bad = e; }
+  const open = function () { const o = document.getElementById('w1stp-overlay'); return !!o && o.classList.contains('open'); };
+  if (j && turn === W1_STP.opening) { done(j); W1_STP.state = Object.assign({}, W1_STP.state, { settings: j.settings || {}, own: j.own || {} }); W1_STP.stale = false; w1StpDraw(); w1StpNote(said, false); }
+  else if (open()) {
+    if (bad && bad.unsure) W1_STP.stale = true;
+    const read = (bad && bad.unsure) || turn !== W1_STP.opening ? await w1StpLoad() : false;
+    if (bad) w1StpNote(!bad.unsure ? bad.message || W1_STP_TEXT.failed : read ? W1_STP_TEXT.checked : W1_STP_TEXT.unsure, true); else if (read) w1StpNote(said, false);
+  }
   w1StpBusy(false);
+  if (open() && (!document.activeElement || document.activeElement === document.body)) document.getElementById('w1stp-close').focus();   // a disabled button drops the focus, and Escape with it
 }
 function w1StpSave() {
   if (W1_STP.busy || !W1_STP.state) return; const cur = W1_STP.state.settings || {}; const patch = {};
   const sa = document.getElementById('w1stp-sendafter').value; const au = document.getElementById('w1stp-auto').checked;
-  if (sa && sa !== cur.sendAfter) patch.sendAfter = sa; if (au !== (cur.autoSend === true)) patch.autoSend = au;
-  if (!Object.keys(patch).length) { w1StpNote('', false); return; }
-  return w1StpWrite(patch, function (j) { const prev = j.previous && typeof j.previous === 'object' ? j.previous : {}; const undo = {}; Object.keys(patch).forEach(function (k) { undo[k] = Object.prototype.hasOwnProperty.call(prev, k) ? prev[k] : null; }); W1_STP.undo = undo; });
+  // After a lost answer that could not be checked, what is on screen is sent whole: the old values here may be wrong.
+  if (sa && (W1_STP.stale || sa !== cur.sendAfter)) patch.sendAfter = sa; if (W1_STP.stale || au !== (cur.autoSend === true)) patch.autoSend = au;
+  if (!Object.keys(patch).length) { w1StpNote(W1_STP_TEXT.same, false); return; }
+  return w1StpWrite(patch, function (j) { const prev = j.previous && typeof j.previous === 'object' ? j.previous : {}; const undo = {}; Object.keys(patch).forEach(function (k) { undo[k] = Object.prototype.hasOwnProperty.call(prev, k) ? prev[k] : null; }); W1_STP.undo = undo; }, W1_STP_TEXT.saved);
 }
-function w1StpUndo() { if (W1_STP.busy || !W1_STP.undo) return; W1_STP.lastUndo = W1_STP.undo; return w1StpWrite(W1_STP.undo, function () { W1_STP.undo = null; }); }
+function w1StpUndo() { if (W1_STP.busy || !W1_STP.undo) return; return w1StpWrite(W1_STP.undo, function () { W1_STP.undo = null; }, W1_STP_TEXT.undone); }
 function w1StpClose() { const o = document.getElementById('w1stp-overlay'); if (o) o.classList.remove('open'); W1_STP.seq++; W1_STP.opening++; }
 function w1StpBuild() {
   const o = w1StpEl('div', '', '', 'w1stp-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1stp-title');
-  const box = w1StpEl('div', '', '', 'w1stp-box'); box.setAttribute('dir', W1_STP.rtl ? 'rtl' : 'ltr'); const head = w1StpEl('div', '', '', 'w1stp-head'); head.appendChild(w1StpEl('h2', W1_STP_TEXT.title, '', 'w1stp-title'));
+  const box = w1StpEl('div', '', '', 'w1stp-box'); box.tabIndex = -1; box.setAttribute('dir', W1_STP.rtl ? 'rtl' : 'ltr'); const head = w1StpEl('div', '', '', 'w1stp-head'); head.appendChild(w1StpEl('h2', W1_STP_TEXT.title, '', 'w1stp-title'));
   const x = w1StpEl('button', '\u00d7', '', 'w1stp-close'); x.type = 'button'; x.setAttribute('aria-label', W1_STP_TEXT.close); x.addEventListener('click', w1StpClose); head.appendChild(x); box.appendChild(head);
   const body = w1StpEl('div', '', '', 'w1stp-body'); body.style.display = 'none'; box.appendChild(body);
   const f1 = w1StpEl('label', '', 'w1stp-field'); f1.appendChild(w1StpEl('span', W1_STP_TEXT.sendAfter)); const sel = document.createElement('select'); sel.id = 'w1stp-sendafter'; sel.addEventListener('change', w1StpPicked); f1.appendChild(sel); f1.appendChild(w1StpEl('span', '', 'w1stp-sub', 'w1stp-sendafter-src')); body.appendChild(f1);
   body.appendChild(w1StpEl('p', '', 'w1stp-sub', 'w1stp-example')); const why = w1StpEl('div', '', '', 'w1stp-why'); why.setAttribute('role', 'alert'); why.style.display = 'none'; body.appendChild(why);
   const l = w1StpEl('label', '', 'w1stp-check'); const c = document.createElement('input'); c.type = 'checkbox'; c.id = 'w1stp-auto'; l.appendChild(c); l.appendChild(w1StpEl('span', W1_STP_TEXT.auto)); l.appendChild(w1StpEl('span', '', 'w1stp-sub', 'w1stp-auto-src')); body.appendChild(l);
   const ne = w1StpEl('p', W1_STP_TEXT.noEffect, 'w1stp-sub', 'w1stp-noeffect'); ne.style.display = 'none'; body.appendChild(ne);
-  const sv = w1StpEl('button', W1_STP_TEXT.save, 'w1stp-btn', 'w1stp-save'); sv.type = 'button'; sv.disabled = W1_STP.busy; sv.addEventListener('click', w1StpSave); body.appendChild(sv);
+  const sv = w1StpEl('button', W1_STP_TEXT.save, 'w1stp-btn', 'w1stp-save'); sv.type = 'button'; sv.addEventListener('click', w1StpSave); body.appendChild(sv);
   const un = w1StpEl('button', W1_STP_TEXT.undo, 'w1stp-btn', 'w1stp-undo'); un.type = 'button'; un.style.display = 'none'; un.addEventListener('click', w1StpUndo); body.appendChild(un);
   const note = w1StpEl('p', '', '', 'w1stp-note'); note.setAttribute('role', 'status'); box.appendChild(note);
   const d = w1StpEl('button', W1_STP_TEXT.done, 'w1stp-btn', 'w1stp-done'); d.type = 'button'; d.addEventListener('click', w1StpClose); box.appendChild(d);
   o.appendChild(box); o.addEventListener('mousedown', function (ev) { if (ev.target === o) ev.preventDefault(); }); o.addEventListener('click', function (ev) { if (ev.target === o && !(Date.now() - W1_STP.at < 500)) w1StpClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1StpClose(); }); document.body.appendChild(o);
 }
 async function w1StpOpen() {
-  if (!W1_STP.flag) return; const turn = ++W1_STP.opening; W1_STP.at = Date.now(); W1_STP.undo = null; W1_STP.state = null;
+  if (!W1_STP.flag) return; const turn = ++W1_STP.opening; W1_STP.at = Date.now(); W1_STP.undo = null; W1_STP.state = null; W1_STP.stale = false;
   const show = function () { const was = document.getElementById('w1stp-overlay'); if (was) was.remove(); w1StpBuild(); document.getElementById('w1stp-overlay').classList.add('open'); document.getElementById('w1stp-close').focus(); };
   show(); w1StpNote(W1_STP_TEXT.loading, false);   // something on screen at once; Close cancels
   const w = await w1Words({ stp: W1_STP_TEXT }); if (turn !== W1_STP.opening) return; W1_STP.translated = w.translated; W1_STP.rtl = w.rtl;

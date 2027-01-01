@@ -77,5 +77,23 @@ test('ON: words in the language of the seller (choices, reason, menu), right-to-
 test('ON: a Save with no answer says it may or may not be saved, never that nothing changed', { skip }, async () => {
   const { page } = await open(true, (b) => b.action === 'get' ? makeDoor()(b) : { status: 502, json: 'bad gateway' }); await page.evaluate(() => w1StpOpen()); await page.waitForTimeout(500);
   await page.evaluate(() => { document.getElementById('w1stp-auto').checked = true; }); await page.click('#w1stp-save', { force: true }); await page.waitForTimeout(600);
-  const t = await val(page, '#w1stp-note', 'textContent'); assert.match(t, /may or may not/); assert.equal(await val(page, '#w1stp-save', 'disabled'), false); await page.close();
+  assert.match(await val(page, '#w1stp-note', 'textContent'), /what is saved/); assert.equal(await val(page, '#w1stp-save', 'disabled'), false); await page.close();
+});
+
+test('ON: after a lost answer the screen shows what is saved; when it cannot be read, Save sends what is on screen', { skip }, async () => {
+  for (const readable of [true, false]) {
+    const door = makeDoor(); let lost = false;
+    const { page, calls } = await open(true, (b) => { if (b.action === 'set' && !lost) { lost = true; door(b); return { status: 502, json: 'x' }; } if (lost && b.action === 'get' && !readable) return { status: 503, json: 'x' }; return door(b); });
+    await page.evaluate(() => w1StpOpen()); await page.waitForTimeout(500); await page.check('#w1stp-auto'); await page.click('#w1stp-save', { force: true }); await page.waitForTimeout(600);
+    if (readable) { assert.equal(await val(page, '#w1stp-auto', 'checked'), true); } else { assert.match(await val(page, '#w1stp-note', 'textContent'), /may or may not/); }
+    await page.uncheck('#w1stp-auto'); await page.click('#w1stp-save', { force: true }); await page.waitForTimeout(500); assert.equal(calls.at(-1).action, 'set'); assert.equal(calls.at(-1).autoSend, false, 'readable ' + readable); await page.close();
+  }
+});
+test('ON: no answer in time ends with words; controls are locked while saving; Escape still closes after Save; Save with no change says so', { skip }, async () => {
+  const { page } = await open(true, makeDoor()); await page.evaluate(() => w1StpOpen()); await page.waitForTimeout(500);
+  await page.click('#w1stp-save', { force: true }); assert.match(await val(page, '#w1stp-note', 'textContent'), /Nothing to change/);
+  await page.evaluate(() => { const real = window.fetch; window.fetch = (u, i) => String(u).includes('shipping-stages') && i.body.includes('"set"') ? new Promise((ok, no) => i.signal.addEventListener('abort', () => no(new DOMException('x', 'AbortError')))) : real(u, i); W1_STP.waitMs = 800; });
+  await page.check('#w1stp-auto'); await page.click('#w1stp-save'); assert.equal(await val(page, '#w1stp-sendafter', 'disabled'), true); await page.waitForTimeout(1500);
+  assert.equal(await val(page, '#w1stp-sendafter', 'disabled'), false); assert.match(await val(page, '#w1stp-note', 'textContent'), /what is saved/); assert.equal(await val(page, '#w1stp-auto', 'checked'), false);
+  await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => document.getElementById('w1stp-overlay').classList.contains('open')), false); await page.close();
 });
