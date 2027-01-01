@@ -20317,8 +20317,9 @@ function w1AtTurnOffNote() {
 }
 (function () {
   const origTurn = window.sendBusinessChatTurn;
-  if (typeof origTurn === 'function') window.sendBusinessChatTurn = async function (userText, attachment) {
-    if (!w1AtOn() || attachment || !String(userText || '').trim()) return origTurn.apply(this, arguments);
+  if (typeof origTurn === 'function') window.sendBusinessChatTurn = async function (userText, attachment, userMsgEl) {
+    const clip = attachment && typeof w1PcTakes === 'function' && w1PcTakes(attachment) ? attachment : null;   // a paperclip file goes to the Agent too (switch W1_PC)
+    if (!w1AtOn() || (attachment && !clip) || (!clip && !String(userText || '').trim())) return origTurn.apply(this, arguments);
     if (W1_AT.busy) return;
     W1_AT.busy = true; w1AtApplyBody(); showBcTyping(); document.getElementById('bc-send-btn').disabled = true;
     try {
@@ -20326,9 +20327,10 @@ function w1AtTurnOffNote() {
       const body = { text: String(userText).slice(0, 4000), utcOffsetMinutes: Math.max(-720, Math.min(840, -new Date().getTimezoneOffset())) };
       if (W1_AT.extra && typeof W1_AT.extra === 'object') { Object.assign(body, W1_AT.extra); W1_AT.extra = null; }   // the ads attach card adds only a media id
       if (activeConversationId) body.conversationId = activeConversationId; else if (W1_AT.tempId) body.tempId = W1_AT.tempId;
+      if (clip && !(await w1PcAdd(body, clip, userText, userMsgEl))) { hideBcTyping(); return; }
       const r = await w1AtCall('turn', body);
-      hideBcTyping();
-      if (r.off) { W1_AT.busy = false; w1AtTurnOffNote(); return origTurn.apply(this, arguments); }
+      hideBcTyping(); if (clip && !w1PcAnswer(r, clip, userText, userMsgEl)) return;
+      if (r.off) { W1_AT.busy = false; w1AtTurnOffNote(); return clip ? w1PcOlder(userText, clip, userMsgEl) : origTurn.apply(this, arguments); }
       if (r.ok !== true) { if (r.code === 'expired' && body.tempId) { W1_AT.tempId = null; renderBcMessage(W1_AT_TEXT.tempExpired, 'assistant'); } else renderBcMessage(r.message || W1_AT_TEXT.failed, 'assistant'); return; }
       if (!activeConversationId) W1_AT.tempId = typeof r.tempId === 'string' && r.tempId ? r.tempId : null;
       const wrap = renderBcMessage(w1AtClean(r.reply, 8000) || '...', 'assistant'); w1AtAddCards(wrap, r.cards);
@@ -29339,11 +29341,11 @@ async function w1SfCheck(id) {
 const W1_AM_SAVED = /^([\s\S]*?)\n?(\ud83d\uddbc|\ud83d\udcce|\ud83c\udfa5)\ufe0f?ATTACH:([^\n]*)\|([^|\n]*)$/;
 const W1_AM_URL = /^https:\/\/[^\s"'<>\\&`]+$/;   // no & either: it could stand for a quote inside the picture code of the customer chat
 const W1_AM_WORDS = {
-  en: { lost: 'The upload did not finish. No answer came back, so we cannot tell if this arrived.', unsaved: 'This could not be saved. It will be missing when you open the chat again. "Try again" sends it to the assistant once more.', big: 'This is too big to send here. Please choose a smaller one.', again: 'Try again', gone: 'No longer on the server, and this device has no copy', none: 'This was not saved', open: 'Tap to open', file: 'File', video: 'Video', photo: 'Photo' },
-  ar: { lost: '\u0644\u0645 \u064a\u0643\u062a\u0645\u0644 \u0627\u0644\u0631\u0641\u0639. \u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0643\u0627\u0646 \u0642\u062f \u0648\u0635\u0644.', unsaved: '\u062a\u0639\u0630\u0651\u0631 \u062d\u0641\u0638\u0647. \u0644\u0646 \u064a\u0638\u0647\u0631 \u0639\u0646\u062f \u0641\u062a\u062d \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649. "\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649" \u064a\u0631\u0633\u0644\u0647 \u0625\u0644\u0649 \u0627\u0644\u0645\u0633\u0627\u0639\u062f \u0645\u0631\u0629 \u062b\u0627\u0646\u064a\u0629.', big: '\u0627\u0644\u062d\u062c\u0645 \u0643\u0628\u064a\u0631 \u062c\u062f\u064b\u0627 \u0644\u0644\u0625\u0631\u0633\u0627\u0644 \u0647\u0646\u0627. \u0627\u062e\u062a\u0631 \u0645\u0644\u0641\u064b\u0627 \u0623\u0635\u063a\u0631.', again: '\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649', gone: '\u0644\u0645 \u064a\u0639\u062f \u0645\u0648\u062c\u0648\u062f\u064b\u0627 \u0639\u0644\u0649 \u0627\u0644\u062e\u0627\u062f\u0645\u060c \u0648\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u0633\u062e\u0629 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632', none: '\u0644\u0645 \u064a\u064f\u062d\u0641\u0638', open: '\u0627\u0636\u063a\u0637 \u0644\u0644\u0641\u062a\u062d', file: '\u0645\u0644\u0641', video: '\u0641\u064a\u062f\u064a\u0648', photo: '\u0635\u0648\u0631\u0629' },
-  es: { lost: 'La subida no termin\u00f3. No lleg\u00f3 respuesta, as\u00ed que no sabemos si esto lleg\u00f3.', unsaved: 'No se pudo guardar. No aparecer\u00e1 cuando vuelvas a abrir el chat. "Intentar de nuevo" lo env\u00eda otra vez al asistente.', big: 'Es demasiado grande para enviarlo aqu\u00ed. Elige uno m\u00e1s peque\u00f1o.', again: 'Intentar de nuevo', gone: 'Ya no est\u00e1 en el servidor y este dispositivo no tiene copia', none: 'Esto no se guard\u00f3', open: 'Toca para abrir', file: 'Archivo', video: 'V\u00eddeo', photo: 'Foto' },
-  fr: { lost: 'L\'envoi ne s\'est pas termin\u00e9. Aucune r\u00e9ponse n\'est arriv\u00e9e, nous ne savons donc pas si cela est arriv\u00e9.', unsaved: 'Impossible de l\'enregistrer. Il n\'appara\u00eetra pas quand vous rouvrirez la discussion. \u00ab R\u00e9essayer \u00bb l\'envoie encore une fois \u00e0 l\'assistant.', big: 'C\'est trop lourd pour \u00eatre envoy\u00e9 ici. Choisissez un fichier plus petit.', again: 'R\u00e9essayer', gone: 'N\'est plus sur le serveur, et cet appareil n\'a pas de copie', none: 'Non enregistr\u00e9', open: 'Touchez pour ouvrir', file: 'Fichier', video: 'Vid\u00e9o', photo: 'Photo' },
-  tr: { lost: 'Y\u00fckleme tamamlanmad\u0131. Yan\u0131t gelmedi, bu y\u00fczden ula\u015f\u0131p ula\u015fmad\u0131\u011f\u0131n\u0131 bilmiyoruz.', unsaved: 'Kaydedilemedi. Sohbeti yeniden a\u00e7t\u0131\u011f\u0131n\u0131zda g\u00f6r\u00fcnmeyecek. "Tekrar dene" bunu asistana bir kez daha g\u00f6nderir.', big: 'Buradan g\u00f6ndermek i\u00e7in \u00e7ok b\u00fcy\u00fck. L\u00fctfen daha k\u00fc\u00e7\u00fck bir dosya se\u00e7in.', again: 'Tekrar dene', gone: 'Art\u0131k sunucuda yok ve bu cihazda kopyas\u0131 yok', none: 'Bu kaydedilmedi', open: 'A\u00e7mak i\u00e7in dokunun', file: 'Dosya', video: 'Video', photo: 'Foto\u011fraf' }
+  en: { wait: 'The assistant is busy with another message. This was not sent yet.', notup: 'The upload did not finish. Nothing was sent.', moved: 'Your file was not used, because the chat was changed. Please attach it again.', lost: 'The upload did not finish. No answer came back, so we cannot tell if this arrived.', unsaved: 'This could not be saved. It will be missing when you open the chat again. "Try again" sends it to the assistant once more.', big: 'This is too big to send here. Please choose a smaller one.', again: 'Try again', gone: 'No longer on the server, and this device has no copy', none: 'This was not saved', open: 'Tap to open', file: 'File', video: 'Video', photo: 'Photo' },
+  ar: { wait: '\u0627\u0644\u0645\u0633\u0627\u0639\u062f \u0645\u0634\u063a\u0648\u0644 \u0628\u0631\u0633\u0627\u0644\u0629 \u0623\u062e\u0631\u0649. \u0644\u0645 \u064a\u064f\u0631\u0633\u0644 \u0647\u0630\u0627 \u0628\u0639\u062f.', notup: '\u0644\u0645 \u064a\u0643\u062a\u0645\u0644 \u0627\u0644\u0631\u0641\u0639. \u0644\u0645 \u064a\u064f\u0631\u0633\u0644 \u0623\u064a \u0634\u064a\u0621.', moved: '\u0644\u0645 \u064a\u064f\u0633\u062a\u062e\u062f\u0645 \u0645\u0644\u0641\u0643 \u0644\u0623\u0646 \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u062a\u063a\u064a\u0651\u0631\u062a. \u0623\u0631\u0641\u0642\u0647 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649 \u0645\u0646 \u0641\u0636\u0644\u0643.', lost: '\u0644\u0645 \u064a\u0643\u062a\u0645\u0644 \u0627\u0644\u0631\u0641\u0639. \u0644\u0645 \u064a\u0635\u0644 \u0631\u062f\u060c \u0644\u0630\u0644\u0643 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0643\u0627\u0646 \u0642\u062f \u0648\u0635\u0644.', unsaved: '\u062a\u0639\u0630\u0651\u0631 \u062d\u0641\u0638\u0647. \u0644\u0646 \u064a\u0638\u0647\u0631 \u0639\u0646\u062f \u0641\u062a\u062d \u0627\u0644\u0645\u062d\u0627\u062f\u062b\u0629 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649. "\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649" \u064a\u0631\u0633\u0644\u0647 \u0625\u0644\u0649 \u0627\u0644\u0645\u0633\u0627\u0639\u062f \u0645\u0631\u0629 \u062b\u0627\u0646\u064a\u0629.', big: '\u0627\u0644\u062d\u062c\u0645 \u0643\u0628\u064a\u0631 \u062c\u062f\u064b\u0627 \u0644\u0644\u0625\u0631\u0633\u0627\u0644 \u0647\u0646\u0627. \u0627\u062e\u062a\u0631 \u0645\u0644\u0641\u064b\u0627 \u0623\u0635\u063a\u0631.', again: '\u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649', gone: '\u0644\u0645 \u064a\u0639\u062f \u0645\u0648\u062c\u0648\u062f\u064b\u0627 \u0639\u0644\u0649 \u0627\u0644\u062e\u0627\u062f\u0645\u060c \u0648\u0644\u0627 \u062a\u0648\u062c\u062f \u0646\u0633\u062e\u0629 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062c\u0647\u0627\u0632', none: '\u0644\u0645 \u064a\u064f\u062d\u0641\u0638', open: '\u0627\u0636\u063a\u0637 \u0644\u0644\u0641\u062a\u062d', file: '\u0645\u0644\u0641', video: '\u0641\u064a\u062f\u064a\u0648', photo: '\u0635\u0648\u0631\u0629' },
+  es: { wait: 'El asistente est\u00e1 ocupado con otro mensaje. Esto a\u00fan no se envi\u00f3.', notup: 'La subida no termin\u00f3. No se envi\u00f3 nada.', moved: 'Tu archivo no se us\u00f3 porque cambiaste de chat. Adj\u00fantalo de nuevo.', lost: 'La subida no termin\u00f3. No lleg\u00f3 respuesta, as\u00ed que no sabemos si esto lleg\u00f3.', unsaved: 'No se pudo guardar. No aparecer\u00e1 cuando vuelvas a abrir el chat. "Intentar de nuevo" lo env\u00eda otra vez al asistente.', big: 'Es demasiado grande para enviarlo aqu\u00ed. Elige uno m\u00e1s peque\u00f1o.', again: 'Intentar de nuevo', gone: 'Ya no est\u00e1 en el servidor y este dispositivo no tiene copia', none: 'Esto no se guard\u00f3', open: 'Toca para abrir', file: 'Archivo', video: 'V\u00eddeo', photo: 'Foto' },
+  fr: { wait: 'L\'assistant est occup\u00e9 par un autre message. Ceci n\'a pas encore \u00e9t\u00e9 envoy\u00e9.', notup: 'L\'envoi ne s\'est pas termin\u00e9. Rien n\'a \u00e9t\u00e9 envoy\u00e9.', moved: 'Votre fichier n\'a pas \u00e9t\u00e9 utilis\u00e9, car la discussion a chang\u00e9. Joignez-le \u00e0 nouveau.', lost: 'L\'envoi ne s\'est pas termin\u00e9. Aucune r\u00e9ponse n\'est arriv\u00e9e, nous ne savons donc pas si cela est arriv\u00e9.', unsaved: 'Impossible de l\'enregistrer. Il n\'appara\u00eetra pas quand vous rouvrirez la discussion. \u00ab R\u00e9essayer \u00bb l\'envoie encore une fois \u00e0 l\'assistant.', big: 'C\'est trop lourd pour \u00eatre envoy\u00e9 ici. Choisissez un fichier plus petit.', again: 'R\u00e9essayer', gone: 'N\'est plus sur le serveur, et cet appareil n\'a pas de copie', none: 'Non enregistr\u00e9', open: 'Touchez pour ouvrir', file: 'Fichier', video: 'Vid\u00e9o', photo: 'Photo' },
+  tr: { wait: 'Asistan ba\u015fka bir mesajla me\u015fgul. Bu hen\u00fcz g\u00f6nderilmedi.', notup: 'Y\u00fckleme tamamlanmad\u0131. Hi\u00e7bir \u015fey g\u00f6nderilmedi.', moved: 'Sohbet de\u011fi\u015fti\u011fi i\u00e7in dosyan\u0131z kullan\u0131lmad\u0131. L\u00fctfen yeniden ekleyin.', lost: 'Y\u00fckleme tamamlanmad\u0131. Yan\u0131t gelmedi, bu y\u00fczden ula\u015f\u0131p ula\u015fmad\u0131\u011f\u0131n\u0131 bilmiyoruz.', unsaved: 'Kaydedilemedi. Sohbeti yeniden a\u00e7t\u0131\u011f\u0131n\u0131zda g\u00f6r\u00fcnmeyecek. "Tekrar dene" bunu asistana bir kez daha g\u00f6nderir.', big: 'Buradan g\u00f6ndermek i\u00e7in \u00e7ok b\u00fcy\u00fck. L\u00fctfen daha k\u00fc\u00e7\u00fck bir dosya se\u00e7in.', again: 'Tekrar dene', gone: 'Art\u0131k sunucuda yok ve bu cihazda kopyas\u0131 yok', none: 'Bu kaydedilmedi', open: 'A\u00e7mak i\u00e7in dokunun', file: 'Dosya', video: 'Video', photo: 'Foto\u011fraf' }
 };
 function w1AmT(k) { return (W1_AM_WORDS[currentLang] || W1_AM_WORDS.en)[k]; }
 async function w1AmBlob(dataUrl) { return (await fetch(dataUrl)).blob(); }
@@ -29392,6 +29394,7 @@ function w1AmShow(wrap, text, a) {
 }
 // A message of the seller as it was saved.
 function w1AmSaved(wrap, text) {
+  if (w1PcSaved(wrap, String(text || ''))) return;
   const m = W1_AM_SAVED.exec(String(text || '')); if (!m) return; const kind = m[2] === '\ud83d\uddbc' ? 'image' : m[2] === '\ud83c\udfa5' ? 'video' : 'document'; const word = w1AmT(kind === 'image' ? 'photo' : kind === 'video' ? 'video' : 'file');
   const url = m[4].trim().replace(/ /g, '%20'); w1AmShow(wrap, m[1], { kind: kind, name: kind === 'image' ? word : m[3].trim() || word, url: W1_AM_URL.test(url) ? url : '' });
 }
@@ -29400,7 +29403,7 @@ function w1AmStaged(wrap, text, f) { w1AmShow(wrap, text, { kind: f.kind, name: 
 async function w1AmKept(url, f) { try { if (W1_AM_URL.test(url)) await cacheMediaLocally(url, await w1AmBlob(f.dataUrl)); } catch (e) { /* the server still has it */ } }
 function w1AmNoteOff(wrap) { const n = wrap && wrap.querySelector('.w1am-note'); if (n) n.remove(); }
 function w1AmFailed(wrap, text, f, why) {
-  w1AmNoteOff(wrap); const n = document.createElement('div'); n.className = 'w1am-note'; n.setAttribute('role', 'status'); const t = document.createElement('div'); t.textContent = w1AmT(why); n.appendChild(t);
+  w1AmNoteOff(wrap); const n = document.createElement('div'); n.className = 'w1am-note'; n.setAttribute('role', 'status'); const t = document.createElement('div'); t.textContent = w1AmT(why) || why; n.appendChild(t);   // why: one of the words above, or the plain message of the server
   if (why !== 'big') { const b = document.createElement('button'); b.type = 'button'; b.textContent = w1AmT('again'); b.onclick = function () { if (document.getElementById('bc-send-btn').disabled) return; w1AmNoteOff(wrap); return window.sendBusinessChatTurn(text, f, wrap); }; n.appendChild(b); }
   wrap.querySelector('.ob-msg').after(n); n.scrollIntoView({ block: 'nearest' });
 }
@@ -29447,6 +29450,8 @@ async function w1AmTurn(userText, attachment, userMsgEl) {
   window.sendBusinessChatTurn = function (userText, attachment, userMsgEl) {
     if (!attachment || !userMsgEl) return inner.apply(this, arguments);
     if (!userMsgEl.querySelector('.w1am-box')) w1AmStaged(userMsgEl, userText, attachment);
+    if (w1AtOn() && w1PcTakes(attachment) && W1_AT.busy) { w1AmFailed(userMsgEl, userText, attachment, 'wait'); return Promise.resolve(); }   // Enter while the Agent is answering
+    if (w1AtOn() && w1PcTakes(attachment)) return inner.call(this, userText, attachment, userMsgEl);   // to the Agent, with the text
     return w1AmTurn(userText, attachment, userMsgEl);
   };
 })();
@@ -29549,6 +29554,50 @@ function w1AfDownload(c) {
 })();
 </script>
 <!-- w1-agent-files:js:end -->
+<!-- w1-agent-paperclip:js:start - Agent chat: a file from the paperclip goes to the Agent together with the text -->
+<script>
+// Switch W1_PC. OFF: such a message goes the older way, as before. ON: the file is saved with the Seller Files upload, then ONE turn goes to the Agent with the text (may be empty) and
+// mediaRef, mediaKind (picture | video | file) and fileName (AGENT1, server switch SELLER_AGENT_CHAT_FILES). The Agent asks what the file is for. The attach card of the ads (mediaId) is not touched.
+const W1_PC = { flag: false };
+const W1_PC_KINDS = { image: 'picture', video: 'video', document: 'file' };
+const W1_PC_REF = /(?:^|\n)media ref (\S+) \((picture|video|voice|file)\)(?:\nfile name: ([^\n]*))?\s*$/;
+function w1PcType(f) { const t = String(f.mimeType || '').split(';')[0].trim().toLowerCase(); return t && t !== 'application/octet-stream' ? t : W1_AF_DOCS[(/\.([a-z0-9]+)$/i.exec(f.fileName || '') || ['', ''])[1].toLowerCase()] || ''; }
+// The server cuts a long name at 100 characters. The name is shortened here and keeps its ending, so a picture stays a picture.
+const W1_PC_ENDINGS = { 'image/jpeg': '.jpg', 'image/png': '.png', 'video/mp4': '.mp4', 'video/quicktime': '.mov', 'application/pdf': '.pdf' };
+function w1PcName(f) { const n = String(f.fileName || 'file'); const had = (/\.[a-z0-9]{1,5}$/i.exec(n) || [''])[0]; return n.slice(0, n.length - had.length).slice(0, 90) + (had || W1_PC_ENDINGS[w1PcType(f)] || ''); }
+// A type the Seller Files page does not take (for example a table as CSV) goes the older way.
+function w1PcTakes(f) { return !!(W1_PC.flag && W1_AF_KINDS.file.types.indexOf(w1PcType(f)) >= 0); }
+// The chat was changed meanwhile: the file never goes into another chat, and it is said.
+function w1PcMoved(f, wrap, why) { if (activeConversationId === f.chat && wrap.isConnected) return false; renderBcMessage(w1AmT(why || 'moved'), 'assistant'); return true; }
+function w1PcOlder(text, f, wrap) { document.getElementById('bc-send-btn').disabled = false; return w1PcMoved(f, wrap) ? undefined : w1AmTurn(text, f, wrap); }
+// Saves the file and adds its fields to the turn. A second try does not upload again. False: it was said in the message and nothing goes to the Agent.
+async function w1PcAdd(body, f, text, wrap) {
+  const chat = f.chat = activeConversationId; const kind = W1_PC_KINDS[f.kind] || 'file';
+  if (!f.saved) {
+    try {
+      const blob = await w1AmBlob(f.dataUrl); if (blob.size > W1_AF_PURPOSES.inbox_answer.max * W1_AF_MB) { w1AmFailed(wrap, text, f, 'big'); return false; }
+      f.saved = await w1AfUpload(new File([blob], w1PcName(f), { type: w1PcType(f) }), 'inbox_answer', 'file');
+    } catch (e) { const m = e && e.message; w1AmFailed(wrap, text, f, m === W1_AF_TEXT.relogin ? m : 'notup'); return false; }
+  }
+  if (w1PcMoved(f, wrap)) return false;
+  body.mediaRef = f.saved.path; body.mediaKind = kind; body.fileName = f.saved.name; return true;
+}
+// True: go on as with any answer. A turn without an answer, or a file the Agent could not take, is said in the message, with "Try again".
+function w1PcAnswer(r, f, text, wrap) {
+  if (r.ok === true) { if (f.saved.url) w1AmKept(f.saved.url, f); return true; }
+  if (r.off) return true;   // the older way, see w1PcOlder
+  if (r.code === 'bad_file') f.saved = null; if (r.code === 'expired') W1_AT.tempId = null;
+  const lost = r.code === 'network' || r.code === 'unreadable'; if (w1PcMoved(f, wrap, lost ? 'lost' : '')) return false;
+  w1AmFailed(wrap, text, f, lost ? 'lost' : r.code === 'busy' ? 'wait' : r.code === 'expired' ? W1_AT_TEXT.tempExpired : r.message); return false;
+}
+// A saved message: the lines about the file are hidden and the file is drawn, only from the folder of this shop.
+function w1PcSaved(wrap, text) {
+  if (!W1_PC.flag || (text.match(/^media ref /gm) || []).length > 1) return false;   // several files: the ad-files display names them all
+  const m = W1_PC_REF.exec(text); if (!m) return false; const kind = m[2] === 'picture' ? 'image' : m[2] === 'video' ? 'video' : 'document'; const own = ['/inbox-answers/', '/invoice-logo/'].some(function (d) { return m[1].indexOf(SELLER_CHAT_ID + d) === 0; }) && m[1].indexOf('..') < 0 && /^[A-Za-z0-9._\/-]+$/.test(m[1]);
+  w1AmShow(wrap, text.slice(0, m.index).trim(), { kind: kind, name: (m[3] || '').trim() || w1AmT(kind === 'image' ? 'photo' : kind === 'video' ? 'video' : 'file'), url: own ? SUPABASE_URL + '/storage/v1/object/public/chat-media/' + m[1] : '' }); return true;
+}
+</script>
+<!-- w1-agent-paperclip:js:end -->
 <!-- w1-agent-card-line:js:start - Agent chat: a card this app cannot show (unknown, or its switch is off) gets one plain line, never nothing -->
 <script>
 const W1_ACL_WORDS = { en: 'This button is not available yet.', ar: '\u0647\u0630\u0627 \u0627\u0644\u0632\u0631 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d \u0628\u0639\u062f.', es: 'Este bot\u00f3n todav\u00eda no est\u00e1 disponible.', fr: 'Ce bouton n\'est pas encore disponible.', tr: 'Bu d\u00fc\u011fme hen\u00fcz kullan\u0131lam\u0131yor.' };
@@ -30984,7 +31033,9 @@ const W1_MF_NAME = /^file name: (.{1,120})$/gm;
 function w1MfShow(wrap, text) {
   const found = Array.from(String(text || '').matchAll(W1_MF_LINE)); const refs = Array.from(String(text || '').matchAll(W1_MF_REF)); const bubble = (found.length || refs.length) && wrap && wrap.querySelector('.ob-msg'); if (!bubble) return;
   const given = Array.from(String(text).matchAll(W1_MF_NAME)).map(function (m) { return m[1].trim(); });
-  const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(W1_MF_REF, '').replace(W1_MF_NAME, '').replace(/\n{2,}/g, '\n').trim(); bubble.textContent = '';
+  const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(W1_MF_REF, '').replace(W1_MF_NAME, '').replace(/\n{2,}/g, '\n').trim();
+  const drawn = !found.length && !!bubble.querySelector('.w1am-box');   // the paperclip already drew the file and the words (switch W1_PC): only Copy and Edit are set here
+  if (!drawn) bubble.textContent = '';
   const names = [];
   found.forEach(function (f) {
     const a = w1MfFind(f[1]); const row = document.createElement('div'); row.className = 'w1mf-sent';
@@ -30993,13 +31044,13 @@ function w1MfShow(wrap, text) {
   });
   if (!found.length) refs.forEach(function (f, i) {   // with an ad id beside it, the same file is already shown above
     const t = document.createElement('div'); t.className = 'w1mf-sent'; t.dir = 'auto'; t.style.overflowWrap = 'anywhere';
-    t.textContent = given[i] || (f[2] === 'video' ? T.video : f[2] === 'picture' ? T.photo : T.file); names.push(t.textContent); bubble.appendChild(t);
+    t.textContent = given[i] || (f[2] === 'video' ? T.video : f[2] === 'picture' ? T.photo : T.file); names.push(t.textContent); if (!drawn) bubble.appendChild(t);
   });
   // Copy gives what she sees; Edit would put the id into the text box, so it is not offered here. Retry still sends the saved text.
   const copy = wrap.querySelector('.msg-action-btn[title="Copy"]');
   if (copy) copy.onclick = function () { navigator.clipboard.writeText(names.concat(rest ? [rest] : []).join('\n')).catch(function () {}); };
   const edit = wrap.querySelector('.msg-action-btn[title="Edit"]'); if (edit) edit.remove();
-  if (rest) { const t = document.createElement('div'); t.textContent = rest; bubble.appendChild(t); }
+  if (rest && !drawn) { const t = document.createElement('div'); t.textContent = rest; bubble.appendChild(t); }
 }
 function w1MfCard(c) {
   const T = w1MfWords(); const kind = c.kind === 'video' ? 'video' : c.kind === 'picture_or_video' ? 'either' : 'picture';
