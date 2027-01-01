@@ -47,7 +47,7 @@ test('ads results and today show the words the door gave, the sent keys fit the 
   const { page, asked, errors } = await open((k, v) => 'X-' + v);
   await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(600);
   const r = await read(page, 'w1ars-box');
-  assert.match(r.text, /X-Ads results/); assert.match(r.text, /X-Spent/); assert.match(r.text, /X-From Meta/); assert.match(r.text, /X-Days are in Test\/Zone time/); assert.match(r.text, /X-Today/); assert.match(r.text, /X-Active: 1/); assert.match(r.text, /X-Nothing needs fixing/); assert.match(r.text, /X-Learning and used-up budgets/);
+  assert.match(r.text, /X-Ads results/); assert.match(r.text, /X-Spent/); assert.match(r.text, /X-From Meta/); assert.match(r.text, /X-Days are in Test\/Zone time/); assert.match(r.text, /X-Today/); assert.match(r.text, /X-Active: 1/); assert.doesNotMatch(r.text, /Nothing needs fixing/); assert.match(r.text, /X-Learning and used-up budgets/);
   assert.doesNotMatch(r.text, /Door sentence|Door next|Reported by Meta/); assert.equal(r.dir, 'ltr');
   await page.evaluate(() => document.querySelector('[data-w1ars="campaigns"]').click()); await page.waitForTimeout(400);
   assert.match((await read(page, 'w1ars-box')).text, /X-Active/);
@@ -58,7 +58,7 @@ test('ads results and today show the words the door gave, the sent keys fit the 
 
 test('a right-to-left script turns the window right-to-left; a lost placeholder keeps the English line', { skip }, async () => {
   // U+05D0 is a Hebrew letter: any right-to-left script, not only one language.
-  const { page } = await open((k, v) => k === 'ars.zone' ? '\u05d0' : '\u05d0' + places(v) + ' ' + v);
+  const { page } = await open((k, v) => k === 'ars.zone' ? '\u05d0' : v.split(/(\{\w+\})/).map((p) => p[0] === '{' ? p : p.replace(/[A-Za-z]/g, '\u05d0')).join(''));
   await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(600);
   const r = await read(page, 'w1ars-box'); assert.equal(r.dir, 'rtl'); assert.match(r.text, /Days are in Test\/Zone time/); assert.match(r.text, /\u20662\.000 KWD\u2069/); await page.close();
 });
@@ -69,4 +69,23 @@ test('parcels: own words for the window and a known status; English again when t
   const r = await read(page, 'w1trk-box'); assert.match(r.text, /X-Parcels/); assert.match(r.text, /X-Order: 7/); assert.match(r.text, /X-On the way/); assert.doesNotMatch(r.text, /Door label/); await page.close();
   const off = await open(null); await off.page.evaluate(() => w1TrkOpen()); await off.page.waitForTimeout(600);
   const o = await read(off.page, 'w1trk-box'); assert.match(o.text, /Parcels/); assert.match(o.text, /Order: 7/); assert.match(o.text, /Door label/); assert.doesNotMatch(o.text, /X-/); assert.deepEqual(off.errors, []); await off.page.close();
+});
+
+test('a slow or hanging words door: the window is there at once, a late answer changes nothing, Close cancels', { skip }, async () => {
+  const { page, errors } = await open((k, v) => 'X-' + v);
+  await page.evaluate(() => { W1_WORDS.waitMs = 300; window.realToken = getValidAuthToken; let n = 0; getValidAuthToken = () => (n++ === 0 ? new Promise(() => {}) : Promise.resolve('test-token')); w1ArsOpen(); });
+  assert.match((await read(page, 'w1ars-box')).text, /Loading/);
+  await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(700);
+  assert.match((await read(page, 'w1ars-box')).text, /X-Ads results/);
+  await page.evaluate(() => { getValidAuthToken = () => new Promise(() => {}); w1ArsOpen(); w1ArsClose(); }); await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => document.getElementById('w1ars-overlay').classList.contains('open')), false); assert.deepEqual(errors, []); await page.close();
+});
+
+test('today says a real error with Try again, and claims nothing it did not read', { skip }, async () => {
+  const { page } = await open(null); let n = 0;
+  await page.route('**/webhook/seller-ads-reports', (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: JSON.stringify(n++ ? { ok: true, numbers: {}, ads: { total: 3, other: 3, rejected: 0, needsPayment: 0, active: 0 }, adSets: { learning: 0, outOfBudget: 0 } } : { ok: false, code: 'unavailable', message: 'Test: Meta did not answer.' }) }));
+  await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(600);
+  assert.match((await read(page, 'w1art-today')).text, /Test: Meta did not answer\./);
+  await page.evaluate(() => document.querySelector('#w1art-today .w1ars-retry').click()); await page.waitForTimeout(500);
+  const t = (await read(page, 'w1art-today')).text; assert.match(t, /Other status: 3/); assert.match(t, /another status/); assert.doesNotMatch(t, /Nothing needs fixing|Nothing has been spent/); await page.close();
 });

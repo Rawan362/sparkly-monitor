@@ -31283,18 +31283,24 @@ W1_CC_DOOR.media.pollMax = Math.max(W1_CC_DOOR.media.pollMax, 1200);
 <script>
 // POST /webhook/seller-screen-words { token, words: { key: English } } -> { ok, language, dialect, words, complete }. Not ok, no answer or no door = the English words. No language list here:
 // the server picks the seller's language, and right-to-left is read from the letters that come back.
-const W1_WORDS = { url: 'https://sparklly.site/webhook/seller-screen-words', waitMs: 2500, en: new Map() };
+const W1_WORDS = { url: 'https://sparklly.site/webhook/seller-screen-words', waitMs: 2500, en: new Map(), turn: new Map() };
 function w1WordsEach(o, path, fn) { Object.keys(o).forEach(function (k) { const v = o[k]; if (typeof v === 'string') fn(o, k, path + '.' + k); else if (v && typeof v === 'object') w1WordsEach(v, path + '.' + k, fn); }); }
 function w1WordsPlaces(t) { return (t.match(/\{[A-Za-z0-9_]+\}/g) || []).sort().join(); }
 // tables: { name: wordTable }. Each table is rewritten in place (its English is kept aside). Answers { translated, rtl }.
 async function w1Words(tables) {
   const send = {};
   Object.keys(tables).forEach(function (n) { const t = tables[n]; if (!W1_WORDS.en.has(t)) W1_WORDS.en.set(t, JSON.parse(JSON.stringify(t))); w1WordsEach(W1_WORDS.en.get(t), n, function (o, k, key) { send[key] = o[k].trim(); }); });
-  let got = null; const stop = new AbortController(); const timer = setTimeout(function () { stop.abort(); }, W1_WORDS.waitMs);
-  try {
-    const token = await getValidAuthToken();
-    if (token) { const r = await fetch(W1_WORDS.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, words: send }), signal: stop.signal }); const j = r.ok ? await r.json() : null; if (j && j.ok === true && j.words && typeof j.words === 'object') got = j.words; }
-  } catch (e) { got = null; } finally { clearTimeout(timer); }
+  const mine = {}; Object.keys(tables).forEach(function (n) { mine[n] = (W1_WORDS.turn.get(tables[n]) || 0) + 1; W1_WORDS.turn.set(tables[n], mine[n]); });
+  const stop = new AbortController(); let timer = null;
+  // One limit over the sign-in, the send and the answer: a slow step never holds the window.
+  const late = new Promise(function (done) { timer = setTimeout(function () { stop.abort(); done(null); }, W1_WORDS.waitMs); });
+  const ask = (async function () {
+    const token = await getValidAuthToken(); if (!token) return null;
+    const r = await fetch(W1_WORDS.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token, words: send }), signal: stop.signal }); const j = r.ok ? await r.json() : null;
+    return j && j.ok === true && j.words && typeof j.words === 'object' ? j.words : null;
+  })().catch(function () { return null; });
+  const got = await Promise.race([ask, late]); clearTimeout(timer);
+  if (Object.keys(tables).some(function (n) { return W1_WORDS.turn.get(tables[n]) !== mine[n]; })) return { stale: true, translated: false, rtl: false };   // a newer call writes the words
   let translated = false; let sample = '';
   Object.keys(tables).forEach(function (n) {
     w1WordsEach(tables[n], n, function (o, k, key) {
@@ -31303,13 +31309,13 @@ async function w1Words(tables) {
       if (w && w1WordsPlaces(w) === w1WordsPlaces(e)) { o[k] = (/^\s*/.exec(e))[0] + w + (/\s*$/.exec(e))[0]; if (w !== e.trim()) { translated = true; sample += w; } } else o[k] = e;
     });
   });
-  const first = /\p{L}/u.exec(sample);
-  return { translated: translated, rtl: !!first && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u.test(first[0]) };
+  const letters = sample.match(/\p{L}/gu) || []; const back = letters.filter(function (c) { return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u.test(c); });
+  return { translated: translated, rtl: back.length * 2 > letters.length };
 }
-// The menu line gets its words when it first comes into view (the seller is signed in by then).
+// The menu line gets its words each time it comes into view (the seller is signed in by then).
 function w1WordsEntry(row, tables, label) {
   if (typeof IntersectionObserver !== 'function') return;
-  const seen = new IntersectionObserver(function (list) { if (!list.some(function (x) { return x.isIntersecting; })) return; seen.disconnect(); w1Words(tables).then(function () { row.firstChild.textContent = label(); }); });
+  const seen = new IntersectionObserver(function (list) { if (!list.some(function (x) { return x.isIntersecting; })) return; w1Words(tables).then(function () { row.firstChild.textContent = label(); }); });
   seen.observe(row);
 }
 </script>
@@ -31373,7 +31379,7 @@ async function w1ArsCall(action, extra) {
 }
 // The days follow the ad account's own time zone (F2, SELLER_TIME_ZONE). Field missing (switch off) or null = no line, never a guess; a note of the door is shown as it is.
 function w1ArsZoneBad(j) { return !!j && (j.code === 'timeZoneUnreadable' || j.error === 'timeZoneUnreadable'); }
-function w1ArsZone(j, body) { const t = typeof j.timeZone === 'string' && j.timeZone ? W1_ARS_TEXT.zone.replace('{zone}', j.timeZone.slice(0, 64)) : (typeof j.timeZoneNote === 'string' ? j.timeZoneNote.slice(0, 300) : ''); const d = /^\d{4}-\d\d-\d\d$/; if (t && d.test(j.since) && d.test(j.until)) body.insertBefore(w1ArsEl('p', j.since === j.until ? j.since : j.since + ' ' + W1_ARS_TEXT.to + ' ' + j.until, 'w1ars-sub w1ars-days'), body.firstChild); if (t) body.insertBefore(w1ArsEl('p', t, 'w1ars-sub w1ars-zone'), body.firstChild); }
+function w1ArsZone(j, body) { const t = typeof j.timeZone === 'string' && j.timeZone ? W1_ARS_TEXT.zone.replace('{zone}', j.timeZone.slice(0, 64)) : (typeof j.timeZoneNote === 'string' ? j.timeZoneNote.slice(0, 300) : ''); const d = /^\d{4}-\d\d-\d\d$/; const today = body.querySelector('#w1art-today'); const at = function () { return today ? today.nextSibling : body.firstChild; }; if (t && d.test(j.since) && d.test(j.until)) body.insertBefore(w1ArsEl('p', j.since === j.until ? j.since : j.since + ' ' + W1_ARS_TEXT.to + ' ' + j.until, 'w1ars-sub w1ars-days'), at()); if (t) body.insertBefore(w1ArsEl('p', t, 'w1ars-sub w1ars-zone'), at()); }
 function w1ArsRetry(fn) { const b = w1ArsEl('button', W1_ARS_TEXT.retry, 'w1ars-btn w1ars-retry'); b.type = 'button'; b.addEventListener('click', fn); return b; }
 function w1ArsTile(label, value) { const t = w1ArsEl('div', '', 'w1ars-tile'); t.appendChild(w1ArsEl('b', value)); t.appendChild(w1ArsEl('span', label)); return t; }
 function w1ArsHidden(j, body) { const m = j && j.amountsHiddenReason && typeof j.amountsHiddenReason.message === 'string' ? j.amountsHiddenReason.message : (j && j.currencySupported === false && typeof j.currencyNotice === 'string' ? j.currencyNotice : ''); if (m) body.appendChild(w1ArsEl('p', m.slice(0, 300), 'w1ars-sub')); }
@@ -31428,7 +31434,7 @@ async function w1ArsGo(view, push) {
   const back = document.getElementById('w1ars-back'); if (back) back.style.display = W1_ARS.stack.length > 1 ? '' : 'none';
 }
 function w1ArsBack() { if (W1_ARS.stack.length > 1) { W1_ARS.stack.pop(); const v = W1_ARS.stack.pop(); w1ArsGo(v, true); } }
-function w1ArsClose() { const o = document.getElementById('w1ars-overlay'); if (o) o.classList.remove('open'); W1_ARS.seq++; }
+function w1ArsClose() { const o = document.getElementById('w1ars-overlay'); if (o) o.classList.remove('open'); W1_ARS.seq++; W1_ARS.opening++; }
 function w1ArsBuild() {
   if (document.getElementById('w1ars-overlay')) return;
   const o = w1ArsEl('div', '', '', 'w1ars-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1ars-title');
@@ -31444,9 +31450,14 @@ function w1ArsBuild() {
 }
 async function w1ArsOpen() {
   if (!W1_ARS.flag) return; const turn = ++W1_ARS.opening;
-  const w = await w1Words(typeof W1_ART_TEXT === 'object' ? { ars: W1_ARS_TEXT, art: W1_ART_TEXT } : { ars: W1_ARS_TEXT }); if (turn !== W1_ARS.opening) return; W1_ARS.translated = w.translated; W1_ARS.rtl = w.rtl;
-  const was = document.getElementById('w1ars-overlay'); if (was) was.remove();
-  w1ArsBuild(); document.getElementById('w1ars-box').setAttribute('dir', w.rtl ? 'rtl' : 'ltr'); W1_ARS.stack = []; document.getElementById('w1ars-overlay').classList.add('open'); w1ArsGo({ action: 'overview' }, true); const c = document.getElementById('w1ars-close'); if (c) c.focus();
+  const show = function () {
+    const was = document.getElementById('w1ars-overlay'); if (was) was.remove();
+    w1ArsBuild(); document.getElementById('w1ars-box').setAttribute('dir', W1_ARS.rtl ? 'rtl' : 'ltr'); document.getElementById('w1ars-overlay').classList.add('open'); const c = document.getElementById('w1ars-close'); if (c) c.focus();
+  };
+  show(); w1ArsNote(W1_ARS_TEXT.loading, false);   // something on screen at once; Close cancels
+  const w = await w1Words(typeof W1_ART_TEXT === 'object' ? { ars: W1_ARS_TEXT, art: W1_ART_TEXT } : { ars: W1_ARS_TEXT }); if (turn !== W1_ARS.opening || w.stale) return; W1_ARS.translated = w.translated; W1_ARS.rtl = w.rtl;
+  const row = document.getElementById('w1ars-entry'); if (row) row.firstChild.textContent = W1_ARS_TEXT.open;
+  show(); W1_ARS.stack = []; w1ArsGo({ action: 'overview' }, true);
 }
 window.w1ArsOpen = w1ArsOpen;
 document.addEventListener('DOMContentLoaded', function () {
@@ -31463,39 +31474,47 @@ const W1_ART = { flag: false };
 const W1_ART_DOOR = { url: 'https://sparklly.site/webhook/seller-ads-reports' };
 const W1_ART_TEXT = { today: 'Today', rejectedBtn: 'Rejected ads', rejectedTitle: 'Rejected ads', none: 'No ad was rejected.', active: 'Active', paused: 'Paused', inReview: 'In review', rejected: 'Rejected', needsPayment: 'Needs payment', learning: 'Learning', outOfBudget: 'Out of budget', why: 'Why: ', next: 'What to do: ', noReason: 'Meta gave no reason for this one.', failed: 'This could not be loaded right now.',
   noSpend: 'Nothing has been spent today yet.', noAds: 'You have no ads to show yet.', setsUnread: 'Learning and used-up budgets could not be read now. Try again in a moment.',
-  nextRejected: 'Open Rejected ads to see why.', nextPayment: 'Add a payment method in Meta so your ads can run.', nextBudget: 'Raise the daily budget of the ad sets that ran out, or leave them until tomorrow.', nextNone: 'Nothing needs fixing right now.',
+  nextRejected: 'Open Rejected ads to see why.', nextPayment: 'Add a payment method in Meta so your ads can run.', nextBudget: 'Raise the daily budget of the ad sets that ran out, or leave them until tomorrow.', nextNone: 'Nothing needs fixing right now.', other: 'Other status', nextOther: 'Some ads have another status. Open Rejected ads to see if they need a fix.',
   fixReason: 'Change the ad as the reason says, then ask Meta to review it again.', fixRead: 'Open the ad in Meta Ads Manager to read the review notes, then change the ad.' };
 const W1_ART_NO_REASON = 'Meta did not give a reason for this ad.';   // the door's own filler when Meta sent none
 async function w1ArtCall(action, extra) {
-  const token = await getValidAuthToken(); if (!token) return null;
-  try { const r = await fetch(W1_ART_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) }); if (!r.ok) return null; const j = await r.json(); return j && j.ok === true ? j : (j && typeof j.message === 'string' ? { error: w1ArsZoneBad(j) ? j.message : (j.why || j.message), retry: w1ArsZoneBad(j) } : null); } catch (e) { return null; }
+  const token = await getValidAuthToken(); if (!token) return { error: W1_ARS_TEXT.relogin };
+  try {
+    const r = await fetch(W1_ART_DOOR.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token, action: action }, extra || {})) });
+    if (r.status === 503 || r.status === 404) return { off: true };
+    const j = r.ok ? await r.json() : null; if (j && j.ok === true) return j;
+    if (j && [j.code, j.error].some(function (c) { return c === 'bad_action' || c === 'not_available'; })) return { off: true };
+    const said = j && (w1ArsZoneBad(j) ? j.message : (j.why || j.message));
+    return { error: typeof said === 'string' && said ? said : W1_ART_TEXT.failed };
+  } catch (e) { return { error: W1_ART_TEXT.failed }; }
 }
 function w1ArtLine(label, n) { return typeof n === 'number' && isFinite(n) ? label + ': ' + n : ''; }
 async function w1ArtFillToday(box) {
   const j = await w1ArtCall('status_today');
-  if (j && j.retry) { box.textContent = ''; box.appendChild(w1ArsEl('div', W1_ART_TEXT.today, 'w1ars-sect')); box.appendChild(w1ArsEl('p', String(j.error).slice(0, 400), '')); box.appendChild(w1ArsRetry(function () { w1ArtFillToday(box); })); return; }
-  if (!j || j.error) { box.remove(); return; }
+  if (j.error) { box.textContent = ''; box.appendChild(w1ArsEl('div', W1_ART_TEXT.today, 'w1ars-sect')); box.appendChild(w1ArsEl('p', String(j.error).slice(0, 400), '')); box.appendChild(w1ArsRetry(function () { w1ArtFillToday(box); })); return; }
+  if (j.off) { box.remove(); return; }
   box.textContent = ''; box.appendChild(w1ArsEl('div', W1_ART_TEXT.today, 'w1ars-sect'));
   // Built from the numbers, not from the door's English sentences, so it reads in the seller's language.
   const a = j.ads || {}; const m = j.numbers; const cur = j.currency || '';
   if (m && typeof m === 'object') {
-    if (Number(m.spend) > 0) { const g = w1ArsEl('div', '', 'w1ars-tiles'); g.appendChild(w1ArsTile(W1_ARS_TEXT.spend, w1ArsMoney(m.spend, cur))); g.appendChild(w1ArsTile(W1_ARS_TEXT.conversations, w1ArsNum(m.conversations))); g.appendChild(w1ArsTile(W1_ARS_TEXT.perConv, m.costPerConversation == null ? '-' : w1ArsMoney(m.costPerConversation, cur))); box.appendChild(g); }
-    else box.appendChild(w1ArsEl('p', W1_ART_TEXT.noSpend, 'w1ars-sub'));
+    if (m.spend > 0) { const g = w1ArsEl('div', '', 'w1ars-tiles'); g.appendChild(w1ArsTile(W1_ARS_TEXT.spend, w1ArsMoney(m.spend, cur))); g.appendChild(w1ArsTile(W1_ARS_TEXT.conversations, w1ArsNum(m.conversations))); g.appendChild(w1ArsTile(W1_ARS_TEXT.perConv, m.costPerConversation == null ? '-' : w1ArsMoney(m.costPerConversation, cur))); box.appendChild(g); }
+    else if (m.spend === 0) box.appendChild(w1ArsEl('p', W1_ART_TEXT.noSpend, 'w1ars-sub'));
   }
   if (a.total === 0) box.appendChild(w1ArsEl('div', W1_ART_TEXT.noAds, 'w1ars-sub'));
-  const parts = [w1ArtLine(W1_ART_TEXT.active, a.active), w1ArtLine(W1_ART_TEXT.paused, a.paused), w1ArtLine(W1_ART_TEXT.inReview, a.inReview), w1ArtLine(W1_ART_TEXT.rejected, a.rejected), w1ArtLine(W1_ART_TEXT.needsPayment, a.needsPayment)].filter(Boolean);
+  const parts = [w1ArtLine(W1_ART_TEXT.active, a.active), w1ArtLine(W1_ART_TEXT.paused, a.paused), w1ArtLine(W1_ART_TEXT.inReview, a.inReview), w1ArtLine(W1_ART_TEXT.rejected, a.rejected), w1ArtLine(W1_ART_TEXT.needsPayment, a.needsPayment), a.other > 0 ? w1ArtLine(W1_ART_TEXT.other, a.other) : ''].filter(Boolean);
   if (parts.length && a.total !== 0) box.appendChild(w1ArsEl('div', parts.join(' | '), 'w1ars-sub'));
   const sets = j.adSets && typeof j.adSets === 'object' ? j.adSets : null;
   if (sets) { const s = [w1ArtLine(W1_ART_TEXT.learning, sets.learning), w1ArtLine(W1_ART_TEXT.outOfBudget, sets.outOfBudget)].filter(Boolean); if (s.length) box.appendChild(w1ArsEl('div', s.join(' | '), 'w1ars-sub')); }
   else if (j.adSetsNote) box.appendChild(w1ArsEl('div', W1_ART_TEXT.setsUnread, 'w1ars-sub'));
-  const next = []; if (a.rejected > 0) next.push(W1_ART_TEXT.nextRejected); if (a.needsPayment > 0) next.push(W1_ART_TEXT.nextPayment); if (sets && sets.outOfBudget > 0) next.push(W1_ART_TEXT.nextBudget); if (!next.length) next.push(W1_ART_TEXT.nextNone);
+  const next = []; if (a.rejected > 0) next.push(W1_ART_TEXT.nextRejected); if (a.needsPayment > 0) next.push(W1_ART_TEXT.nextPayment); if (sets && sets.outOfBudget > 0) next.push(W1_ART_TEXT.nextBudget); if (a.other > 0 && !(a.rejected > 0)) next.push(W1_ART_TEXT.nextOther);
+  if (!next.length && sets && typeof a.total === 'number' && a.rejected === 0 && a.needsPayment === 0) next.push(W1_ART_TEXT.nextNone);   // only when everything was read
   next.forEach(function (n) { box.appendChild(w1ArsEl('div', n, 'w1ars-sub')); });
 }
 async function w1ArtShowRejected(view, push) {
   const body = document.getElementById('w1ars-body'); if (!body) return; const seq = ++W1_ARS.seq; if (push) W1_ARS.stack.push(view);
   body.textContent = ''; w1ArsNote(W1_ARS_TEXT.loading, false); const j = await w1ArtCall('rejected', view.parentId ? { parentId: view.parentId } : {}); if (seq !== W1_ARS.seq) return;
   w1ArsNote('', false);
-  if (!j || j.error) { w1ArsNote((j && j.error) || W1_ART_TEXT.failed, true); }
+  if (j.off || j.error) { w1ArsNote(j.error || W1_ART_TEXT.failed, true); body.appendChild(w1ArsRetry(function () { w1ArtShowRejected(view, false); })); }
   else {
     body.appendChild(w1ArsEl('div', W1_ART_TEXT.rejectedTitle, 'w1ars-sect')); const ads = Array.isArray(j.ads) ? j.ads.slice(0, 100) : [];
     if (!ads.length) body.appendChild(w1ArsEl('p', W1_ART_TEXT.none, 'w1ars-sub'));
@@ -31603,7 +31622,7 @@ async function w1TrkGo(view, push) {
 }
 function w1TrkTab(tab) { W1_TRK.tab = tab; W1_TRK.stack = []; document.querySelectorAll('#w1trk-tabs button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-tab') === tab ? 'true' : 'false'); }); w1TrkGo({ kind: 'list', tab: tab }, true); }
 function w1TrkBack() { W1_TRK.stack.pop(); w1TrkTab(W1_TRK.tab); }
-function w1TrkClose() { const o = document.getElementById('w1trk-overlay'); if (o) o.classList.remove('open'); W1_TRK.seq++; }
+function w1TrkClose() { const o = document.getElementById('w1trk-overlay'); if (o) o.classList.remove('open'); W1_TRK.seq++; W1_TRK.opening++; }
 function w1TrkBuild() {
   if (document.getElementById('w1trk-overlay')) return;
   const o = w1TrkEl('div', '', '', 'w1trk-overlay'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'w1trk-title');
@@ -31617,9 +31636,14 @@ function w1TrkBuild() {
 }
 async function w1TrkOpen() {
   if (!W1_TRK.flag) return; const turn = ++W1_TRK.opening;
-  const w = await w1Words({ trk: W1_TRK_TEXT }); if (turn !== W1_TRK.opening) return; W1_TRK.translated = w.translated; W1_TRK.rtl = w.rtl;
-  const was = document.getElementById('w1trk-overlay'); if (was) was.remove();
-  w1TrkBuild(); document.getElementById('w1trk-box').setAttribute('dir', w.rtl ? 'rtl' : 'ltr'); document.getElementById('w1trk-overlay').classList.add('open'); w1TrkTab(W1_TRK.tab); const c = document.getElementById('w1trk-close'); if (c) c.focus();
+  const show = function () {
+    const was = document.getElementById('w1trk-overlay'); if (was) was.remove();
+    w1TrkBuild(); document.getElementById('w1trk-box').setAttribute('dir', W1_TRK.rtl ? 'rtl' : 'ltr'); document.getElementById('w1trk-overlay').classList.add('open'); const c = document.getElementById('w1trk-close'); if (c) c.focus();
+  };
+  show(); w1TrkNote(W1_TRK_TEXT.loading, false);   // something on screen at once; Close cancels
+  const w = await w1Words({ trk: W1_TRK_TEXT }); if (turn !== W1_TRK.opening || w.stale) return; W1_TRK.translated = w.translated; W1_TRK.rtl = w.rtl;
+  const row = document.getElementById('w1trk-entry'); if (row) row.firstChild.textContent = W1_TRK_TEXT.open;
+  show(); w1TrkTab(W1_TRK.tab);
 }
 window.w1TrkOpen = w1TrkOpen;
 document.addEventListener('DOMContentLoaded', function () {
