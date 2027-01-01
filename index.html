@@ -31158,10 +31158,10 @@ async function w1CnmLoad(phone) {
   const box = w1CnmEl('div', '', 'profile-section'); box.id = 'w1cnm'; if (rtl) box.dir = 'rtl'; if (j.ok) w1CnmCard(j.card, box, j.cardMessage); box.appendChild(w1CnmEl('h3', W1_CNM_TEXT.title));
   const msg = w1CnmEl('div', ''); msg.id = 'w1cnm-msg'; msg.setAttribute('role', 'status'); const ask = w1CnmEl('div', '', 'w1cnm-btns'); ask.id = 'w1cnm-ask';
   const again = function () { w1CnmLoad(phone); }; // typed text is kept
-  const undoButton = function () { if (done && done.undoId) ask.appendChild(w1CnmBtn(W1_CNM_TEXT.undo, 'undo', function () { run('undo', { undoId: done.undoId }, W1_CNM_TEXT.undone); })); };
+  const undoButton = function (send) { if (done && done.undoId) ask.appendChild(w1CnmBtn(W1_CNM_TEXT.undo, 'undo', function () { send('undo', { undoId: done.undoId }, W1_CNM_TEXT.undone); })); };
   if (!j.ok) {
     box.appendChild(msg); box.appendChild(ask); host.appendChild(box); w1CnmSay(done ? done.say + ' ' + j.message : j.message, true); ask.appendChild(w1CnmBtn(W1_CNM_TEXT.again, 'again', again));
-    const run = async function (action, extra) { const a = await w1CnmCall(action, extra); if (a.ok) w1CnmLoad(phone); else w1CnmSay(a.message, true); }; undoButton(); return;
+    undoButton(async function (action, extra, said) { const a = await w1CnmCall(action, extra); if (!a.ok) { w1CnmSay(a.message, true); return; } W1_CNM.pending[phone] = { say: said, data: a }; if (W1_CNM.open === phone) w1CnmLoad(phone); }); return;
   }
   const was = {}; const inputs = {}; const draft = W1_CNM.drafts[phone] || null; const moved = !!draft && draft.digest !== j.digest; let kept = false;
   const note = function () { // only the boxes the seller changed are remembered
@@ -31211,7 +31211,7 @@ async function w1CnmLoad(phone) {
   if (done && done.bad) w1CnmSay(done.say, true);
   else if (kept) w1CnmSay((done ? done.say + ' ' : '') + W1_CNM_TEXT.moved, true);
   else if (done) w1CnmSay(done.say);
-  undoButton();
+  undoButton(run);
 }
 (function () {
   const open = window.openProfile; const close = window.closeProfile; if (typeof open !== 'function' || typeof close !== 'function') return;

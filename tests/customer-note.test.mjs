@@ -154,3 +154,7 @@ test('ON: a save whose read back fails keeps Saved and Undo; a lost answer is ne
   const said = []; c.page.on('dialog', (x) => { said.push(x.message()); x.accept(); }); await c.page.evaluate(() => closeProfile()); await release(c.page); assert.match(said[0], /^We do not know if a note was saved/); await show(c.page); assert.doesNotMatch(await msg(c.page), /Not saved/);
   e({ action: 'memorySave', digest: 'd2', sellerNote: 'v3 other device' }); await show(c.page); assert.equal(await val(c.page, 'sellerNote'), 'v3 other device'); await c.page.close();
 });
+test('ON: Undo still works in the box shown when the notes cannot be read back', { skip }, async () => {
+  let fail = false; const d = door('a', 'b'); const { page, calls } = await open(true, (b) => { if (fail && b.action === 'memoryGet') return { json: { ok: false, error: 'read_failed', message: 'Test: not read.' } }; const r = d(b); if (b.action === 'memorySave') delete r.json.digest; return r; });
+  await show(page); await type(page, 'aiNote', 'z'); fail = true; await tap(page, 'save'); assert.match(await msg(page), /^Saved\. Test: not read\./); await tap(page, 'undo'); assert.equal(calls.filter((c) => c.action === 'undo').length, 1); assert.match(await msg(page), /Test: not read/); await page.close();
+});
