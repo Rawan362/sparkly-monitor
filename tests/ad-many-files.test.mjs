@@ -188,3 +188,33 @@ test('an old card makes nothing and a new one can be asked for; a lost answer ne
     await page.close();
   }
 });
+
+test('a made campaign is never offered again; a sent Confirm is still warned about after Start again', { skip }, async () => {
+  for (const [reply, made] of [[{ json: { ok: false, code: 'badToken', stoppedAt: 'adset', done: [{ level: 'campaign', id: 'c1' }] } }, true], [{ status: 502, json: {} }, false]]) {
+    const calls = [];
+    const { page } = await opened(door((b) => {
+      if (b.action === 'prepare_chain') return { json: { ok: true, confirmToken: 'tok', summary: { currency: 'USD', steps: [{ level: 'campaign', name: 'C' }] } } };
+      if (b.action === 'confirm_chain') return reply;
+      return { json: { ok: true } };
+    }), calls);
+    await flag(page);
+    const toCard = async () => {
+      await settle(page);
+      await page.setInputFiles('#w1-cc-file', [PNG('a.png'), PNG('b.png')]); await tap(page, 'Choose a file'); await settle(page);
+      await page.locator('[data-w1am="send"]').evaluate((e) => e.click()); await settle(page);
+      await tap(page, 'A separate ad each'); await settle(page);
+    };
+    await page.click('text=New campaign'); await toCard();
+    await page.locator('[data-w1am="all"]').evaluate((e) => e.click()); await settle(page);
+    await page.locator('[data-w1am="confirm"]').evaluate((e) => e.click()); await settle(page);
+    assert.equal(await page.locator('[data-w1am="all"]').count(), 0);
+    const again = page.locator('#w1-cc-steps button', { hasText: 'Start again' });
+    assert.equal(await again.count(), made ? 0 : 1, 'no Start again beside a half-made campaign');
+    if (!made) {
+      await again.evaluate((e) => e.click()); await toCard();
+      // the pictures get new ids in this pretend server; the draft it returns is the same one
+      assert.equal(await page.locator('#w1am-sentbefore').count(), 1);
+    }
+    await page.close();
+  }
+});
