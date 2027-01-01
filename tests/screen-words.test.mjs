@@ -92,11 +92,20 @@ test('today says a real error with Try again, and claims nothing it did not read
 
 test('the menu line never rewrites an open window; a failed words call keeps the words; a login that throws is said', { skip }, async () => {
   const { page, errors } = await open((k, v) => 'X-' + v);
-  await page.evaluate(() => { const row = document.createElement('div'); row.id = 'test-row'; row.appendChild(document.createElement('span')); document.body.appendChild(row); w1ArsOpen(); w1WordsEntry(row, { ars: W1_ARS_TEXT }, () => W1_ARS_TEXT.open, 'w1ars-overlay'); }); await page.waitForTimeout(700);
+  await page.evaluate(() => { const row = document.createElement('div'); row.id = 'test-row'; row.appendChild(document.createElement('span')); document.body.appendChild(row); w1ArsOpen(); w1WordsEntry(row, w1ArsTables, () => W1_ARS_TEXT.open, 'w1ars-overlay'); }); await page.waitForTimeout(700);
   assert.match((await read(page, 'w1ars-box')).text, /X-Ads results/);   // the window loaded although the line came into view
   await page.route('**/webhook/seller-screen-words', (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' } }));
   await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(600);
   assert.match((await read(page, 'w1ars-box')).text, /X-Ads results/);
   await page.evaluate(() => { getValidAuthToken = async () => { throw new Error('login not confirmed'); }; document.querySelector('[data-w1art="rejected"]').click(); }); await page.waitForTimeout(500);
   assert.doesNotMatch((await read(page, 'w1ars-box')).text, /Loading/); assert.deepEqual(errors, []); await page.close();
+});
+
+test('the menu line and the window ask for the same words, so a failed call cannot mix two languages', { skip }, async () => {
+  const { page, asked } = await open((k, v) => 'X-' + v);
+  await page.evaluate(() => { const row = document.createElement('div'); row.appendChild(document.createElement('span')); document.body.appendChild(row); w1WordsEntry(row, w1ArsTables, () => W1_ARS_TEXT.open, 'w1ars-overlay'); }); await page.waitForTimeout(500);
+  await page.route('**/webhook/seller-screen-words', (route) => route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' } }));
+  await page.evaluate(() => w1ArsOpen()); await page.waitForTimeout(600);
+  assert.ok(Object.keys(asked[0].words).some((k) => k.startsWith('art.')));
+  const t = (await read(page, 'w1ars-box')).text; assert.match(t, /X-Ads results/); assert.match(t, /X-Active: 1/); await page.close();
 });

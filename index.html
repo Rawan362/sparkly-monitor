@@ -31316,7 +31316,7 @@ async function w1Words(tables) {
 function w1WordsEntry(row, tables, label, windowId) {
   if (typeof IntersectionObserver !== 'function') return;
   const seen = new IntersectionObserver(function (list) { if (!list.some(function (x) { return x.isIntersecting; })) return; const o = document.getElementById(windowId); if (o && o.classList.contains('open')) return;   // an open window keeps its words
-    w1Words(tables).then(function () { row.firstChild.textContent = label(); }); });
+    w1Words(tables()).then(function () { row.firstChild.textContent = label(); }); });
   seen.observe(row);
 }
 </script>
@@ -31447,8 +31447,9 @@ function w1ArsBuild() {
   const back = w1ArsEl('button', W1_ARS_TEXT.back, 'w1ars-btn', 'w1ars-back'); back.type = 'button'; back.style.display = 'none'; back.addEventListener('click', w1ArsBack); box.appendChild(back);
   const note = w1ArsEl('p', '', '', 'w1ars-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1ArsEl('div', '', '', 'w1ars-body'));
   const d = w1ArsEl('button', W1_ARS_TEXT.done, 'w1ars-btn', 'w1ars-done'); d.type = 'button'; d.addEventListener('click', w1ArsClose); box.appendChild(d);
-  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o && !(Date.now() - W1_ARS.at < 500)) w1ArsClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1ArsClose(); }); document.body.appendChild(o);
+  o.appendChild(box); o.addEventListener('mousedown', function (ev) { if (ev.target === o) ev.preventDefault(); }); o.addEventListener('click', function (ev) { if (ev.target === o && !(Date.now() - W1_ARS.at < 500)) w1ArsClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1ArsClose(); }); document.body.appendChild(o);
 }
+function w1ArsTables() { return typeof W1_ART_TEXT === 'object' ? { ars: W1_ARS_TEXT, art: W1_ART_TEXT } : { ars: W1_ARS_TEXT }; }
 async function w1ArsOpen() {
   if (!W1_ARS.flag) return; const turn = ++W1_ARS.opening; W1_ARS.at = Date.now();
   const show = function () {
@@ -31456,14 +31457,14 @@ async function w1ArsOpen() {
     w1ArsBuild(); document.getElementById('w1ars-box').setAttribute('dir', W1_ARS.rtl ? 'rtl' : 'ltr'); document.getElementById('w1ars-overlay').classList.add('open'); const c = document.getElementById('w1ars-close'); if (c) c.focus();
   };
   show(); w1ArsNote(W1_ARS_TEXT.loading, false);   // something on screen at once; Close cancels
-  const w = await w1Words(typeof W1_ART_TEXT === 'object' ? { ars: W1_ARS_TEXT, art: W1_ART_TEXT } : { ars: W1_ARS_TEXT }); if (turn !== W1_ARS.opening) return; W1_ARS.translated = w.translated; W1_ARS.rtl = w.rtl;
+  const w = await w1Words(w1ArsTables()); if (turn !== W1_ARS.opening) return; W1_ARS.translated = w.translated; W1_ARS.rtl = w.rtl;
   const row = document.getElementById('w1ars-entry'); if (row) row.firstChild.textContent = W1_ARS_TEXT.open;
   show(); W1_ARS.stack = []; w1ArsGo({ action: 'overview' }, true);
 }
 window.w1ArsOpen = w1ArsOpen;
 document.addEventListener('DOMContentLoaded', function () {
   if (!W1_ARS.flag) return; const row = document.getElementById('w1ad-menu-row'); if (!row || !row.parentNode) return;
-  const b = w1ArsEl('div', '', 'settings-row', 'w1ars-entry'); b.appendChild(w1ArsEl('span', W1_ARS_TEXT.open)); b.addEventListener('click', w1ArsOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, { ars: W1_ARS_TEXT }, function () { return W1_ARS_TEXT.open; }, 'w1ars-overlay');
+  const b = w1ArsEl('div', '', 'settings-row', 'w1ars-entry'); b.appendChild(w1ArsEl('span', W1_ARS_TEXT.open)); b.addEventListener('click', w1ArsOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, w1ArsTables, function () { return W1_ARS_TEXT.open; }, 'w1ars-overlay');
 });
 </script>
 <!-- w1-ads-results:js:end -->
@@ -31633,7 +31634,7 @@ function w1TrkBuild() {
   const back = w1TrkEl('button', W1_TRK_TEXT.back, 'w1trk-btn', 'w1trk-back'); back.type = 'button'; back.style.display = 'none'; back.addEventListener('click', w1TrkBack); box.appendChild(back);
   const note = w1TrkEl('p', '', '', 'w1trk-note'); note.setAttribute('role', 'status'); box.appendChild(note); box.appendChild(w1TrkEl('div', '', '', 'w1trk-body'));
   const d = w1TrkEl('button', W1_TRK_TEXT.done, 'w1trk-btn', 'w1trk-done'); d.type = 'button'; d.addEventListener('click', w1TrkClose); box.appendChild(d);
-  o.appendChild(box); o.addEventListener('click', function (ev) { if (ev.target === o && !(Date.now() - W1_TRK.at < 500)) w1TrkClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1TrkClose(); }); document.body.appendChild(o);
+  o.appendChild(box); o.addEventListener('mousedown', function (ev) { if (ev.target === o) ev.preventDefault(); }); o.addEventListener('click', function (ev) { if (ev.target === o && !(Date.now() - W1_TRK.at < 500)) w1TrkClose(); }); o.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') w1TrkClose(); }); document.body.appendChild(o);
 }
 async function w1TrkOpen() {
   if (!W1_TRK.flag) return; const turn = ++W1_TRK.opening; W1_TRK.at = Date.now();
@@ -31649,7 +31650,7 @@ async function w1TrkOpen() {
 window.w1TrkOpen = w1TrkOpen;
 document.addEventListener('DOMContentLoaded', function () {
   if (!W1_TRK.flag) return; const row = document.getElementById('w1sh-menu-row'); if (!row || !row.parentNode) return;
-  const b = w1TrkEl('div', '', 'settings-row', 'w1trk-entry'); b.appendChild(w1TrkEl('span', W1_TRK_TEXT.open)); b.addEventListener('click', w1TrkOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, { trk: W1_TRK_TEXT }, function () { return W1_TRK_TEXT.open; }, 'w1trk-overlay');
+  const b = w1TrkEl('div', '', 'settings-row', 'w1trk-entry'); b.appendChild(w1TrkEl('span', W1_TRK_TEXT.open)); b.addEventListener('click', w1TrkOpen); row.parentNode.insertBefore(b, row.nextSibling); w1WordsEntry(b, function () { return { trk: W1_TRK_TEXT }; }, function () { return W1_TRK_TEXT.open; }, 'w1trk-overlay');
 });
 </script>
 <!-- w1-tracking:js:end -->
