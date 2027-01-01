@@ -8,6 +8,7 @@ import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { oldTables } from './old-tables.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NEW = 'sb_publishable_C4cKddAsdshMNCbb3Qj3xw_Govmt4r-';
@@ -35,7 +36,7 @@ test('the key is never sent in an Authorization bearer header', () => {
 });
 
 let server; let browser; let base;
-test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const srv = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(fs.readFileSync(file)); }); srv.listen(0, '127.0.0.1', () => resolve(srv)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
+test.before(async () => { if (!chromium) return; server = await new Promise((resolve) => { const srv = http.createServer((req, res) => { const f = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0]; const file = path.join(root, f); if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(oldTables(file, fs.readFileSync(file))); }); srv.listen(0, '127.0.0.1', () => resolve(srv)); }); base = 'http://127.0.0.1:' + server.address().port; browser = await chromium.launch(); });
 test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
 
 test('in the browser: requests to the database carry the publishable key as apikey and no bearer made of it', { skip }, async () => {

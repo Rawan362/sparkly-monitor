@@ -12,6 +12,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { withDoorQuestion } from './door-question.mjs';
+import { oldTables } from './old-tables.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let chromium = null;
@@ -19,7 +20,7 @@ try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch 
   try { chromium = createRequire('/opt/node-tools/node_modules/')('playwright').chromium; } catch (e2) { chromium = null; }
 }
 const skip = chromium ? false : 'Playwright is not installed';
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = oldTables('index.html', fs.readFileSync(path.join(root, 'index.html'), 'utf8'));
 
 test('this test file and the new block are ASCII; the door call sends no seller id and not the public key; the block writes nothing directly', () => {
   assert.equal([...fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')].filter((c) => c.charCodeAt(0) > 127).length, 0);
@@ -38,7 +39,7 @@ function makeServer() {
       const file = path.join(root, f);
       if (!file.startsWith(root) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
-      res.end(fs.readFileSync(file));
+      res.end(oldTables(file, fs.readFileSync(file)));
     });
     srv.listen(0, '127.0.0.1', () => resolve(srv));
   });
