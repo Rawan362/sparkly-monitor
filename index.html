@@ -29589,6 +29589,7 @@ function w1PcAnswer(r, f, text, wrap) {
 }
 // A saved message: the lines about the file are hidden and the file is drawn, only from the folder of this shop.
 function w1PcSaved(wrap, text) {
+  if (!W1_PC.flag) return false;
   const m = W1_PC_REF.exec(text); if (!m) return false; const kind = m[2] === 'picture' ? 'image' : m[2] === 'video' ? 'video' : 'document'; const own = ['/inbox-answers/', '/invoice-logo/'].some(function (d) { return m[1].indexOf(SELLER_CHAT_ID + d) === 0; }) && m[1].indexOf('..') < 0 && /^[A-Za-z0-9._\/-]+$/.test(m[1]);
   w1AmShow(wrap, text.slice(0, m.index).trim(), { kind: kind, name: (m[3] || '').trim() || w1AmT(kind === 'image' ? 'photo' : kind === 'video' ? 'video' : 'file'), url: own ? SUPABASE_URL + '/storage/v1/object/public/chat-media/' + m[1] : '' }); return true;
 }
@@ -31029,7 +31030,9 @@ const W1_MF_NAME = /^file name: (.{1,120})$/gm;
 function w1MfShow(wrap, text) {
   const found = Array.from(String(text || '').matchAll(W1_MF_LINE)); const refs = Array.from(String(text || '').matchAll(W1_MF_REF)); const bubble = (found.length || refs.length) && wrap && wrap.querySelector('.ob-msg'); if (!bubble) return;
   const given = Array.from(String(text).matchAll(W1_MF_NAME)).map(function (m) { return m[1].trim(); });
-  const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(W1_MF_REF, '').replace(W1_MF_NAME, '').replace(/\n{2,}/g, '\n').trim(); bubble.textContent = '';
+  const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(W1_MF_REF, '').replace(W1_MF_NAME, '').replace(/\n{2,}/g, '\n').trim();
+  const drawn = !found.length && !!bubble.querySelector('.w1am-box');   // the paperclip already drew the file and the words (switch W1_PC): only Copy and Edit are set here
+  if (!drawn) bubble.textContent = '';
   const names = [];
   found.forEach(function (f) {
     const a = w1MfFind(f[1]); const row = document.createElement('div'); row.className = 'w1mf-sent';
@@ -31038,13 +31041,13 @@ function w1MfShow(wrap, text) {
   });
   if (!found.length) refs.forEach(function (f, i) {   // with an ad id beside it, the same file is already shown above
     const t = document.createElement('div'); t.className = 'w1mf-sent'; t.dir = 'auto'; t.style.overflowWrap = 'anywhere';
-    t.textContent = given[i] || (f[2] === 'video' ? T.video : f[2] === 'picture' ? T.photo : T.file); names.push(t.textContent); bubble.appendChild(t);
+    t.textContent = given[i] || (f[2] === 'video' ? T.video : f[2] === 'picture' ? T.photo : T.file); names.push(t.textContent); if (!drawn) bubble.appendChild(t);
   });
   // Copy gives what she sees; Edit would put the id into the text box, so it is not offered here. Retry still sends the saved text.
   const copy = wrap.querySelector('.msg-action-btn[title="Copy"]');
   if (copy) copy.onclick = function () { navigator.clipboard.writeText(names.concat(rest ? [rest] : []).join('\n')).catch(function () {}); };
   const edit = wrap.querySelector('.msg-action-btn[title="Edit"]'); if (edit) edit.remove();
-  if (rest) { const t = document.createElement('div'); t.textContent = rest; bubble.appendChild(t); }
+  if (rest && !drawn) { const t = document.createElement('div'); t.textContent = rest; bubble.appendChild(t); }
 }
 function w1MfCard(c) {
   const T = w1MfWords(); const kind = c.kind === 'video' ? 'video' : c.kind === 'picture_or_video' ? 'either' : 'picture';
