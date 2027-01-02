@@ -31441,7 +31441,7 @@ function w1MfShow(wrap, text) {
   const found = Array.from(String(text || '').matchAll(W1_MF_LINE)); const refs = Array.from(String(text || '').matchAll(W1_MF_REF)); const bubble = (found.length || refs.length) && wrap && wrap.querySelector('.ob-msg'); if (!bubble) return;
   const given = Array.from(String(text).matchAll(W1_MF_NAME)).map(function (m) { return m[1].trim(); });
   const T = w1MfWords(); const rest = String(text).replace(W1_MF_LINE, '').replace(W1_MF_REF, '').replace(W1_MF_NAME, '').replace(/\n{2,}/g, '\n').trim();
-  const drawn = !found.length && !!bubble.querySelector('.w1am-box');   // the paperclip already drew the file and the words (switch W1_PC): only Copy and Edit are set here
+  const drawn = W1_PC.flag === true && !found.length && !!bubble.querySelector('.w1am-box');   // the paperclip already drew the file and the words (switch W1_PC): only Copy and Edit are set here
   if (!drawn) bubble.textContent = '';
   const names = [];
   found.forEach(function (f) {

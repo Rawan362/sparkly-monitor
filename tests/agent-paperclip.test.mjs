@@ -128,3 +128,8 @@ test('a long name keeps its ending, and a saved message with two files shows no 
   const y = await open({}); await reopen(y, [row('A\nmedia ref web_s1/inbox-answers/1-a (picture)\nfile name: a.png\nmedia ref web_s1/inbox-answers/2-a (picture)\nfile name: c.png')]);
   assert.doesNotMatch(await bubble(y).innerText(), /media ref|file name|web_s1/); assert.deepEqual(y.errors, []); await y.page.close();
 });
+test('OFF: a saved message with a file line and an attached picture keeps the words it had before (no paperclip layout)', { skip }, async () => {
+  const x = await open({ on: false, answer: () => ok(STORE + '1-bizchat.jpg') });
+  await x.page.evaluate((t) => renderBcMessage(t, 'user'), 'media ref web_s1/inbox-answers/1-a (picture)\n' + PHOTO + STORE + '1.jpg');
+  const shown = await bubble(x).innerText(); assert.ok(!shown.includes('media ref'), shown); await x.page.close();
+});
